@@ -1162,6 +1162,15 @@ select:disabled { opacity: .5; cursor: default; }
 .p-osd.right { justify-self: end; margin-right: 12%; }
 /* Picture-in-picture: hide the browser's own placeholder under ours. */
 .player.pip video { opacity: 0; }
+/* Casting: the TV plays, this page is the remote (player/cast.js). The
+   Cast button sits top right and appears without moving anything. */
+.player .p-cast { margin-left: auto; }
+.player .p-cast[hidden] { display: none; }
+.player .p-cast[aria-pressed="true"] { color: var(--accent); }
+.player.casting video, .player.casting .p-subs, .player.casting .p-pgs, .player.casting canvas.JASSUB { visibility: hidden; }
+.player.casting .p-center .spinner { display: none; } /* the message says what the TV is doing */
+.p-castmsg { display: grid; justify-items: center; gap: 12px; margin-bottom: 24px; font-size: 15px; color: rgba(255,255,255,.75); padding: 0 16px; text-align: center; }
+.p-castmsg svg { width: 48px; height: 48px; color: rgba(255,255,255,.5); }
 .p-pipmsg { font-size: 15px; color: rgba(255,255,255,.75); padding: 0 16px; text-align: center; }
 .p-error { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.7); z-index: 5; }
 .p-error > div { max-width: 520px; text-align: center; padding: 20px; display: grid; gap: 14px; justify-items: center; }

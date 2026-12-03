@@ -23,6 +23,16 @@ type planReq struct {
 	ItemID int64 `json:"itemId"`
 	// Live: Live TV, which doesn't touch resume positions or watched marks.
 	Live bool `json:"live"`
+	// Cast: the plan is for a Google Cast device the player sends the
+	// title to, rather than for this browser.
+	Cast *castReq `json:"cast"`
+}
+
+// castReq names the Cast device a plan is for: its capability profile
+// (stream.CastProfiles) and the name the sender sees, for the dashboard.
+type castReq struct {
+	Profile string `json:"profile"`
+	Device  string `json:"device"`
 }
 
 func displayTitle(it *store.Item, show *store.Item) (string, string) {
@@ -102,11 +112,31 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	}
 	remote := s.isRemote(ip)
 	cfg := s.St.Config()
+	client := clientName(r.UserAgent())
+	var cast *stream.CastProfile
+	if req.Cast != nil {
+		prof, ok := stream.CastProfileFor(req.Cast.Profile)
+		if !ok || req.Live {
+			writeErr(w, 400, "unknown Cast device type")
+			return
+		}
+		cast = &prof
+		req.PlanRequest = prof.Request(req.PlanRequest, f)
+		client = stream.CastClient(req.Cast.Device)
+	}
 	req.HLSCopy = s.HLS.CanCopy(f)
 	plan, err := stream.Decide(cfg, f, req.PlanRequest, remote)
 	if err != nil {
 		writeErr(w, 422, err.Error())
 		return
+	}
+	if cast != nil {
+		plan.Reasons = append([]string{cast.Reason()}, plan.Reasons...)
+		if plan.HLS {
+			plan.Segments = stream.SegmentExt(f, stream.Params{VideoCopy: plan.VideoCopy})
+			// The receiver's player needs the codecs up front.
+			plan.URL = strings.Replace(plan.URL, "/hls/index.m3u8?", "/hls/master.m3u8?", 1)
+		}
 	}
 	var show *store.Item
 	if it.ShowID > 0 {
@@ -136,7 +166,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		ID: plan.SessionID, UserID: u.ID, UserName: u.Name, ItemID: it.ID, FileID: f.ID, Title: title, Subtitle: sub,
 		Method: plan.Method, Reasons: plan.Reasons, VideoIn: vin, AudioIn: ain, VideoOut: plan.VideoOut, AudioOut: plan.AudioOut,
 		Container: stream.ContainerKey(f.Path), SrcBitrate: int(f.Info.Bitrate / 1000), OutBitrate: plan.Bitrate,
-		Client: clientName(r.UserAgent()), IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
+		Client: client, Cast: cast != nil, IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
 		CreditsAt: creditsAt,
 		AuthToken: s.token(r), Extra: f.Extra != "",
 	})
@@ -151,10 +181,12 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		segments = s.segments(it.ID)
 	}
 	s.prefetchSubs(f)
-	if plan.HLS {
+	// The receiver of a native HLS player or a Cast device has no cookie:
+	// its URLs carry the session's stream key.
+	if plan.HLS || cast != nil {
 		plan.URL += "&k=" + s.Sess.StreamKey(plan.SessionID)
 	}
-	s.Log.Infof("play: %s — %s %s via %s%s %v at %s (%s, %s)", u.Name, title, sub, plan.Method, map[bool]string{true: " (HLS)"}[plan.HLS], plan.Reasons, stream.Clock(req.Start), clientName(r.UserAgent()), ip)
+	s.Log.Infof("play: %s — %s %s via %s%s %v at %s (%s, %s)", u.Name, title, sub, plan.Method, map[bool]string{true: " (HLS)"}[plan.HLS], plan.Reasons, stream.Clock(req.Start), client, ip)
 	writeJSON(w, map[string]any{
 		"plan":     plan,
 		"item":     it,

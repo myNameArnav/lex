@@ -288,19 +288,27 @@ export const menus = {
         // quality and method changes, fallbacks and the next episode.
         return page('Speed', SPEEDS.map((sp) => ({ label: sp === 1 ? 'Normal' : `${sp}x`, active: this.video.playbackRate === sp, on: () => { this.video.defaultPlaybackRate = this.video.playbackRate = sp; this.openPage(null); } })));
       case 'chapters': {
-        const list = this.chapters(), cur = this.chapterAt(this.video.currentTime, list);
+        const list = this.chapters(), cur = this.chapterAt(this.curTime(), list);
         return page('Chapters', list.map((c, i) => ({ label: c.label, right: fmtTime(c.start), active: i === cur, on: () => { this.seekTo(c.start); this.closeMenu(); } })));
       }
+      case 'cast':
+        // The receiver can't say what it decodes: the viewer says what it is.
+        return page('Cast device', (state.caps?.castProfiles || []).map((p) => ({
+          label: p.label, sub: p.note, active: this.castProfile() === p.key,
+          on: () => { this.closeMenu(); if (p.key !== this.castProfile()) this.setCastProfile(p.key); },
+        })));
       case 'version':
         return page('Version', this.files.map((f) => ({ label: versionLabel(f, this.files, { size: false }), right: fmtBytes(f.size), active: this.file.id === f.id, on: () => { this.file = { ...f, subtitles: f.subtitles }; rememberFile(this.item.id, f.id, this.files); this.chaptersDrawn = false; this.closeMenu(); this.replan(); } })));
     }
     m.append(h('div', { class: 'pm-title' }, 'Settings'));
     // Everyday controls first; set-and-forget preferences and the
     // diagnostics are one level down.
-    m.append(row('Speed', this.video.playbackRate === 1 ? 'Normal' : `${this.video.playbackRate}x`, 'speed'));
+    if (this.casting) m.append(row('Cast device', this.castProfileLabel(), 'cast'));
+    // The TV plays at normal speed (the Default Media Receiver has no speed control).
+    else m.append(row('Speed', this.video.playbackRate === 1 ? 'Normal' : `${this.video.playbackRate}x`, 'speed'));
     m.append(row('Quality', this.qualityLabel(this.quality), 'quality'));
     const chaps = this.chapters();
-    if (chaps.length > 1) m.append(row('Chapters', chaps[this.chapterAt(this.video.currentTime, chaps)]?.label || chaps[0].label, 'chapters'));
+    if (chaps.length > 1) m.append(row('Chapters', chaps[this.chapterAt(this.curTime(), chaps)]?.label || chaps[0].label, 'chapters'));
     if (this.files.length > 1) m.append(row('Version', versionLabel(this.files.find((f) => f.id === this.file.id) || this.file, this.files, { size: false }), 'version'));
     m.append(h('div', { class: 'pm-sep' }));
     const auto = autoOpts().filter(([k]) => prefs.get(k)).map(([, , short]) => short);

@@ -72,6 +72,8 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
       }, img() {},
     },
     './caps.js': { detectCaps: () => ({ mse: true }) },
+    // No Cast SDK here; tests that cast set player.casting themselves.
+    './cast.js': { castCapable: () => false, loadCast: async () => false, onCastChange: () => () => {}, castState: () => 'NO_DEVICES_AVAILABLE', context: () => null },
     './buffering.js': { bufferingCause: () => null, diskLevel },
     './audio-fx.js': { AudioFX: class {}, audioFxSupported: () => false, fxLabel: () => '' },
     './substyle.js': { ...substyle },
@@ -188,6 +190,39 @@ test('silent native startup falls back to remux once and preserves resume positi
   await f.advance(60000);
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.errors, []);
+});
+
+// While a Cast device plays, plans are for it and its position is what
+// heartbeats, seeks and replans use; the page's own video stays idle.
+test('casting plans for the device and controls the TV', async () => {
+  const f = await fixture();
+  const calls = [];
+  const loads = [];
+  f.player.labelButton = () => {};
+  f.player.castText = { textContent: '' };
+  f.player.casting = {
+    device: 'Living Room TV', loaded: true, start: 0, paused: false, failed: null,
+    player: { currentTime: 612, isMediaLoaded: true, isPaused: false },
+    ctl: { playOrPause: () => calls.push('playOrPause'), seek: () => calls.push(['seek', f.player.casting.player.currentTime]) },
+    session: { loadMedia: async (req) => { loads.push(req); } },
+  };
+  f.player.castAttach = async (start) => { loads.push(start); };
+  f.player.duration = () => 3600;
+  f.player.renderTime = () => {};
+  f.player.flash = () => {};
+  assert.equal(f.player.curTime(), 612);
+  f.player.seekTo(700);
+  assert.deepEqual(calls, [['seek', 700]]);
+  assert.equal(f.video.currentTime, 0, 'the local video is not seeked');
+  f.player.togglePlay();
+  assert.deepEqual(calls.at(-1), 'playOrPause');
+  assert.equal(f.player.isPaused(), true);
+  await f.player.replan();
+  const req = f.requests.at(-1);
+  assert.equal(JSON.stringify(req.cast), JSON.stringify({ profile: 'chromecast', device: 'Living Room TV' }));
+  assert.equal(req.start, 700);
+  assert.deepEqual(loads, [700], 'the plan went to the TV, not the local video');
+  assert.equal(f.video.playCalls, 0);
 });
 
 test('successful native startup does not fall back', async () => {

@@ -11,18 +11,25 @@ import (
 	"lex/internal/stream"
 )
 
-// hlsAuth accepts the normal session cookie/token, or the per-playback
-// stream key (native HLS players don't always send cookies).
-func (s *Server) hlsAuth(next http.HandlerFunc) http.Handler {
+// keyAuth accepts the normal session cookie/token, or the per-playback
+// stream key (native HLS players don't always send cookies, and a Cast
+// receiver has none to send). The key only opens the media of the file its
+// session plays, and only while the login that opened the session is
+// valid. A request it authorises may come from the Cast receiver's page on
+// another origin: it carries no cookie, so allowing every origin to read
+// the response gives away nothing the URL doesn't already.
+func (s *Server) keyAuth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, err := s.St.TokenUser(s.token(r))
 		if err != nil {
 			q := r.URL.Query()
 			// The stream key is only as good as the login that opened the
 			// session: signing out or a password reset revokes it too.
-			if uid, tok := s.Sess.KeyUser(q.Get("sid"), q.Get("k")); uid > 0 {
+			uid, tok, fileID := s.Sess.KeyUser(q.Get("sid"), q.Get("k"))
+			if id, perr := pathID(r, "id"); uid > 0 && perr == nil && id == fileID {
 				if ku, kerr := s.St.TokenUser(tok); kerr == nil && ku.ID == uid {
 					u, err = ku, nil
+					corsMedia(w.Header())
 				}
 			}
 		}
@@ -32,6 +39,24 @@ func (s *Server) hlsAuth(next http.HandlerFunc) http.Handler {
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
 	})
+}
+
+// corsMedia lets a page on another origin (the Cast receiver) read a media
+// response authorised by its URL's stream key.
+func corsMedia(h http.Header) {
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
+}
+
+// mediaPreflight answers the CORS preflight a Cast receiver may send before
+// a ranged media request. It authorises nothing: the request that follows
+// still needs its stream key.
+func mediaPreflight(w http.ResponseWriter, r *http.Request) {
+	corsMedia(w.Header())
+	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD")
+	w.Header().Set("Access-Control-Allow-Headers", "Range")
+	w.Header().Set("Access-Control-Max-Age", "3600")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) hlsFile(w http.ResponseWriter, r *http.Request) (*store.File, stream.Params, bool) {
@@ -63,6 +88,18 @@ func (s *Server) hlsPlaylist(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write([]byte(s.HLS.Playlist(f, p, q)))
+}
+
+// hlsMaster wraps the media playlist in a multivariant playlist that names
+// its codecs (stream.MasterPlaylist), for the Cast receiver.
+func (s *Server) hlsMaster(w http.ResponseWriter, r *http.Request) {
+	f, p, ok := s.hlsFile(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte(stream.MasterPlaylist(s.St.Config(), f, p, "index.m3u8?"+r.URL.Query().Encode())))
 }
 
 func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {

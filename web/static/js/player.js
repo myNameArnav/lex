@@ -2,7 +2,7 @@
 // direct <video src> or the MSE engine, and renders controls + stats.
 // Self-contained pieces live in player/: features installed as Player
 // methods (subtitles.js, audio.js, menus.js, stats.js, live-tv.js,
-// up-next.js, skip-segments.js, chapters.js, trickplay.js) and plain
+// up-next.js, skip-segments.js, chapters.js, trickplay.js, cast.js) and plain
 // helpers (tracks.js, format.js, retry.js).
 
 import { h, icons, resLabel, fmtTime, fmtLeft, toast, releaseToasts, clear, containTab, METHOD_LABEL, reasonLabel, fmtEpisode, fmtProgram, fmtClock } from './ui.js';
@@ -27,6 +27,7 @@ import { subtitles } from './player/subtitles.js';
 import { audio } from './player/audio.js';
 import { stats } from './player/stats.js';
 import { menus } from './player/menus.js';
+import { casting } from './player/cast.js';
 
 let current = null;
 
@@ -97,6 +98,7 @@ export class Player {
     // navigating the page behind it. Same URL, so no hashchange or route.
     if (!reuseHistory) history.pushState({ ...history.state, lexPlayer: true }, '');
     this.bind();
+    this.initCast();
     if (this.live) this.tune(channel);
     else this.start(this.shuffle ? this.shuffle.items[0].id : itemId, start);
   }
@@ -134,7 +136,7 @@ export class Player {
     this.methodEl = h('button', { class: 'p-method hide-mobile', type: 'button', title: 'Playback method (click for stats)', 'aria-pressed': 'false', onclick: (e) => { e.stopPropagation(); this.toggleStats(); } });
     this.playBtn = b('play', 'Play (k)', () => this.togglePlay(), 'big');
     this.volBtn = b('volume', 'Mute (m)', () => this.toggleMute());
-    this.volRange = h('input', { type: 'range', 'aria-label': 'Volume', min: 0, max: 1, step: 0.05, value: prefs.get('volume'), oninput: (e) => { this.video.volume = +e.target.value; this.video.muted = false; }, onclick: (e) => e.stopPropagation() });
+    this.volRange = h('input', { type: 'range', 'aria-label': 'Volume', min: 0, max: 1, step: 0.05, value: prefs.get('volume'), oninput: (e) => { if (this.casting) { this.castVolume(+e.target.value); return; } this.video.volume = +e.target.value; this.video.muted = false; }, onclick: (e) => e.stopPropagation() });
     this.nextBtn = b('next', this.live ? 'Next channel (n)' : 'Next episode (n)', () => this.playNext(), 'hidden');
     // Live TV: LIVE while at the live point, Go live once behind it.
     this.liveBtn = this.live ? h('button', { class: 'p-live', type: 'button', title: 'Back to what’s on now', onclick: (e) => { e.stopPropagation(); this.goLive(); } }, 'Live') : null;
@@ -145,6 +147,10 @@ export class Player {
     this.gearBtn = b('gear', 'Settings', () => this.toggleMenu('settings'));
     for (const btn of [this.ccBtn, this.gearBtn]) { btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); }
     this.pipBtn = document.pictureInPictureEnabled ? b('pip', 'Picture in picture', () => this.togglePip(), 'hide-mobile') : null;
+    // Shown once a Cast device is found (player/cast.js). Top right, so it
+    // appears without moving the other controls.
+    this.castBtn = b('cast', 'Cast', () => this.requestCast(), 'p-cast');
+    this.castBtn.hidden = true;
 
     this.center.appendChild(this.statusEl);
     this.titleEl.id = 'player-title';
@@ -154,7 +160,7 @@ export class Player {
       h('div', { class: 'shade-top' }), h('div', { class: 'shade-bot' }),
       this.subsEl,
       this.center,
-      h('div', { class: 'p-top' }, b('back', 'Close (Esc)', () => this.close()), this.titleEl, this.liveBtn, this.chanBtn),
+      h('div', { class: 'p-top' }, b('back', 'Close (Esc)', () => this.close()), this.titleEl, this.liveBtn, this.chanBtn, this.castBtn),
       h('div', { class: 'p-bot' },
         this.seek,
         h('div', { class: 'p-controls' },
@@ -336,7 +342,7 @@ export class Player {
     this.seek.addEventListener('click', (e) => e.stopPropagation());
     this.seek.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || !this.duration() || this.live) return;
-      const t = this.video.currentTime;
+      const t = this.curTime();
       const targets = { ArrowLeft: t - prefs.get('skipBack'), ArrowDown: t - prefs.get('skipBack'), ArrowRight: t + prefs.get('skipFwd'), ArrowUp: t + prefs.get('skipFwd'), PageDown: t - 60, PageUp: t + 60, Home: 0, End: this.duration() - 0.5 };
       if (!(e.key in targets)) return;
       e.preventDefault();
@@ -448,6 +454,8 @@ export class Player {
       itemId: this.item.id, fileId: this.file.id, audio: this.audio, subtitle: this.subtitle,
       mode, forceHls: forceHls && this.mode === 'hls', maxBitrate: this.quality, audioLang: this.tracks?.audioLang ?? prefs.get('audioLang'), swEncode: !!this.swEncode, voiceBoost: !!prefs.get('voiceBoost'),
       caps, sessionId: this.sessionId, start, live: !!this.live,
+      // Playing on a Cast device: the server plans for it instead.
+      cast: this.casting ? { profile: this.castProfile(), device: this.casting.device } : undefined,
     };
     // Retrying the same session's plan through a server restart is safe.
     // Closing or selecting another plan cancels the retry.
@@ -473,7 +481,7 @@ export class Player {
     this.sessionId = res.plan.sessionId;
     this.audio = res.plan.audio;
     this.file = { ...this.file, ...res.file, subtitles: this.file.subtitles };
-    const label = METHOD_LABEL[this.plan.method] + (this.plan.hls ? ' · HLS' : '');
+    const label = METHOD_LABEL[this.plan.method] + (this.casting ? ' · Cast' : this.plan.hls ? ' · HLS' : '');
     this.methodEl.textContent = label;
     this.methodEl.className = `p-method hide-mobile ${this.plan.method}`;
     this.methodEl.title = (this.plan.reasons || []).map(reasonLabel).join('; ') || 'Playing the original file';
@@ -503,6 +511,7 @@ export class Player {
     const v = this.video;
     this.started = false;
     this.startPosition = start;
+    if (this.casting) return this.castAttach(start);
     if (this.plan.hls) {
       // Native HLS (Safari, iOS, AirPlay): the playlist covers the whole file,
       // with segment N starting at N x segment length, so seek like a file.
@@ -526,6 +535,15 @@ export class Player {
     }
     if (this.closed || generation !== this.attachGeneration) return;
     this.setSubtitleTrack(this.subtitle);
+    // Back from a Cast device: wait here, paused where the TV was.
+    if (this.holdPaused) {
+      this.holdPaused = false;
+      this.showSpinner(false);
+      this.playBtn.innerHTML = icons.play;
+      this.labelButton(this.playBtn, 'Play (k)');
+      this.beat();
+      return;
+    }
     this.watchDirectStartup();
     try { await v.play(); } catch (e) {
       // A fallback replaces the source while the old play() is pending.
@@ -546,9 +564,9 @@ export class Player {
   async replan(overrides = {}) {
     // Metadata may never arrive for an unsupported native container, so
     // currentTime is still zero even when playback was requested at a resume point.
-    const t = this.video.currentTime || (!this.started && this.startPosition) || 0;
+    const t = this.curTime() || (!this.started && this.startPosition) || 0;
     // overrides.resume: an error paused the element, not the viewer.
-    const wasPaused = this.video.paused && this.started && !overrides.resume;
+    const wasPaused = this.isPaused() && this.started && !overrides.resume;
     const generation = (this.planGeneration || 0) + 1;
     try {
       const applied = await this.loadPlan(t, overrides);
@@ -839,12 +857,14 @@ export class Player {
   }
 
   toggleMute() {
+    if (this.casting) { this.casting.ctl.muteOrUnmute(); return; }
     const v = this.video;
     if (v.muted || v.volume === 0) { v.muted = false; if (v.volume === 0) v.volume = 1; }
     else v.muted = true;
   }
 
   togglePlay() {
+    if (this.casting) { this.castTogglePlay(); return; }
     const v = this.video;
     if (v.paused) { v.play().catch(() => {}); this.flash('play'); }
     else { v.pause(); this.flash('pause'); }
@@ -853,7 +873,7 @@ export class Player {
   // show: on-screen '+30s' / '−10s' (keys and double-taps; the buttons are their own feedback).
   skip(d, show = false) {
     if (this.live) return;
-    this.seekTo(this.video.currentTime + d);
+    this.seekTo(this.curTime() + d);
     if (!show) return;
     // Repeated presses or taps add up in one bubble.
     const o = this.osdSkip;
@@ -868,7 +888,8 @@ export class Player {
     if (this.live) return;
     const d = this.duration();
     t = Math.max(0, Math.min(t, d ? d - 0.5 : t));
-    this.video.currentTime = t;
+    if (this.casting) this.castSeek(t);
+    else this.video.currentTime = t;
     this.poke();
   }
 
@@ -888,7 +909,8 @@ export class Player {
     return el;
   }
 
-  osdVolume() { this.osd(this.video.muted ? 'Muted' : `Volume ${this.volumeText()}`); }
+  // On a Cast device the TV shows its own volume.
+  osdVolume() { if (!this.casting) this.osd(this.video.muted ? 'Muted' : `Volume ${this.volumeText()}`); }
 
   showSpinner(on) {
     if (on && !this.spin) { this.spin = h('div', { class: 'spinner' }); this.center.appendChild(this.spin); }
@@ -899,7 +921,7 @@ export class Player {
     this.showUI(true);
     clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
-      if (!this.video.paused && !this.menu && !this.overControls && !this.seek.classList.contains('drag') && !this.root.querySelector(':focus-visible')) this.showUI(false);
+      if (!this.casting && !this.video.paused && !this.menu && !this.overControls && !this.seek.classList.contains('drag') && !this.root.querySelector(':focus-visible')) this.showUI(false);
     }, 3000);
   }
 
@@ -960,8 +982,8 @@ export class Player {
       ' ': () => this.togglePlay(), k: () => this.togglePlay(),
       arrowleft: () => this.skip(-prefs.get('skipBack'), true), j: () => this.skip(-prefs.get('skipBack'), true),
       arrowright: () => this.skip(prefs.get('skipFwd'), true), l: () => this.skip(prefs.get('skipFwd'), true),
-      arrowup: () => { v.volume = Math.min(1, v.volume + 0.05); v.muted = false; this.osdVolume(); },
-      arrowdown: () => { v.volume = Math.max(0, v.volume - 0.05); this.osdVolume(); },
+      arrowup: () => { if (this.casting) { this.castVolume(this.casting.player.volumeLevel + 0.05); return; } v.volume = Math.min(1, v.volume + 0.05); v.muted = false; this.osdVolume(); },
+      arrowdown: () => { if (this.casting) { this.castVolume(this.casting.player.volumeLevel - 0.05); return; } v.volume = Math.max(0, v.volume - 0.05); this.osdVolume(); },
       f: () => this.toggleFullscreen(), m: () => { this.toggleMute(); this.osdVolume(); },
       i: () => this.toggleStats(), c: () => { if (!this.live?.stream) this.toggleMenu('tracks'); },
       n: () => this.playNext(), s: () => this.skipBtn?.click(),
@@ -977,6 +999,7 @@ export class Player {
 
   // ---------- time / seek bar ----------
   bufferedRanges() {
+    if (this.casting) return [];
     if (this.engine) return this.engine.ranges();
     const b = this.video.buffered, out = [];
     for (let i = 0; i < b.length; i++) out.push([b.start(i), b.end(i)]);
@@ -986,7 +1009,7 @@ export class Player {
   renderTime() {
     if (this.live) { this.renderLiveTime(); return; }
     const d = this.duration();
-    const t = this.dragT ?? this.video.currentTime;
+    const t = this.dragT ?? this.curTime();
     const pct = d ? (t / d) * 100 : 0;
     this.fill.style.width = `${pct}%`;
     this.knob.style.left = `${pct}%`;
@@ -1032,7 +1055,7 @@ export class Player {
   // Wall-clock finish time. Paused, it slides forward with the clock, so the
   // UI tick refreshes it too.
   renderEnds() {
-    const d = this.duration(), left = d - (this.dragT ?? this.video.currentTime);
+    const d = this.duration(), left = d - (this.dragT ?? this.curTime());
     const txt = isFinite(d) && d && left > 0 && !this.video.ended ? `Ends at: ${END_FMT.format(Date.now() + (left / (this.video.playbackRate || 1)) * 1000)}` : '';
     if (this.endsEl.textContent !== txt) this.endsEl.textContent = txt;
   }
@@ -1058,7 +1081,7 @@ export class Player {
   async beat() {
     if (!this.sessionId || this.closed || !this.plan || this.stopped) return;
     try {
-      const r = await api('/api/playback/progress', { method: 'POST', body: { sessionId: this.sessionId, fileId: this.file?.id, method: this.plan.method, position: this.video.currentTime, paused: this.video.paused, stats: this.clientStats() } });
+      const r = await api('/api/playback/progress', { method: 'POST', body: { sessionId: this.sessionId, fileId: this.file?.id, method: this.plan.method, position: this.curTime(), paused: this.isPaused(), stats: this.clientStats() } });
       this.lastJob = r.job || null;
       this.serverRate = r.serverRate || 0;
       this.diskWait = r.diskWait || 0;
@@ -1072,7 +1095,7 @@ export class Player {
   sendStop(beacon) {
     if (!this.sessionId || this.stopSent) return;
     this.stopSent = true;
-    const body = { sessionId: this.sessionId, position: this.video.currentTime };
+    const body = { sessionId: this.sessionId, position: this.curTime() };
     api('/api/playback/stop', { method: 'POST', body, keepalive: true }).catch(() => {});
   }
 
@@ -1128,8 +1151,8 @@ export class Player {
         artwork: [{ src: img(it, it.kind === 'episode' ? 'thumb' : 'poster', 480), sizes: '480x480', type: 'image/jpeg' }],
       });
       const ms = navigator.mediaSession;
-      ms.setActionHandler('play', () => this.video.play());
-      ms.setActionHandler('pause', () => this.video.pause());
+      ms.setActionHandler('play', () => { if (this.isPaused()) this.togglePlay(); });
+      ms.setActionHandler('pause', () => { if (!this.isPaused()) this.togglePlay(); });
       ms.setActionHandler('seekbackward', this.live ? null : () => this.skip(-prefs.get('skipBack')));
       ms.setActionHandler('seekforward', this.live ? null : () => this.skip(prefs.get('skipFwd')));
       ms.setActionHandler('seekto', this.live ? null : (d) => this.seekTo(d.seekTime));
@@ -1154,6 +1177,8 @@ export class Player {
     window.removeEventListener('popstate', this.onPop);
     if (!fromHistory && !keepHistory && history.state?.lexPlayer) history.back();
     this.sendStop();
+    this.endCast();
+    this.offCast?.();
     clearInterval(this.hbTimer);
     clearInterval(this.uiTimer);
     clearInterval(this.cdTimer);
@@ -1182,7 +1207,7 @@ export class Player {
 
 // Features kept in player/*.js, installed as Player methods (non-enumerable,
 // like the class's own), so they share the player's state through this.
-for (const part of [liveTv, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus]) {
+for (const part of [liveTv, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus, casting]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part))) {
     if (Object.hasOwn(Player.prototype, name)) throw new Error(`Player.${name} is defined twice`);
     Object.defineProperty(Player.prototype, name, { ...desc, enumerable: false });

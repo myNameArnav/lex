@@ -9,10 +9,11 @@ import type { subtitles } from '../static/js/player/subtitles.js';
 import type { audio } from '../static/js/player/audio.js';
 import type { stats } from '../static/js/player/stats.js';
 import type { menus } from '../static/js/player/menus.js';
+import type { casting } from '../static/js/player/cast.js';
 import type { Item, fileView, Plan, Segment } from './api.gen';
 
 type Parts = typeof liveTv & typeof upNext & typeof skipSegments & typeof chapters
-  & typeof trickplay & typeof subtitles & typeof audio & typeof stats & typeof menus;
+  & typeof trickplay & typeof subtitles & typeof audio & typeof stats & typeof menus & typeof casting;
 
 declare module '../static/js/player.js' {
   interface Player extends Parts {
@@ -32,5 +33,11 @@ declare module '../static/js/player.js' {
     upNextAt: number; // up-next.js
     cdTimer: ReturnType<typeof setInterval> | null; // up-next.js
     hlsOK: boolean | undefined; // cached nativeHls()
+    // cast.js: the Cast session while the TV plays, its listener and message.
+    casting: { session: any; device: string; player: any; ctl: any; loaded: boolean; start: number; paused: boolean; failed: Plan | null; onChange?: (e: any) => void } | null;
+    offCast: (() => void) | undefined;
+    castMsg: HTMLElement | null;
+    castText: HTMLElement;
+    holdPaused: boolean; // the next attach() waits paused (back from the TV)
   }
 }

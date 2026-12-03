@@ -52,6 +52,7 @@ export const DEFAULTS = {
   skipBack: 10,
   skipFwd: 30,
   heartbeat: 10,
+  castDevices: {},     // Cast device name → its capability profile (player/cast.js)
   shortcuts: true,     // single-key app shortcuts (p, /, ?, g then a key)
   theme: 'system',     // system | dark | light (theme.js)
   font: 'headings',    // headings (Fredoka) | all (Fredoka) | system (theme.js)
