@@ -12,8 +12,8 @@ import { prefs } from '../prefs.js';
 export const upNext = {
   checkUpNext() {
     const next = this.detail?.next;
-    const d = this.duration(), t = this.video.currentTime;
-    if (this.live || !next || !d || this.upNextShown || this.upNextDismissed || this.video.paused || this.errEl) return;
+    const d = this.duration(), t = this.curTime();
+    if (this.live || !next || !d || this.upNextShown || this.upNextDismissed || this.isPaused() || this.errEl) return;
     const credits = this.credits();
     const at = credits ? credits.start : d - Math.max(20, prefs.get('countdown') + 5);
     if (t < at) return;
@@ -48,7 +48,7 @@ export const upNext = {
     setTimeout(() => { live.textContent = `Up next: ${fmtEpisode(next)} ${next.title}${autoplay ? `, playing in ${n} seconds` : ''}`; }, 100);
     if (autoplay) {
       this.cdTimer = setInterval(() => {
-        if (this.video.paused) return;
+        if (this.isPaused()) return;
         n--;
         label.textContent = `Play in ${n}s`;
         if (n <= 0) { clearInterval(this.cdTimer); this.playNext(); }

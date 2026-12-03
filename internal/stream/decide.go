@@ -75,6 +75,9 @@ type Plan struct {
 	Remote    bool    `json:"remote"`
 	LimitKbps int     `json:"limitKbps"`
 	HLS       bool    `json:"hls"`
+	// Segments is the HLS segment format (ts or m4s), which a Cast
+	// receiver must be told; set for Cast plans.
+	Segments string `json:"segments,omitempty"`
 	// ClientAudio is set when the stream carries audio the player must
 	// convert to AAC itself; it describes the AAC it should produce.
 	ClientAudio *ClientAudio `json:"clientAudio,omitempty"`

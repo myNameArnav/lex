@@ -458,6 +458,7 @@ export interface Plan {
   remote: boolean;
   limitKbps: number;
   hls: boolean;
+  segments?: string;
   clientAudio?: ClientAudio | null;
   clientRemux?: boolean;
   fragmentMs?: number;
@@ -584,6 +585,7 @@ export interface Session {
   restarts: number;
   cached: boolean;
   hls: boolean;
+  cast: boolean;
   live: boolean;
   extra: boolean;
 }
@@ -794,6 +796,19 @@ export interface arrRequest {
   origin: string;
 }
 
+// api.castProfileView
+export interface castProfileView {
+  key: string;
+  label: string;
+  note: string;
+}
+
+// api.castReq
+export interface castReq {
+  profile: string;
+  device: string;
+}
+
 // api.channelView
 export interface channelView {
   live?: boolean;
@@ -909,6 +924,7 @@ export interface personImage {
 export interface planReq {
   itemId: number;
   live: boolean;
+  cast: castReq | null;
   fileId: number;
   audio: number;
   subtitle: number;
@@ -937,6 +953,7 @@ export interface serverCaps {
   liveTv: boolean;
   maxTranscodeHeight: number;
   transcode: boolean;
+  castProfiles: castProfileView[];
 }
 
 // api.tvAvailable
@@ -996,11 +1013,14 @@ export type ApiRoutes = [
   ["PUT", `/api/admin/tv/streams/${string}`, tvLineup, TVStream],
   ["GET", `/api/files/${string}/hls/index.m3u8`, any, any],
   ["GET", `/api/files/${string}/hls/init.mp4`, any, any],
+  ["GET", `/api/files/${string}/hls/master.m3u8`, any, any],
   ["POST", `/api/items/${string}/intro/reset`, { ok: boolean; }, any],
   ["GET", `/api/tv/${string}/stream/info`, { host: string; playing: boolean; bytes?: number; seconds?: number; convert?: boolean; warning?: string; video?: string; audio?: string; width?: number; height?: number; videoProfile?: string; audioProfile?: string; fps?: number; interlaced?: boolean; sampleRate?: number; channels?: number; bitrate?: number; }, any],
   ["GET", `/api/files/${string}/fonts/${string}`, any, any],
+  ["OPTIONS", `/api/files/${string}/hls/${string}`, any, any],
   ["DELETE", `/api/files/${string}/subs/${string}`, { ok: boolean; }, any],
   ["GET", `/api/files/${string}/subs/${string}`, any, any],
+  ["OPTIONS", `/api/files/${string}/subs/${string}`, any, any],
   ["GET", `/api/files/${string}/trickplay/${string}`, any, any],
   ["GET", `/api/items/${string}/image/${string}`, any, any],
   ["POST", `/api/admin/cache/clear`, { ok: boolean; }, { Kind: string; }],
@@ -1028,6 +1048,7 @@ export type ApiRoutes = [
   ["PUT", `/api/admin/users/${string}`, { ok: boolean; }, { password: string; isAdmin: boolean | null; allLibraries: boolean | null; libraries: number[]; }],
   ["GET", `/api/files/${string}/direct`, any, any],
   ["HEAD", `/api/files/${string}/direct`, any, any],
+  ["OPTIONS", `/api/files/${string}/direct`, any, any],
   ["GET", `/api/files/${string}/fonts`, string[], any],
   ["GET", `/api/files/${string}/stream`, any, any],
   ["GET", `/api/files/${string}/subsearch`, Result[], any],

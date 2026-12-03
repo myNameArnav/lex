@@ -65,6 +65,9 @@ type Session struct {
 	Restarts int         `json:"restarts"`
 	Cached   bool        `json:"cached"`
 	HLS      bool        `json:"hls"`
+	// Cast: a Google Cast device plays the stream; the browser that sent it
+	// there reports progress.
+	Cast bool `json:"cast"`
 	// Live is Live TV: tuning in mid-program says nothing about what the
 	// viewer has watched, so it saves no resume position or watched mark.
 	// Set from the id (LivePrefix), so a session re-opened after a server
@@ -179,7 +182,11 @@ func (m *Manager) Open(s *Session) (*Session, error) {
 		// Plan changed mid-playback (quality/audio switch): keep counters.
 		old.Method, old.Reasons, old.VideoOut, old.AudioOut, old.OutBitrate = s.Method, s.Reasons, s.VideoOut, s.AudioOut, s.OutBitrate
 		old.FileID, old.VideoIn, old.AudioIn, old.Container, old.SrcBitrate = s.FileID, s.VideoIn, s.AudioIn, s.Container, s.SrcBitrate
-		old.Cached, old.HLS, old.Extra = s.Cached, s.HLS, s.Extra
+		old.Cached, old.HLS, old.Extra, old.Cast = s.Cached, s.HLS, s.Extra, s.Cast
+		// Sent to a Cast device, or back from one.
+		if s.Client != "" {
+			old.Client = s.Client
+		}
 		if s.CreditsAt > 0 {
 			old.CreditsAt = s.CreditsAt
 		}
@@ -577,7 +584,7 @@ func (m *Manager) Snapshot() []Session {
 			Method: s.Method, Reasons: s.Reasons, VideoIn: s.VideoIn, AudioIn: s.AudioIn, VideoOut: s.VideoOut, AudioOut: s.AudioOut,
 			Container: s.Container, SrcBitrate: s.SrcBitrate, OutBitrate: s.OutBitrate, Client: s.Client, IP: s.IP, Remote: s.Remote,
 			StartedAt: s.StartedAt, LastSeen: s.LastSeen, Position: s.Position, Duration: s.Duration, Paused: s.Paused,
-			Bytes: s.bytes, Rate: s.Rate, DiskWait: s.DiskWait, Watched: s.Watched, Client_: s.Client_, Restarts: s.Restarts, Cached: s.Cached, HLS: s.HLS, Live: s.Live,
+			Bytes: s.bytes, Rate: s.Rate, DiskWait: s.DiskWait, Watched: s.Watched, Client_: s.Client_, Restarts: s.Restarts, Cached: s.Cached, HLS: s.HLS, Cast: s.Cast, Live: s.Live,
 		}
 		if s.job != nil {
 			p := s.job.Progress()
@@ -621,19 +628,20 @@ func (m *Manager) StreamKey(id string) string {
 	return ""
 }
 
-// KeyUser resolves a stream key to its session's user and the login token
+// KeyUser resolves a stream key to its session's user, the login token
 // behind it, which the caller must check is still valid (so signing out or
-// a password reset also ends HLS access).
-func (m *Manager) KeyUser(sid, key string) (int64, string) {
+// a password reset also ends HLS access), and the file the session plays,
+// the only one the key opens.
+func (m *Manager) KeyUser(sid, key string) (uid int64, token string, fileID int64) {
 	if key == "" {
-		return 0, ""
+		return 0, "", 0
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.m[sid]; s != nil && s.streamKey != "" && subtle.ConstantTimeCompare([]byte(s.streamKey), []byte(key)) == 1 {
-		return s.UserID, s.AuthToken
+		return s.UserID, s.AuthToken, s.FileID
 	}
-	return 0, ""
+	return 0, "", 0
 }
 
 // Active returns the number of playback sessions.
@@ -693,7 +701,7 @@ func (m *Manager) loop() {
 			}
 			// Idle sessions (no heartbeat, no open stream) expire. Paused
 			// players still heartbeat, so they survive.
-			if s.active <= 0 && now.Unix()-s.LastSeen > 45 {
+			if s.active <= 0 && now.Unix()-s.LastSeen > idleAfter(s) {
 				delete(m.m, id)
 				s.end()
 				ended = append(ended, s)
@@ -707,6 +715,17 @@ func (m *Manager) loop() {
 			m.finish(s)
 		}
 	}
+}
+
+// idleAfter is how long (s) a session lives without a heartbeat or a media
+// request. A Cast session's heartbeats come from a phone, whose browser
+// may pause its timers while the screen is off and the TV plays on from
+// its buffer: its stream key must outlast that.
+func idleAfter(s *Session) int64 {
+	if s.Cast {
+		return 10 * 60
+	}
+	return 45
 }
 
 func (m *Manager) pruneKilled(now time.Time) {

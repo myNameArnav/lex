@@ -149,19 +149,24 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("POST /api/playback/progress", u(s.progress))
 	mux.Handle("POST /api/playback/stop", u(s.stopPlayback))
 	mux.Handle("POST /api/playback/event", u(s.playbackEvent))
-	mux.Handle("GET /api/files/{id}/direct", u(s.direct))
-	mux.Handle("HEAD /api/files/{id}/direct", u(s.direct))
+	// Media a Cast receiver loads: by stream key too (keyAuth).
+	mux.Handle("GET /api/files/{id}/direct", s.keyAuth(s.direct))
+	mux.Handle("HEAD /api/files/{id}/direct", s.keyAuth(s.direct))
+	mux.HandleFunc("OPTIONS /api/files/{id}/direct", mediaPreflight)
 	mux.Handle("GET /api/files/{id}/stream", u(s.streamFile))
-	mux.Handle("GET /api/files/{id}/subs/{idx}", u(s.subtitle))
+	mux.Handle("GET /api/files/{id}/subs/{idx}", s.keyAuth(s.subtitle))
+	mux.HandleFunc("OPTIONS /api/files/{id}/subs/{idx}", mediaPreflight)
 	mux.Handle("GET /api/files/{id}/subsearch", u(s.subSearch))
 	mux.Handle("POST /api/files/{id}/subsearch", u(s.subDownload))
 	mux.Handle("DELETE /api/files/{id}/subs/{idx}", u(s.subDelete))
 	mux.Handle("GET /api/files/{id}/fonts", u(s.fonts))
 	mux.Handle("GET /api/files/{id}/trickplay", u(s.trickMeta))
 	mux.Handle("GET /api/files/{id}/thumb", u(s.extraThumb))
-	mux.Handle("GET /api/files/{id}/hls/index.m3u8", s.hlsAuth(s.hlsPlaylist))
-	mux.Handle("GET /api/files/{id}/hls/init.mp4", s.hlsAuth(s.hlsSegment))
-	mux.Handle("GET /api/files/{id}/hls/seg/{n}", s.hlsAuth(s.hlsSegment))
+	mux.Handle("GET /api/files/{id}/hls/index.m3u8", s.keyAuth(s.hlsPlaylist))
+	mux.Handle("GET /api/files/{id}/hls/master.m3u8", s.keyAuth(s.hlsMaster))
+	mux.Handle("GET /api/files/{id}/hls/init.mp4", s.keyAuth(s.hlsSegment))
+	mux.Handle("GET /api/files/{id}/hls/seg/{n}", s.keyAuth(s.hlsSegment))
+	mux.HandleFunc("OPTIONS /api/files/{id}/hls/{rest...}", mediaPreflight)
 	mux.Handle("GET /api/files/{id}/trickplay/{n}", u(s.trickSheet))
 	mux.Handle("GET /api/files/{id}/fonts/{name}", u(s.font))
 
@@ -249,7 +254,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
+		// The Google Cast sender SDK (web/static/js/cast.js) is the only
+		// outside script: its loader and the framework it pulls in.
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' "+castScripts+"; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
 		defer func() {
 			if rec := recover(); rec != nil {
 				if rec == http.ErrAbortHandler {
@@ -270,6 +277,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// castScripts are the script paths the Cast sender SDK loads from: its
+// loader, the framework and Chrome's own sender parts. No scheme: the SDK
+// uses the page's (http on a LAN address, https behind a proxy).
+const castScripts = "www.gstatic.com/cv/js/sender/v1/ www.gstatic.com/cast/sdk/libs/sender/ www.gstatic.com/eureka/clank/"
 
 var gzPool = sync.Pool{New: func() any { w, _ := gzip.NewWriterLevel(io.Discard, 5); return w }}
 

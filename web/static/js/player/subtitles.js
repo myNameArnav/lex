@@ -43,6 +43,8 @@ export const subtitles = {
     this.destroyASS();
     this.destroyPGS();
     if (this.subBlob) { URL.revokeObjectURL(this.subBlob); this.subBlob = null; }
+    // On a Cast device, the TV shows the track (player/cast.js).
+    if (this.casting) return this.castSubtitle(idx);
     const s = this.subById(idx);
     if (s && !s.textSub && this.plan?.drawSubs === 'pgs' && this.plan.subtitle === idx) return this.setPGS(s, token);
     if (!s || !s.textSub) return true;
@@ -358,7 +360,7 @@ export const subtitles = {
   },
 
   canDrawPGS(s) {
-    return s.codec === 'hdmv_pgs_subtitle' && !s.external && !!detectCaps().pgs && !this.noPgs && !prefs.get('burnImageSubs') && !!this.plan && !this.plan.hls;
+    return s.codec === 'hdmv_pgs_subtitle' && !this.casting && !s.external && !!detectCaps().pgs && !this.noPgs && !prefs.get('burnImageSubs') && !!this.plan && !this.plan.hls;
   },
 
   // iPhone native fullscreen shows only <track> cues: show ours there (the

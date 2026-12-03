@@ -20,10 +20,12 @@ func TestHLSStreamKeyEndsWithLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := s.Sess.StreamKey("sess1")
-	h := s.hlsAuth(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	h := s.keyAuth(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	get := func(url string) int {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("GET", url, nil))
+		r := httptest.NewRequest("GET", url, nil)
+		r.SetPathValue("id", "1")
+		h.ServeHTTP(rec, r)
 		return rec.Code
 	}
 	if code := get("/api/files/1/hls/index.m3u8?sid=sess1&k=" + key); code != http.StatusNoContent {

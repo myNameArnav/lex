@@ -19,6 +19,30 @@ Streams go through Media Source Extensions with no temporary files, and ffmpeg
 pauses when the browser's buffer is full. Browsers without MSE (older iOS, some
 TVs, AirPlay) get HLS.
 
+### Casting to a Chromecast or Google TV
+
+In Chrome on a computer or Android phone, a Cast button appears at the top
+right of the player once a Cast device is on the network. The TV plays the
+title through Google's Default Media Receiver, and the browser becomes the
+remote: play, pause, seek, volume, subtitles, audio, quality and next episode
+all work from it, and resume points and watched marks are saved as usual.
+Stopping the cast brings playback back to the browser, paused where the TV
+was.
+
+The receiver can't say which codecs it decodes, so pick the device type in
+the player's Settings → Cast device. The default, Chromecast, gets H.264 and
+AAC, which every Cast device plays; the 4K and Google TV types also get HEVC,
+VP9 or AV1 as they are, and the Google TV Streamer gets Dolby Digital (Plus).
+Text subtitles go to the TV as WebVTT; image subtitles are burned in. Each
+cast shows in the dashboard and history as its own play, named after the
+device.
+
+The TV fetches the stream itself, with a key in the URL that only opens that
+one play's file and stops working when the play ends. Two things are needed
+for it: Lex must be opened over HTTPS (or on `localhost`), as Chrome only
+casts from secure pages, and the address in the browser must be one the TV
+can reach too (not, for example, a Tailscale name the TV can't resolve).
+
 The same file can play differently per browser. Below, *Tears of Steel* (HEVC
 10-bit, E-AC-3, MKV) is repackaged by Chrome itself but transcoded on the
 server for a Firefox without HEVC 10-bit; the Xvid AVI of *Elephants Dream*
