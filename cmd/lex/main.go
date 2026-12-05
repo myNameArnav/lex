@@ -123,6 +123,7 @@ func main() {
 	tricks := trickplay.New(st, log, *ffmpeg, filepath.Join(abs, "trickplay"))
 	tricks.Resolve = mediaCache.Peek
 	tricks.Busy = func() bool { return sessions.Active() > 0 }
+	subs.Busy = tricks.Busy
 	tricks.HWDecode = func() bool { return st.Config().HWDecode && ff.HEVCHWDecode }
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}

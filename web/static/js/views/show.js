@@ -6,6 +6,7 @@ import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { seasonMenuItems, seasonConfirm } from '../season.js';
 import { replaceHash, play, refreshSoft } from '../app.js';
 import { progressBar } from './cards.js';
+import { linesButton } from './lines.js';
 import { trailerButton, extrasRow, hero, heroPoster, facts, watchedButton, favButton, watchlistButton, genreLinks, moreButton, castRow, retryWhileFetching } from './title.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
@@ -33,7 +34,7 @@ function heroActions(d) {
     btns.push(h('button', { class: 'btn primary lg', dataset: { focusKey: `show-play-${it.id}` }, onclick: () => play(next.id, done ? 0 : null) }, h('span', { html: icons.play }), lbl));
     if (it.childCount > 1) btns.push(h('button', { class: 'btn lg', title: 'Play episodes in random order', dataset: { focusKey: `show-shuffle-${it.id}` }, onclick: (e) => playShuffle(it, e.currentTarget) }, h('span', { html: icons.shuffle }), 'Shuffle'));
   }
-  btns.push(trailerButton(it, d.extras), watchedButton(it), favButton(it), watchlistButton(it), moreButton(it, d));
+  btns.push(trailerButton(it, d.extras), watchedButton(it), favButton(it), watchlistButton(it), linesButton(it), moreButton(it, d));
   // A placeholder title ("Episode 1") would only repeat the button.
   const upNext = !done && next?.title && !/^Episode \d+$/.test(next.title);
   return h('div', { class: 'hero-cta' }, h('div', { class: 'actions' }, btns), upNext ? h('p', { class: 'muted small' }, `Up next: ${next.title}`) : null);
