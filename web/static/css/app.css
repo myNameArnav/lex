@@ -624,6 +624,25 @@ a.person:focus-visible { outline-offset: 2px; }
 .match .noimg img { width: 100%; height: 100%; object-fit: cover; }
 .match .ov { margin: 4px 0 0; font-size: 12.5px; color: var(--text2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
+/* Find a line (views/lines.js): the list keeps its height, so results
+   arriving never resize the dialog. */
+.lines-q { width: 100%; }
+.lines-status { margin: -6px 0 0; min-height: 1.4em; }
+.lines-list { height: min(56vh, 520px); overflow-y: auto; margin: 0 -8px; padding: 0 8px; display: grid; align-content: start; gap: 2px; }
+.lines-list[aria-busy="true"] { opacity: .6; transition: opacity .15s .15s; }
+.lines-hit { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: var(--text2); font: inherit; text-align: left; cursor: pointer; }
+.lines-hit:hover, .lines-hit:focus-visible { background: var(--hover-strong); color: var(--text); }
+.lines-at { flex: none; width: 64px; display: grid; gap: 2px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.lines-at .mono { font-size: 12.5px; }
+.lines-ep { font-size: 12px; font-weight: 600; color: var(--text2); }
+.lines-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.lines-text { line-height: 1.4; }
+.lines-text mark { background: none; color: var(--text); font-weight: 650; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.lines-sub { font-size: 12px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lines-play { flex: none; align-self: center; width: 16px; height: 16px; color: var(--text); opacity: 0; transition: opacity .12s; }
+.lines-play svg { width: 16px; height: 16px; }
+.lines-hit:hover .lines-play, .lines-hit:focus-visible .lines-play { opacity: 1; }
+
 /* Wide screens: a dimmer backdrop keeps title art in it from echoing the h1. */
 @media (min-width: 901px) {
   .hero-bg img.loaded { opacity: .45; }
