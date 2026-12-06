@@ -36,6 +36,9 @@ CI runs these plus secret and vulnerability scans on every pull request.
 - Add regression tests for changes to authentication, authorization, file
   handling or concurrency.
 - Try UI and playback changes in a browser.
+- For UI changes, run `scripts/focus-ring-audit.mjs` (usage at its top) in
+  Chromium and Firefox at phone and desktop widths: it fails when a scrolling
+  box cuts off a keyboard focus ring.
 
 ## Privacy
 
