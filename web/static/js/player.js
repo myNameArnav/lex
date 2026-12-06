@@ -248,16 +248,20 @@ export class Player {
     // Controls visibility. Only a real mouse move shows them: Android sends
     // a compatibility mousemove before every tap's click, which would show
     // the controls just before the tap toggles them hidden again.
-    this.root.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') this.poke(); });
+    // A mouse resting on the controls (e.g. reading the seek preview) keeps
+    // them up. Each move's target says where it rests, not pointerenter/leave:
+    // clicking Play swaps the icon under the cursor, after which Ladybird can
+    // skip the bar's pointerleave and the controls never hid again.
+    this.root.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      this.overControls = e.target instanceof Element && !!e.target.closest('.p-top, .p-bot');
+      this.poke();
+    });
+    this.root.addEventListener('pointerleave', () => { this.overControls = false; });
     // Whether the controls were up when the tap began: tapping the video can
     // move focus (Firefox focuses it), and focusin shows them before the click.
-    this.root.addEventListener('pointerdown', (e) => { this.lastPointer = e.pointerType; this.hiddenAtDown = this.root.classList.contains('hide-ui'); }, true);
+    this.root.addEventListener('pointerdown', (e) => { this.kbNav = false; this.lastPointer = e.pointerType; this.hiddenAtDown = this.root.classList.contains('hide-ui'); }, true);
     this.root.addEventListener('focusin', () => this.poke());
-    // A mouse resting on the controls (e.g. reading the seek preview) keeps them up.
-    for (const el of this.root.querySelectorAll(':scope > .p-top, :scope > .p-bot')) {
-      el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.overControls = true; });
-      el.addEventListener('pointerleave', () => { if (this.overControls) { this.overControls = false; this.poke(); } });
-    }
     this.root.addEventListener('click', (e) => {
       if (e.target === v || e.target === this.center) {
         // The second tap of a double-tap seek (if the browser still sends its
@@ -899,8 +903,17 @@ export class Player {
     this.showUI(true);
     clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
-      if (!this.video.paused && !this.menu && !this.overControls && !this.seek.classList.contains('drag') && !this.root.querySelector(':focus-visible')) this.showUI(false);
+      if (!this.video.paused && !this.menu && !this.overControls && !this.seek.classList.contains('drag') && !this.tabbedToControl()) this.showUI(false);
     }, 3000);
+  }
+
+  // Someone moving through the controls with Tab keeps them up. Not
+  // :focus-visible: Chrome and Ladybird give a clicked button the focus ring
+  // as soon as any key is pressed (Esc closing the subtitle menu, a k or →
+  // shortcut), which kept the controls up for good.
+  tabbedToControl() {
+    const a = document.activeElement;
+    return !!this.kbNav && a !== this.root && this.root.contains(a);
   }
 
   showUI(on) { this.root.classList.toggle('hide-ui', !on); }
@@ -934,6 +947,7 @@ export class Player {
     if (e.defaultPrevented || this.root.querySelector('.modal-bg')) return;
     if (e.key === 'Tab') {
       containTab(e, this.errEl || this.root);
+      this.kbNav = true;
       this.poke();
       return;
     }
@@ -944,6 +958,7 @@ export class Player {
     }
     if (this.menu && e.target.closest?.('.p-menu') && /^(Arrow(Up|Down)|Home|End)$/.test(e.key) && !(e.metaKey || e.ctrlKey || e.altKey)) {
       e.preventDefault();
+      this.kbNav = true;
       this.menuKey(e);
       return;
     }
@@ -972,7 +987,7 @@ export class Player {
       home: () => this.seekTo(0), end: () => this.seekTo(this.duration() - 5),
     };
     if (/^[0-9]$/.test(k) && !this.live) { this.seekTo((this.duration() * +k) / 10); e.preventDefault(); return; }
-    if (map[k]) { e.preventDefault(); map[k](); this.poke(); }
+    if (map[k]) { e.preventDefault(); this.kbNav = false; map[k](); this.poke(); }
   }
 
   // ---------- time / seek bar ----------
