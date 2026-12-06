@@ -898,6 +898,28 @@ export interface libraryShare {
   files: number;
 }
 
+// api.lineHit
+export interface lineHit {
+  itemId: number;
+  season?: number;
+  episode?: number;
+  title?: string;
+  start: number;
+  end: number;
+  text: string;
+  match: number[];
+}
+
+// api.linesResult
+export interface linesResult {
+  hits: lineHit[];
+  total: number;
+  titles: number;
+  pending: number;
+  noSubs: number;
+  lang?: string;
+}
+
 // api.personImage
 export interface personImage {
   itemId: number;
@@ -1037,6 +1059,7 @@ export type ApiRoutes = [
   ["GET", `/api/items/${string}/children`, (Item | null)[], any],
   ["POST", `/api/items/${string}/compat`, { remote: boolean; files: fileVerdict[]; }, compatReq],
   ["POST", `/api/items/${string}/favorite`, { ok: boolean; }, { Favorite: boolean; }],
+  ["GET", `/api/items/${string}/lines`, linesResult, any],
   ["POST", `/api/items/${string}/match`, { ok: boolean; }, { Provider: string; ID: string; }],
   ["POST", `/api/items/${string}/played`, { ok: boolean; }, { Played: boolean; }],
   ["DELETE", `/api/items/${string}/progress`, { ok: boolean; }, any],

@@ -33,6 +33,13 @@ type Subs struct {
 	flight  map[string]*extraction
 	// Resolve maps a file to the path to read (e.g. an SSD cache copy).
 	Resolve func(*store.File) string
+	// Busy reports playback in progress; background indexing (Index) then
+	// leaves the hard drive alone.
+	Busy func() bool
+
+	indexQ     map[int64]*store.File // guarded by mu
+	indexOrder []int64
+	indexing   bool
 }
 
 type extraction struct {

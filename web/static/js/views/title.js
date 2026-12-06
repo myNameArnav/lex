@@ -10,6 +10,7 @@ import { compatRequest, TIERS, causeLabel, verdictCauses } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller } from './cards.js';
 import { showView } from './show.js';
+import { linesButton } from './lines.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -301,6 +302,7 @@ function mediaView(ctx, d) {
     watchedButton(it),
     it.kind === 'movie' ? favButton(it) : null,
     it.kind === 'movie' ? watchlistButton(it) : null,
+    linesButton(it, file),
     moreButton(it, d)));
   if (files.length > 1) info.push(versionPicker(it, files, file));
   if (it.tagline) info.push(h('div', { class: 'tagline' }, it.tagline));
