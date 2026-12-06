@@ -254,7 +254,7 @@ export class Player {
     // skip the bar's pointerleave and the controls never hid again.
     this.root.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse') return;
-      this.overControls = !!e.target.closest?.('.p-top, .p-bot');
+      this.overControls = e.target instanceof Element && !!e.target.closest('.p-top, .p-bot');
       this.poke();
     });
     this.root.addEventListener('pointerleave', () => { this.overControls = false; });
