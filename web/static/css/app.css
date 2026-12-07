@@ -1345,7 +1345,7 @@ select:disabled { opacity: .5; cursor: default; }
 }
 .player .p-subs {
   position: absolute; left: 5%; right: 5%; bottom: var(--sub-bottom, 10%); z-index: 2; pointer-events: none;
-  font-size: calc(var(--sub-scale, 1) * clamp(18px, 3.6vh, 46px));
+  font-size: calc(var(--sub-scale, 1) * clamp(16px, 3.2vh, 40px));
   transition: bottom .25s ease;
 }
 .p-subs .cue { background: var(--sub-bg, rgba(0,0,0,.6)); text-shadow: var(--sub-shadow, none); padding: .08em .45em; border-radius: .2em; white-space: pre-line; max-width: 100%; }
