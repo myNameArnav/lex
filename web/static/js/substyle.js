@@ -5,12 +5,12 @@
 const STACK_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
 export const SUB_SIZES = [
-  ['xsmall', 'Extra small', 0.65],
-  ['small', 'Small', 0.8],
-  ['medium', 'Medium', 1],
-  ['large', 'Large', 1.3],
-  ['xlarge', 'Extra large', 1.6],
-  ['huge', 'Huge', 2],
+  ['xsmall', 'Extra small', 0.5],
+  ['small', 'Small', 0.65],
+  ['medium', 'Medium', 0.8],
+  ['large', 'Large', 1],
+  ['xlarge', 'Extra large', 1.2],
+  ['huge', 'Huge', 1.45],
 ];
 
 export const SUB_POSITIONS = [['low', 'Low'], ['normal', 'Normal'], ['high', 'High']];
