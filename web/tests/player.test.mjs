@@ -758,6 +758,19 @@ test('a failed audio converter lets the server convert the audio with the same m
   assert.equal(f.player.fallbacks, 0);
 });
 
+test("a browser that can't decode the converted AAC lets the server convert the audio, not transcode", async () => {
+  // Ladybird with a remux in the browser and E-AC-3 5.1 converted to AAC.
+  const f = await fixture({ method: 'remux' });
+  f.player.plan.clientRemux = true;
+  f.player.plan.clientAudio = { codec: 'eac3', channels: 6, bitrate: 384 };
+  f.video.error = { code: 3, message: 'Could not find an audio decoder for codec AAC' };
+  await f.player.fallback('remux failed (Could not find an audio decoder for codec AAC)');
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].mode, 'auto');
+  assert.equal(f.requests[0].caps.clientAudio.length, 0);
+  assert.equal(f.player.fallbacks, 0);
+});
+
 test('a video decode failure keeps converting audio in the browser through to transcode', async () => {
   const f = await fixture({ method: 'remux' });
   f.player.mode = 'remux';

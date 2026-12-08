@@ -45,7 +45,7 @@ async function convert(stream, channels = 2) {
 }
 
 function probe(file) {
-  return JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,channels,sample_rate,start_time,duration',
+  return JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,channels,channel_layout,sample_rate,start_time,duration',
     '-of', 'json', file]).toString()).streams;
 }
 
@@ -73,6 +73,8 @@ for (const { codec, start, channels, rate, gop } of cases) {
     assert.equal(v.codec_name, 'h264');
     assert.equal(a.codec_name, 'aac');
     assert.equal(a.channels, channels);
+    // A standard layout, not a program config element some browsers can't decode.
+    assert.equal(a.channel_layout, channels === 2 ? 'stereo' : '5.1');
     assert.equal(a.sample_rate, '48000');
     // Audio stays on the file's timeline, next to the video.
     assert.ok(Math.abs(a.start_time - v.start_time) < 0.2, `audio starts at ${a.start_time}, video at ${v.start_time}`);
