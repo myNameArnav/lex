@@ -36,6 +36,11 @@ type Meta struct {
 	Rows     int `json:"rows"`
 	Count    int `json:"count"`
 	Sheets   int `json:"sheets"`
+	// Version names this generation of the sheets (the file's mtime). The
+	// sheet URLs carry it because they're cached as immutable and SQLite
+	// reuses a deleted file's id: without it a new file would show the old
+	// file's thumbnails from the browser cache.
+	Version int64 `json:"version"`
 }
 
 type Status struct {
@@ -123,6 +128,7 @@ func (g *Generator) Meta(f *store.File) (*Meta, string, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, "", err
 	}
+	m.Version = f.Mtime
 	return &m, dir, nil
 }
 

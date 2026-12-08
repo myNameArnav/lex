@@ -426,6 +426,7 @@ export interface Meta {
   rows: number;
   count: number;
   sheets: number;
+  version: number;
 }
 
 // store.Person
