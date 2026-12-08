@@ -64,6 +64,9 @@ const DIRECT_STARTUP_TIMEOUT = 15000;
 // leaves when it drops fragments it can't parse (it reports nothing else).
 const REMUX_FAULT = /Browser remux|CHUNK_DEMUXER_ERROR_APPEND_FAILED|unplayable gap/;
 const remuxFault = (reason, err) => REMUX_FAULT.test(`${reason} ${err?.message || ''}`);
+// Failures the browser blames on the audio decoder (Ladybird: "Could not
+// find an audio decoder", Chrome: AUDIO_DECODER / audio decoder errors).
+const audioFault = (reason, err) => /audio decod|AUDIO_DECODER|AUDIO_RENDERER/i.test(`${reason} ${err?.message || ''}`);
 
 export class Player {
   // shuffle: episodes to play in this order, from the first. channel: a Live
@@ -751,7 +754,10 @@ export class Player {
       return this.replan({ mode: this.mode, resume: true });
     };
     const clientAudio = this.plan.clientAudio && !this.noClientAudio;
-    if (clientAudio && reason.includes('Browser audio decoding')) return serverAudio();
+    // The browser also can't play the AAC the converter made (Ladybird with
+    // some 5.1): the server's AAC may still play, and the video is fine, so
+    // don't move on to transcoding it.
+    if (clientAudio && (reason.includes('Browser audio decoding') || audioFault(reason, this.video.error))) return serverAudio();
     // Remuxing in the browser: when the remuxer failed, or the browser
     // couldn't parse what it wrote, the server remuxes with the same
     // method. A video the browser can't decode still goes to transcode.
