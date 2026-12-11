@@ -339,7 +339,7 @@ function userMenu(anchor) {
     { label: 'Settings', icon: 'gear', onClick: () => { location.hash = '#/settings'; } },
   ];
   if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
-  items.push({ label: 'Phone view (play in mpv/VLC)', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
+  items.push({ label: 'Phone view', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
   // Phones have no keyboard; iPads with one (or a trackpad) keep the entry.
   if (matchMedia('(any-pointer: fine)').matches) items.push({ label: 'Keyboard shortcuts', icon: 'keyboard', onClick: showShortcuts });
   items.push('-', { label: 'Sign out', icon: 'logout', onClick: signOut });

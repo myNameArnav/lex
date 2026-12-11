@@ -608,7 +608,8 @@ a.person:focus-visible { outline-offset: 2px; }
 .episode p { margin: 6px 0 0; color: var(--text2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .episode .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; color: var(--text3); font-size: 12.5px; }
 .season-eps .section-title { margin: 0 0 10px 10px; }
-.episode.current { background: rgba(255,255,255,.06); box-shadow: inset 3px 0 0 var(--accent); }
+.episode.current { background: var(--bg3); }
+.episode.current .num { color: var(--accent); }
 .watched-btn { background: none; border: 1px solid var(--line); border-radius: 50%; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; color: var(--text3); }
 .watched-btn svg { width: 15px; height: 15px; }
 .watched-btn.on { color: var(--good); border-color: rgba(63,207,142,.5); }
