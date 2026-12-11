@@ -13,6 +13,15 @@ export const audio = {
   // isn't routed through Web Audio: AirPlay wouldn't carry the effects.
   fxAvailable() { return audioFxSupported() && !this.plan?.hls; },
 
+  // The Audio button shows when its menu has something to choose: a second
+  // track, or the sound effects.
+  syncAudioBtn() {
+    const auds = (this.file?.info?.streams || []).filter((s) => s.type === 'audio');
+    const show = auds.length > 1 || (auds.length > 0 && this.fxAvailable());
+    this.audioBtn?.classList.toggle('hidden', !show);
+    if (!show && this.menuName === 'audio') this.closeMenu();
+  },
+
   applyFx() {
     if (!this.fxAvailable() && !this.fx.routed) return;
     try {

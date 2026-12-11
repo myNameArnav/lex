@@ -36,7 +36,7 @@ const SECTIONS = [
     [['←', 'j'], 'Skip back', 'or'], [['→', 'l'], 'Skip forward', 'or'],
     [['↑', '↓'], 'Volume'], [['m'], 'Mute'],
     [['0 – 9'], 'Jump to 0% – 90%'], [['Home', 'End'], 'Start / near the end'],
-    [['f'], 'Fullscreen'], [['c'], 'Subtitles & audio'],
+    [['f'], 'Fullscreen'], [['c'], 'Subtitles'], [['a'], 'Audio'],
     [['g', 'h'], 'Subtitles earlier / later (0.1 s)'],
     [['n'], 'Next episode (Live TV: next channel)'], [['PgUp', 'PgDn'], 'Next / previous chapter (Live TV: channel up / down)'], [['t'], 'Live TV: channel list'],
     [['s'], 'Skip intro / credits'], [['i'], 'Stats for nerds'],
