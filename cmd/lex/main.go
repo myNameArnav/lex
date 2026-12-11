@@ -23,6 +23,7 @@ import (
 	"lex/internal/library"
 	"lex/internal/logx"
 	"lex/internal/meta"
+	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/sysstats"
@@ -127,6 +128,10 @@ func main() {
 	subs.Busy = tricks.Busy
 	intros.Busy = tricks.Busy
 	tricks.HWDecode = func() bool { return st.Config().HWDecode && ff.HEVCHWDecode }
+	// Quiet hours hold the heavy background work (previews, intro and
+	// credits detection) for when nobody is likely to be watching.
+	gate := &quiet.Gate{Settings: func() quiet.Settings { return st.Config().Quiet() }, Busy: tricks.Busy}
+	tricks.Gate, intros.Gate = gate, gate
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}
 		if lib, err := st.LibraryPaths(); err == nil {
@@ -139,7 +144,7 @@ func main() {
 
 	srv := &api.Server{
 		Version: version, DataDir: abs, St: st, Log: log, Scanner: scanner, Agent: agent, Images: images,
-		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, HLS: hls,
+		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, Quiet: gate, HLS: hls,
 		ListenAddr: *addr,
 	}
 	// Derived files (subtitles, previews, thumbnails) of removed or replaced

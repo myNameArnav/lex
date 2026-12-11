@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"lex/internal/quiet"
 	"lex/internal/store"
 )
 
@@ -208,5 +209,52 @@ func TestPlaybackGate(t *testing.T) {
 	defer cancel()
 	if d.waitTurn(ctx, hdd) {
 		t.Fatal("waitTurn ran during playback")
+	}
+}
+
+// Outside quiet hours a run waits; "Detect now" skips quiet hours but still
+// makes way for playback.
+func TestQuietGate(t *testing.T) {
+	now := time.Now().UTC()
+	clock := func(h int) string { return now.Add(time.Duration(h) * time.Hour).Format("15:04") }
+	// A window starting in two hours: closed now.
+	s := quiet.Settings{Enabled: true, Start: clock(2), End: clock(3), Timezone: "UTC"}
+	var busy atomic.Bool
+	busy.Store(true)
+	d := &Detector{Busy: busy.Load, kick: make(chan struct{}, 1),
+		Gate: &quiet.Gate{Settings: func() quiet.Settings { return s }, Busy: busy.Load}}
+	if d.quietOK() {
+		t.Fatal("outside quiet hours: run should wait")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if d.wait(ctx) {
+		t.Fatal("wait returned outside quiet hours")
+	}
+	done := make(chan bool)
+	go func() { done <- d.wait(context.Background()) }()
+	time.Sleep(10 * time.Millisecond)
+	if !d.Status().Waiting {
+		t.Fatal("status should say waiting for quiet hours")
+	}
+	// Detect now: the waiting run goes at once...
+	d.mu.Lock()
+	d.now = true
+	d.mu.Unlock()
+	d.kick <- struct{}{}
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("wait gave up")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Detect now didn't wake the run")
+	}
+	if d.Status().Waiting {
+		t.Fatal("still waiting after Detect now")
+	}
+	// ...but a file on the hard drive still waits for playback to end.
+	if d.canRun(&store.File{ID: 1, Path: "/hdd/1.mkv"}) {
+		t.Fatal("Detect now must not skip the playback yield")
 	}
 }

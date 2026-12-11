@@ -26,6 +26,7 @@ import (
 
 	"lex/internal/logx"
 	"lex/internal/proc"
+	"lex/internal/quiet"
 	"lex/internal/store"
 )
 
@@ -61,6 +62,8 @@ type Status struct {
 	CreditsFound   int   `json:"creditsFound"`
 	CreditsMissing int   `json:"creditsMissing"`
 	LastRun        int64 `json:"lastRun"`
+	// Waiting: the run is held until quiet hours allow it.
+	Waiting bool `json:"waiting"`
 }
 
 type Detector struct {
@@ -73,15 +76,21 @@ type Detector struct {
 	// files from the SSD cache, like trickplay, and a run reading the hard
 	// drive is stopped and redone once playback ends.
 	Busy func() bool
+	// Gate holds runs outside the admin's quiet hours, on top of Busy;
+	// nil runs any time. "Detect now" skips it but still yields to playback.
+	Gate *quiet.Gate
 
 	mu     sync.Mutex
 	status Status
 	queued bool
-	run    sync.Mutex
+	// now: the admin asked to detect now, so this run ignores quiet hours.
+	now  bool
+	kick chan struct{}
+	run  sync.Mutex
 }
 
 func New(st *store.Store, log *logx.Logger, ffmpeg string) *Detector {
-	d := &Detector{st: st, log: log, ffmpeg: ffmpeg}
+	d := &Detector{st: st, log: log, ffmpeg: ffmpeg, kick: make(chan struct{}, 1)}
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-muxers").Output(); err == nil {
 		d.Available = bytes.Contains(out, []byte("chromaprint"))
 	}
@@ -126,12 +135,26 @@ func (d *Detector) Reset(itemID int64) {
 // enabled reports whether either kind of detection is switched on.
 func enabled(cfg store.Config) bool { return cfg.IntroDetect || cfg.CreditsDetect }
 
-// Trigger analyses pending seasons in the background.
-func (d *Detector) Trigger() {
+// Trigger analyses pending seasons in the background, during quiet hours
+// if they're set.
+func (d *Detector) Trigger() { d.trigger(false) }
+
+// TriggerNow analyses pending seasons right away, quiet hours or not (the
+// admin pressed "Detect now").
+func (d *Detector) TriggerNow() { d.trigger(true) }
+
+func (d *Detector) trigger(now bool) {
 	if !d.Available || !enabled(d.st.Config()) {
 		return
 	}
 	d.mu.Lock()
+	if now {
+		d.now = true
+		select {
+		case d.kick <- struct{}{}:
+		default:
+		}
+	}
 	if d.status.Running {
 		d.queued = true
 		d.mu.Unlock()
@@ -174,7 +197,7 @@ func (d *Detector) Run(ctx context.Context) {
 			d.log.Infof("intro: analysing %d season(s)", len(seasons))
 		}
 		for _, sid := range seasons {
-			if ctx.Err() != nil || !enabled(d.st.Config()) {
+			if !d.wait(ctx) || !enabled(d.st.Config()) {
 				break
 			}
 			d.season(ctx, sid)
@@ -187,6 +210,9 @@ func (d *Detector) Run(ctx context.Context) {
 		d.queued = false
 		d.status.Running = again
 		d.status.Current = ""
+		if !again {
+			d.now = false
+		}
 		d.status.LastRun = time.Now().Unix()
 		st := d.status
 		d.mu.Unlock()
@@ -197,6 +223,41 @@ func (d *Detector) Run(ctx context.Context) {
 		if !again {
 			return
 		}
+	}
+}
+
+// quietOK reports whether quiet hours let the run go on: always for a run
+// the admin started with "Detect now".
+func (d *Detector) quietOK() bool {
+	d.mu.Lock()
+	now := d.now
+	d.mu.Unlock()
+	return now || d.Gate.Open()
+}
+
+// wait holds the run until quiet hours allow background work. It reports
+// false if ctx ended first.
+func (d *Detector) wait(ctx context.Context) bool {
+	for {
+		ok := d.quietOK()
+		d.mu.Lock()
+		d.status.Waiting = !ok
+		d.mu.Unlock()
+		if ok {
+			return ctx.Err() == nil
+		}
+		t := time.NewTimer(30 * time.Second)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			d.mu.Lock()
+			d.status.Waiting = false
+			d.mu.Unlock()
+			return false
+		case <-d.kick:
+		case <-t.C:
+		}
+		t.Stop()
 	}
 }
 
@@ -478,7 +539,8 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 	}
 	var out, errb bytes.Buffer
 	for {
-		if !d.waitTurn(ctx, ep.file) {
+		// Quiet hours first, then playback: one reason to wait at a time.
+		if !d.wait(ctx) || !d.waitTurn(ctx, ep.file) {
 			return nil
 		}
 		// One whole-file background read at a time (see proc.AcquireDisk).
@@ -508,12 +570,13 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 		// Background analysis must never compete with playback: it runs at
 		// the lowest CPU and I/O priority, and makes way when playback
 		// starts on the same drive (and is redone afterwards, so a
-		// fingerprint cut short is never taken for a missing one).
-		err = proc.RunBackground(cmd, stallLimit, func() bool { return !d.canRun(ep.file) })
+		// fingerprint cut short is never taken for a missing one). It
+		// also stops when quiet hours end.
+		err = proc.RunBackground(cmd, stallLimit, func() bool { return !d.canRun(ep.file) || !d.quietOK() })
 		cancel()
 		release()
 		if errors.Is(err, proc.ErrYielded) {
-			d.log.Debugf("intro: %s paused for playback", ep.item.Title)
+			d.log.Debugf("intro: %s paused for playback or quiet hours", ep.item.Title)
 			continue
 		}
 		if err != nil || out.Len() < 4*50 {
