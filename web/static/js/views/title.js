@@ -9,7 +9,7 @@ import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.
 import { compatRequest, TIERS, causeLabel, verdictCauses } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller } from './cards.js';
-import { showView } from './show.js';
+import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
@@ -322,7 +322,7 @@ function mediaView(ctx, d) {
   const director = (it.cast || []).filter((p) => p.role === 'Director');
   if (director.length) info.push(h('p', { class: 'muted small' }, 'Directed by ', director.map((p, i) => [i ? ', ' : '', h('a', { class: 'plain-link', href: personHref(p.name) }, p.name)])));
   if (it.studios?.length) info.push(h('p', { class: 'muted small', style: { marginTop: '4px' } }, it.studios.slice(0, 4).join(' · ')));
-  return h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it), extrasRow(it, d.extras), castRow(it, true));
+  return h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it), isEp ? seasonEpisodes(ctx, it) : null, extrasRow(it, d.extras), castRow(it, true));
 }
 
 // versionPicker chooses which of a title's files Play plays: its versions

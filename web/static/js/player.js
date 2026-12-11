@@ -962,7 +962,9 @@ export class Player {
       if (e.key === 'Escape' && !document.fullscreenElement) { e.preventDefault(); this.close(); }
       return;
     }
-    if (this.menu && e.target.closest?.('.p-menu') && /^(Arrow(Up|Down)|Home|End)$/.test(e.key) && !(e.metaKey || e.ctrlKey || e.altKey)) {
+    // Up/Down move between menu rows; Home/End do too, except on a slider, which keeps them.
+    if (this.menu && e.target.closest?.('.p-menu') && /^(Arrow(Up|Down)|Home|End)$/.test(e.key) && !(e.metaKey || e.ctrlKey || e.altKey)
+      && !(e.target.type === 'range' && /^(Home|End)$/.test(e.key))) {
       e.preventDefault();
       this.kbNav = true;
       this.menuKey(e);

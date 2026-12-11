@@ -8,7 +8,7 @@
 
 import { state } from '../app.js';
 import { QUALITIES, prefs, qualityOptions } from '../prefs.js';
-import { SUB_STYLE_DEFAULTS, SUB_COLORS, SUB_SIZES, SUB_POSITIONS, subLabel, SUB_FONTS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES } from '../substyle.js';
+import { SUB_STYLE_DEFAULTS, SUB_COLORS, SUB_SIZES, SUB_POSITIONS, SUB_POS, subPosPct, subPosLabel, snapSubPos, subLabel, SUB_FONTS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES } from '../substyle.js';
 import { h, clear, icons, streamLabel, trackName, channelName, METHOD_LABEL, fmtBitrate, fmtTime, fmtBytes } from '../ui.js';
 import { versionLabel, rememberFile } from '../versions.js';
 import { SPEEDS } from './format.js';
@@ -132,6 +132,30 @@ export const menus = {
           h('button', { class: 'pm-step pm-zero', 'data-key': 'step-zero', title: 'Reset', 'aria-label': `Reset subtitle timing (now ${fmt})`, onclick: () => this.setSubOffset(0) }, fmt),
           step(0.1), step(0.5)));
     };
+    // A native range slider (arrow keys and screen readers work as usual) with
+    // its value in words; set runs on every move, snap adjusts a pointer drag.
+    // While dragging, the rest of the menu fades on small screens so the
+    // subtitles behind it show.
+    /** @param {string} label @param {{ min: number, max: number, value: number, text: (v: number) => string, set: (v: number) => void, snap?: (v: number) => number, ticks: number[] }} o */
+    const slider = (label, { min, max, value, text, set, snap, ticks }) => {
+      const out = h('span', { class: 'pm-val' }, text(value));
+      let dragging = false;
+      const input = h('input', { type: 'range', class: 'pm-range', min, max, step: 1, value, 'data-key': `range-${label}`, 'aria-label': `Subtitle ${label.toLowerCase()}`, 'aria-valuetext': text(value) });
+      const row = h('div', { class: 'pm-row pm-stepper pm-timing pm-slider' }, h('span', { class: 'pm-label' }, label, out), input,
+        h('div', { class: 'pm-ticks', 'aria-hidden': 'true' }, ticks.map((t) => h('i', { style: { left: `${((t - min) / (max - min)) * 100}%` } }))));
+      const end = () => { dragging = false; m.classList.remove('peek'); row.classList.remove('live'); };
+      input.addEventListener('pointerdown', () => { dragging = true; m.classList.add('peek'); row.classList.add('live'); });
+      for (const ev of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(ev, end);
+      input.addEventListener('input', () => {
+        const v = dragging && snap ? snap(+input.value) : +input.value;
+        input.value = String(v);
+        out.textContent = text(v);
+        input.setAttribute('aria-valuetext', text(v));
+        set(v);
+        this.previewSubs();
+      });
+      return row;
+    };
     const subs = this.file.subtitles || [];
     // Below 900px the menu spans the subtitles: close it so the change shows.
     const styled = (back = null) => (matchMedia('(max-width: 900px)').matches ? this.closeMenu() : this.openPage(back));
@@ -162,19 +186,15 @@ export const menus = {
           const cur = this.subById(this.subtitle);
           if (cur && (cur.textSub || this.pgs)) m.append(timing());
           const sizes = SUB_SIZES.map(([k]) => k), si = Math.max(0, sizes.indexOf(prefs.get('subSize')));
-          const setSize = (i) => { prefs.set('subSize', sizes[i]); this.applySubStyle(); this.renderMenu(); };
-          m.append(h('div', { class: 'pm-row pm-stepper', role: 'group', 'aria-label': 'Subtitle size' },
-            h('span', { class: 'pm-label' }, 'Size'),
-            h('div', { class: 'pm-seg pm-seg-step' },
-              h('button', { class: 'pm-step', 'data-key': 'size-down', 'aria-label': 'Smaller subtitles', disabled: si === 0, onclick: () => setSize(si - 1), html: icons.minus }),
-              h('span', { class: 'pm-seg-val', 'aria-live': 'polite' }, SUB_SIZES[si][1]),
-              h('button', { class: 'pm-step', 'data-key': 'size-up', 'aria-label': 'Larger subtitles', disabled: si === sizes.length - 1, onclick: () => setSize(si + 1), html: icons.plus }))));
-          m.append(h('div', { class: 'pm-row pm-stepper', role: 'group', 'aria-label': 'Subtitle position' },
-            h('span', { class: 'pm-label' }, 'Position'),
-            h('div', { class: 'pm-seg', role: 'radiogroup', 'aria-label': 'Subtitle position' }, SUB_POSITIONS.map(([k, l]) => h('button', {
-              class: `pm-step${prefs.get('subPos') === k ? ' on' : ''}`, role: 'radio', 'aria-checked': String(prefs.get('subPos') === k), 'data-key': `pos-${k}`,
-              onclick: () => { prefs.set('subPos', k); this.applySubStyle(); this.renderMenu(); },
-            }, l)))));
+          m.append(slider('Size', {
+            min: 0, max: sizes.length - 1, value: si, text: (i) => String(SUB_SIZES[i][1]), ticks: sizes.map((_, i) => i),
+            set: (i) => { prefs.set('subSize', sizes[i]); this.applySubStyle(); },
+          }));
+          m.append(slider('Position', {
+            min: SUB_POS.min, max: SUB_POS.max, value: subPosPct(prefs.get('subPos')), text: subPosLabel, snap: snapSubPos,
+            ticks: SUB_POSITIONS.map(([p]) => p),
+            set: (v) => { prefs.set('subPos', v); this.applySubStyle(); },
+          }));
           m.append(h('div', { class: 'pm-sep' }));
           m.append(row('Style', styleCustom() ? 'Custom' : 'Default', 'style'));
           return;

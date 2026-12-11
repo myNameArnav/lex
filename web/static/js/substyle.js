@@ -13,7 +13,21 @@ export const SUB_SIZES = [
   ['huge', 'Huge', 1.45],
 ];
 
-export const SUB_POSITIONS = [['low', 'Low'], ['normal', 'Normal'], ['high', 'High']];
+// Position: how far above the bottom edge, in % of the picture height. The
+// player's slider covers min to max and snaps to the named presets when a
+// drag comes close. Older versions saved the preset names; they still read.
+export const SUB_POS = { min: 2, max: 40, normal: 10 };
+/** @type {[number, string][]} */
+export const SUB_POSITIONS = [[5, 'Low'], [10, 'Normal'], [18, 'High']];
+const POS_NAMES = { low: 5, normal: 10, high: 18 };
+export function subPosPct(v) {
+  const n = POS_NAMES[v] ?? (v === '' || v === null ? NaN : Number(v));
+  return Number.isFinite(n) ? Math.min(SUB_POS.max, Math.max(SUB_POS.min, Math.round(n))) : SUB_POS.normal;
+}
+export const subPosLabel = (v) => String(subLabel(SUB_POSITIONS, subPosPct(v)) || `${subPosPct(v)}%`);
+// A pointer drag within 1% of a preset lands on it.
+/** @param {number} v */
+export const snapSubPos = (v) => (SUB_POSITIONS.find(([p]) => Math.abs(p - v) <= 1) || [v])[0];
 
 export const SUB_FONTS = [
   ['sans', 'Sans-serif', STACK_SANS],
@@ -54,7 +68,7 @@ export const SUB_WEIGHTS = [['normal', 'Regular'], ['bold', 'Bold']];
 // The preferences this module reads, with their defaults (also in prefs.js).
 export const SUB_STYLE_DEFAULTS = {
   subSize: 'medium',
-  subPos: 'normal',
+  subPos: 10,
   subFont: 'sans',
   subWeight: 'bold',
   subColor: 'white',
@@ -101,6 +115,7 @@ export function subStyleVars(prefs) {
   const bg = p.subBg ? rgba(colorOf(p.subBgColor, 'black'), num(p.subBgOpacity, 0.6)) : 'transparent';
   return {
     '--sub-scale': String(sizeScale(p.subSize)),
+    '--sub-bottom': `${subPosPct(p.subPos)}%`,
     '--sub-font': font[2],
     '--sub-variant': font[0] === 'smallcaps' ? 'small-caps' : 'normal',
     '--sub-weight': p.subWeight === 'normal' ? '400' : '600',
@@ -126,7 +141,8 @@ export function assStyleOverrides(prefs, fields, resY) {
   const out = {};
   out.fontsize = Math.round(+fields.fontsize * sizeScale(p.subSize) * 10) / 10;
   const mv = +fields.marginv || Math.round(resY * 0.04);
-  out.marginv = Math.round(p.subPos === 'low' ? mv * 0.4 : p.subPos === 'high' ? mv + resY * 0.1 : mv);
+  // Normal keeps the release's own margin; other positions move from there.
+  out.marginv = Math.max(0, Math.round(mv + (resY * (subPosPct(p.subPos) - SUB_POS.normal)) / 100));
   if (p.subColor !== 'white' || num(p.subOpacity, 1) !== 1) {
     out.primarycolour = assColor(colorOf(p.subColor, 'white'), p.subOpacity);
   }
