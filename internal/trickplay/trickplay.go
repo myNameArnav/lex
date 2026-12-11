@@ -19,6 +19,7 @@ import (
 	"lex/internal/fsx"
 	"lex/internal/logx"
 	"lex/internal/proc"
+	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
 )
@@ -46,7 +47,8 @@ type Meta struct {
 type Status struct {
 	Enabled bool   `json:"enabled"`
 	Running bool   `json:"running"`
-	Paused  bool   `json:"paused"` // waiting for playback to finish
+	Paused  bool   `json:"paused"`  // waiting for playback to finish
+	Waiting bool   `json:"waiting"` // waiting for quiet hours
 	Current string `json:"current"`
 	Done    int    `json:"done"`
 	Pending int    `json:"pending"`
@@ -62,6 +64,7 @@ type Generator struct {
 	Resolve  func(*store.File) string
 	Busy     func() bool // playback in progress: don't compete for the disk
 	HWDecode func() bool
+	Gate     *quiet.Gate // quiet hours; nil runs any time
 
 	mu       sync.Mutex
 	status   Status
@@ -212,6 +215,12 @@ func (g *Generator) loop() {
 			g.waitWake(30 * time.Minute)
 			continue
 		}
+		if !g.Gate.Open() {
+			g.set(func(s *Status) { s.Waiting, s.Paused = true, false })
+			g.waitWake(time.Minute)
+			continue
+		}
+		g.set(func(s *Status) { s.Waiting = false })
 		var f *store.File
 		for _, c := range files {
 			if g.canRun(c) {
@@ -366,18 +375,19 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 			os.RemoveAll(dir)
 			return os.Rename(tmp, dir)
 		case <-time.After(5 * time.Second):
-			if !g.canRun(f) {
+			// Quiet hours over (or, outside them, someone started
+			// watching): stop too.
+			if !g.canRun(f) || !g.Gate.Open() {
 				cmd.Process.Kill()
 				<-done
 				os.RemoveAll(tmp)
-				g.set(func(s *Status) { s.Paused = true })
 				return errPaused
 			}
 		}
 	}
 }
 
-var errPaused = fmt.Errorf("paused for playback")
+var errPaused = fmt.Errorf("paused for playback or quiet hours")
 
 // Sheet returns the path of sheet n (1-based) for a file.
 func Sheet(dir string, n int) string {

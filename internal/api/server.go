@@ -29,6 +29,7 @@ import (
 	"lex/internal/library"
 	"lex/internal/logx"
 	"lex/internal/meta"
+	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/subsearch"
@@ -54,6 +55,7 @@ type Server struct {
 	Cache      *cache.Cache
 	Intro      *intro.Detector
 	Trick      *trickplay.Generator
+	Quiet      *quiet.Gate
 	HLS        *stream.HLS
 	TV         *tv.Guide // Live TV; New(St) if nil
 	Web        fs.FS

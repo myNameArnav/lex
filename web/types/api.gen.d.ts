@@ -191,6 +191,11 @@ export interface Config {
   creditsDetect: boolean;
   creditsScanSecs: number;
   creditsMinSecs: number;
+  quietHours: boolean;
+  quietStart: string;
+  quietEnd: string;
+  quietWhenIdle: boolean;
+  quietTimezone: string;
   historyRetentionDays: number;
   backupDaily: boolean;
   backupDir: string;
@@ -293,6 +298,7 @@ export interface IntroStatus {
   creditsFound: number;
   creditsMissing: number;
   lastRun: number;
+  waiting: boolean;
 }
 
 // store.Item
@@ -527,6 +533,18 @@ export interface Progress {
   error?: string;
 }
 
+// quiet.Status
+export interface QuietStatus {
+  enabled: boolean;
+  open: boolean;
+  inWindow: boolean;
+  whenIdle: boolean;
+  start: string;
+  end: string;
+  timezone: string;
+  nextStart: number;
+}
+
 // subsearch.Result
 export interface Result {
   fileId: number;
@@ -723,6 +741,7 @@ export interface TrickplayStatus {
   enabled: boolean;
   running: boolean;
   paused: boolean;
+  waiting: boolean;
   current: string;
   done: number;
   pending: number;
@@ -1095,7 +1114,7 @@ export type ApiRoutes = [
   ["GET", `/api/admin/logs`, Line[], any],
   ["GET", `/api/admin/report`, any, any],
   ["POST", `/api/admin/scan`, { ok: boolean; }, { libraryId: number; }],
-  ["GET", `/api/admin/tasks`, { scan: LibraryStatus; metadata: AgentStatus; intro: IntroStatus; cache: CacheStatus; trickplay: TrickplayStatus; remuxJobs: number; transcodeJobs: number; }, any],
+  ["GET", `/api/admin/tasks`, { scan: LibraryStatus; metadata: AgentStatus; intro: IntroStatus; cache: CacheStatus; trickplay: TrickplayStatus; quiet: QuietStatus; remuxJobs: number; transcodeJobs: number; }, any],
   ["GET", `/api/admin/tv`, tvLineup, any],
   ["PUT", `/api/admin/tv`, tvLineup, tvLineupEdit],
   ["GET", `/api/admin/users`, User[], any],
