@@ -314,6 +314,37 @@ func hashToken(token string) string {
 // DeviceID is the id the devices list shows for a session token.
 func DeviceID(token string) string { return hashToken(token)[:DeviceIDLen] }
 
+// TokenKey is the stored hash of a session token, which only the server
+// knows: it keys the session's signed play links (see api.playSig), so
+// signing the device out revokes them.
+func TokenKey(token string) string { return hashToken(token) }
+
+// DeviceKeys returns the token hash and user of each session whose device id
+// is deviceID (normally one).
+func (s *Store) DeviceKeys(deviceID string) (keys []string, users []int64, err error) {
+	if !validDeviceID(deviceID) {
+		return nil, nil, errBadDeviceID
+	}
+	rows, err := s.db.Query(`SELECT token,user_id,last_seen FROM tokens WHERE substr(token,1,?)=?`, DeviceIDLen, deviceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var uid, seen int64
+		if err := rows.Scan(&k, &uid, &seen); err != nil {
+			return nil, nil, err
+		}
+		// Sessions expire after 90 days idle, as TokenUser has it.
+		if now()-seen > 90*86400 {
+			continue
+		}
+		keys, users = append(keys, k), append(users, uid)
+	}
+	return keys, users, rows.Err()
+}
+
 func (s *Store) CreateToken(userID int64, client, ip string) (string, error) {
 	t := RandomToken(24)
 	_, err := s.db.Exec(`INSERT INTO tokens(token,user_id,created_at,last_seen,client,ip) VALUES(?,?,?,?,?,?)`,
