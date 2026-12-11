@@ -2,7 +2,7 @@
 
 ## Setup
 
-Use Go 1.26.11 or newer (the `go` line in `go.mod`) and FFmpeg/FFprobe for
+Use Go 1.26.12 or newer (the `go` line in `go.mod`) and FFmpeg/FFprobe for
 playback. The UI is native JavaScript modules: no package install, no build
 step. Format Go code with `gofmt`.
 

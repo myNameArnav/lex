@@ -12,7 +12,7 @@
 # Pi's hardware HEVC decoder (-hwaccel drm). Build with --build-arg
 # RPI_FFMPEG=no for plain upstream FFmpeg on other arm64 boards.
 
-FROM --platform=$BUILDPLATFORM golang:1.26.11-trixie AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie AS build
 # COMMIT labels the build (the .git directory isn't part of the build context);
 # the version number itself comes from internal/version/VERSION.
 ARG TARGETOS TARGETARCH COMMIT=
