@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"lex/internal/quiet"
 )
 
 // Config is the server-wide settings document, editable from the admin UI.
@@ -119,6 +121,16 @@ type Config struct {
 	CreditsDetect   bool `json:"creditsDetect"`
 	CreditsScanSecs int  `json:"creditsScanSecs"`
 	CreditsMinSecs  int  `json:"creditsMinSecs"`
+
+	// Quiet hours: heavy background work (seek previews, intro and credits
+	// detection) runs only between QuietStart and QuietEnd ("HH:MM" in
+	// QuietTimezone, the server's own when empty) and, with QuietWhenIdle,
+	// also outside them while nothing is playing. See package quiet.
+	QuietHours    bool   `json:"quietHours"`
+	QuietStart    string `json:"quietStart"`
+	QuietEnd      string `json:"quietEnd"`
+	QuietWhenIdle bool   `json:"quietWhenIdle"`
+	QuietTimezone string `json:"quietTimezone"`
 
 	// HistoryRetentionDays is how long playback history is kept; older plays
 	// are pruned in the background. 0 keeps it forever.
@@ -346,6 +358,8 @@ func DefaultConfig() Config {
 		CreditsDetect:      true,
 		CreditsScanSecs:    420,
 		CreditsMinSecs:     15,
+		QuietStart:         "01:00",
+		QuietEnd:           "07:00",
 
 		HistoryRetentionDays: 365,
 
@@ -458,6 +472,16 @@ func (c *Config) normalize() {
 	}
 	if c.TrickplayWidth < 120 || c.TrickplayWidth > 480 {
 		c.TrickplayWidth = d.TrickplayWidth
+	}
+	if _, ok := quiet.ParseClock(c.QuietStart); !ok {
+		c.QuietStart = d.QuietStart
+	}
+	if _, ok := quiet.ParseClock(c.QuietEnd); !ok {
+		c.QuietEnd = d.QuietEnd
+	}
+	c.QuietTimezone = strings.TrimSpace(c.QuietTimezone)
+	if !quiet.ValidZone(c.QuietTimezone) {
+		c.QuietTimezone = ""
 	}
 	if c.HistoryRetentionDays < 0 {
 		c.HistoryRetentionDays = 0
@@ -651,4 +675,9 @@ func RandomToken(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// Quiet returns the quiet-hours settings.
+func (c Config) Quiet() quiet.Settings {
+	return quiet.Settings{Enabled: c.QuietHours, Start: c.QuietStart, End: c.QuietEnd, WhenIdle: c.QuietWhenIdle, Timezone: c.QuietTimezone}
 }

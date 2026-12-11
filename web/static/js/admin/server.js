@@ -3,7 +3,7 @@
 import { h, toast, confirmDialog, run } from '../ui.js';
 import { api } from '../api.js';
 import { unmatchedModal } from './dashboard.js';
-import { heading, field, select, configForm } from './forms.js';
+import { heading, field, select, configForm, toggleRow } from './forms.js';
 
 // The webhook URL carries a secret token: offer a copy button, falling back
 // to selecting the text where the clipboard API is unavailable (plain http).
@@ -194,12 +194,35 @@ export async function metadataSection() {
   return h('div', { class: 'form' }, form, actions);
 }
 
+// The browser's time zone, offered when quiet hours are switched on: the
+// server often runs in UTC, which isn't what the admin means by "1 AM".
+const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
+const zoneList = () => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } };
+
+// Quiet hours: when the heavy background work below may run.
+function quietSection({ draft, text, tg }) {
+  const tz = text('quietTimezone', { list: 'quiet-tz-list', placeholder: browserZone() || 'Server time zone', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const on = toggleRow('Only during quiet hours', 'Seek previews and intro & credits detection wait for these hours, so they never compete with playback. "Detect intros & credits now" still runs at once.', !!draft.quietHours, (v) => {
+    draft.quietHours = v;
+    if (v && !draft.quietTimezone && browserZone()) { draft.quietTimezone = browserZone(); tz.value = draft.quietTimezone; }
+  });
+  return h('div', { class: 'form-section' }, heading('Quiet hours', 'Run heavy background work when nobody is likely to be watching. A window that ends earlier than it starts runs past midnight.'),
+    on,
+    h('div', { class: 'form-grid' },
+      field('From', text('quietStart', { type: 'time', required: true })),
+      field('Until', text('quietEnd', { type: 'time', required: true })),
+      field('Time zone', tz, 'Empty uses the server\'s time zone.')),
+    h('datalist', { id: 'quiet-tz-list' }, zoneList().map((z) => h('option', { value: z }))),
+    tg('quietWhenIdle', 'Also run when nobody is watching', 'Outside quiet hours, work runs while nothing is playing and stops as soon as someone starts.'));
+}
+
 // Seek previews and intro/credits detection: background work on the media
 // files themselves. Detect now runs at once, with the saved settings.
 export async function analysisSection() {
   const tasks = await api('/api/admin/tasks').catch(() => null);
   const introOK = tasks?.intro?.available !== false;
-  const form = await configForm(({ tg, num }) => [
+  const form = await configForm(({ tg, num, ...rest }) => [
+    quietSection({ tg, ...rest }),
     h('div', { class: 'form-section' }, heading('Seek previews', 'Thumbnails shown while hovering or dragging the seek bar. Generated in the background from keyframes only, at the lowest priority, and paused during playback (except for files in the SSD cache). About 1–3 MB per movie.'),
       tg('trickplayEnabled', 'Generate seek previews'),
       h('div', { class: 'form-grid' },
@@ -218,6 +241,6 @@ export async function analysisSection() {
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn', type: 'button', disabled: !introOK, 'aria-describedby': introOK ? null : 'intro-unavail', onclick: (e) => run(e.currentTarget, () => api('/api/admin/intro/scan', { method: 'POST' }), 'Intro & credits detection started') }, 'Detect intros & credits now')),
       introOK ? h('p', { class: 'help', style: { margin: 0 } }, 'Detect now uses the saved settings: save your changes first.') : h('div', { class: 'help', id: 'intro-unavail' }, 'Intro & credits detection is unavailable: this ffmpeg has no chromaprint support.')),
-  ]);
+  ], { check: (d) => (!d.quietStart || !d.quietEnd ? ['Enter both quiet-hours times.', form.querySelector('input[type=time]:invalid')] : null) });
   return form;
 }

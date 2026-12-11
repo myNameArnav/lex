@@ -25,6 +25,7 @@ import (
 
 	"lex/internal/logx"
 	"lex/internal/proc"
+	"lex/internal/quiet"
 	"lex/internal/store"
 )
 
@@ -59,6 +60,8 @@ type Status struct {
 	CreditsFound   int   `json:"creditsFound"`
 	CreditsMissing int   `json:"creditsMissing"`
 	LastRun        int64 `json:"lastRun"`
+	// Waiting: the run is held until quiet hours allow it.
+	Waiting bool `json:"waiting"`
 }
 
 type Detector struct {
@@ -67,15 +70,19 @@ type Detector struct {
 	ffmpeg    string
 	Available bool
 	Resolve   func(*store.File) string
+	Gate      *quiet.Gate // quiet hours; nil runs any time
 
 	mu     sync.Mutex
 	status Status
 	queued bool
-	run    sync.Mutex
+	// now: the admin asked to detect now, so this run ignores quiet hours.
+	now  bool
+	kick chan struct{}
+	run  sync.Mutex
 }
 
 func New(st *store.Store, log *logx.Logger, ffmpeg string) *Detector {
-	d := &Detector{st: st, log: log, ffmpeg: ffmpeg}
+	d := &Detector{st: st, log: log, ffmpeg: ffmpeg, kick: make(chan struct{}, 1)}
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-muxers").Output(); err == nil {
 		d.Available = bytes.Contains(out, []byte("chromaprint"))
 	}
@@ -120,12 +127,26 @@ func (d *Detector) Reset(itemID int64) {
 // enabled reports whether either kind of detection is switched on.
 func enabled(cfg store.Config) bool { return cfg.IntroDetect || cfg.CreditsDetect }
 
-// Trigger analyses pending seasons in the background.
-func (d *Detector) Trigger() {
+// Trigger analyses pending seasons in the background, during quiet hours
+// if they're set.
+func (d *Detector) Trigger() { d.trigger(false) }
+
+// TriggerNow analyses pending seasons right away, quiet hours or not (the
+// admin pressed "Detect now").
+func (d *Detector) TriggerNow() { d.trigger(true) }
+
+func (d *Detector) trigger(now bool) {
 	if !d.Available || !enabled(d.st.Config()) {
 		return
 	}
 	d.mu.Lock()
+	if now {
+		d.now = true
+		select {
+		case d.kick <- struct{}{}:
+		default:
+		}
+	}
 	if d.status.Running {
 		d.queued = true
 		d.mu.Unlock()
@@ -168,7 +189,7 @@ func (d *Detector) Run(ctx context.Context) {
 			d.log.Infof("intro: analysing %d season(s)", len(seasons))
 		}
 		for _, sid := range seasons {
-			if ctx.Err() != nil || !enabled(d.st.Config()) {
+			if !d.wait(ctx) || !enabled(d.st.Config()) {
 				break
 			}
 			d.season(ctx, sid)
@@ -181,6 +202,9 @@ func (d *Detector) Run(ctx context.Context) {
 		d.queued = false
 		d.status.Running = again
 		d.status.Current = ""
+		if !again {
+			d.now = false
+		}
 		d.status.LastRun = time.Now().Unix()
 		st := d.status
 		d.mu.Unlock()
@@ -191,6 +215,36 @@ func (d *Detector) Run(ctx context.Context) {
 		if !again {
 			return
 		}
+	}
+}
+
+// wait holds the run until quiet hours allow background work (checked
+// between fingerprints, so a running one finishes first). It reports false
+// if ctx ended first.
+func (d *Detector) wait(ctx context.Context) bool {
+	for {
+		d.mu.Lock()
+		now := d.now
+		d.mu.Unlock()
+		ok := now || d.Gate.Open()
+		d.mu.Lock()
+		d.status.Waiting = !ok
+		d.mu.Unlock()
+		if ok {
+			return ctx.Err() == nil
+		}
+		t := time.NewTimer(30 * time.Second)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			d.mu.Lock()
+			d.status.Waiting = false
+			d.mu.Unlock()
+			return false
+		case <-d.kick:
+		case <-t.C:
+		}
+		t.Stop()
 	}
 }
 
@@ -471,7 +525,7 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 			}
 		}
 	}
-	if audio < 0 {
+	if audio < 0 || !d.wait(ctx) {
 		return nil
 	}
 	// One whole-file background read at a time (see proc.AcquireDisk).
