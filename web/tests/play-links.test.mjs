@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { detectPlatform, playIntent } from '../static/js/play-links.js';
+import { detectPlatform, opensPocket, playIntent } from '../static/js/play-links.js';
 
 const video = 'https://lex.example/api/files/7/direct/Some%20Film%20(2020).mkv?d=abcd&e=1&s=ff';
 
@@ -21,4 +21,17 @@ test('intent: no position from the start; plain http keeps its scheme', () => {
   const u = playIntent({ video: 'http://192.0.2.1:8420/api/files/1/direct/a.mkv?d=1&e=2&s=3' });
   assert.equal(u, 'intent://192.0.2.1:8420/api/files/1/direct/a.mkv?d=1&e=2&s=3#Intent;scheme=http;action=android.intent.action.VIEW;type=video/*;end');
   assert.ok(!u.includes('package='));
+});
+
+test('opensPocket: phones by default, a remembered choice wins', () => {
+  const pixel = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36';
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148';
+  const tablet = 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Chrome/131 Safari/537.36';
+  const desktop = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131 Safari/537.36';
+  assert.equal(opensPocket(null, pixel), true);
+  assert.equal(opensPocket(null, iphone), true);
+  assert.equal(opensPocket(null, tablet), false);
+  assert.equal(opensPocket(null, desktop), false);
+  assert.equal(opensPocket('0', pixel), false);
+  assert.equal(opensPocket('1', desktop), true);
 });

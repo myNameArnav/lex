@@ -16,7 +16,7 @@ const MODE_KEY = 'lex.pocket';
 const platform = detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
 
 // Pocket mode is remembered per browser: app.js opens it at #/.
-function setPreferred(on) { try { on ? localStorage.setItem(MODE_KEY, '1') : localStorage.removeItem(MODE_KEY); } catch {} }
+function setPreferred(on) { try { localStorage.setItem(MODE_KEY, on ? '1' : '0'); } catch {} }
 
 let root, main, ctxToken = 0;
 

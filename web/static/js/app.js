@@ -1,6 +1,7 @@
 import './theme.js'; // first: sets the theme before anything renders
 import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState } from './ui.js';
 import { api } from './api.js';
+import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
 import { homeView } from './views/home.js';
@@ -174,9 +175,11 @@ async function startPocket() {
 
 async function startApp() {
   history.scrollRestoration = 'manual';
-  // A phone that chose Pocket opens it instead of the home page.
-  let pocket = false;
-  try { pocket = localStorage.getItem('lex.pocket') === '1'; } catch {}
+  // Phones open Pocket instead of the home page, unless they chose the full
+  // app; anything else opens it only after choosing it from the user menu.
+  let stored = null;
+  try { stored = localStorage.getItem('lex.pocket'); } catch {}
+  const pocket = opensPocket(stored, navigator.userAgent);
   if (pocket && (location.hash === '' || location.hash === '#/')) history.replaceState(history.state, '', POCKET);
   if (location.hash.startsWith(POCKET)) return startPocket();
   // Reloaded with the player open: its entry is now a plain page entry.
