@@ -1237,11 +1237,9 @@ select:disabled { opacity: .5; cursor: default; }
 @media (hover: hover) { .p-menu .pm-step:hover { background: rgba(255,255,255,.14); } }
 .p-menu .pm-zero { min-width: 52px; color: var(--accent); font-weight: 700; }
 /* Subtitles & audio: the two track lists side by side (stacked when narrow). */
-.p-menu.pm-wide { width: 560px; }
-.p-menu .pm-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.p-menu .pm-col { min-width: 0; }
-.p-menu .pm-col .pm-list { max-height: min(40vh, 330px); overflow: auto; }
 .p-menu .pm-opt small { color: rgba(255,255,255,.55); font-size: 11.5px; font-weight: 400; }
+.p-menu.pm-wide { width: 560px; }
+@media (max-width: 640px) { .p-menu.pm-wide { width: min(380px, calc(100% - 20px)); } }
 .p-menu .pm-action { color: rgba(255,255,255,.75); }
 .p-menu .pm-action .ck { color: rgba(255,255,255,.5); }
 .p-menu .pm-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 4px; }
@@ -1274,7 +1272,6 @@ select:disabled { opacity: .5; cursor: default; }
   .p-menu.peek > .live { background: rgba(24,25,30,.85); }
 }
 .p-menu .pm-seg-val { min-width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) { .p-menu.pm-wide { width: min(380px, calc(100% - 20px)); } .p-menu .pm-cols { grid-template-columns: 1fr; } .p-menu .pm-col .pm-list { max-height: none; } }
 .seek .tip .thumb { display: none; margin: -1px -5px 5px; border-radius: 4px; background-color: #000; background-repeat: no-repeat; box-shadow: 0 0 0 1px rgba(255,255,255,.18); }
 .seek .tip { text-align: center; }
 .player canvas.JASSUB { z-index: 2; }

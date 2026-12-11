@@ -144,9 +144,11 @@ export class Player {
     this.chanBtn = this.live ? h('button', { class: 'p-chans', type: 'button', title: 'Channels (t)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); this.toggleMenu('channels'); } }, 'Channels') : null;
     this.fsBtn = b('fullscreen', 'Fullscreen (f)', () => this.toggleFullscreen());
     // A live stream has one audio track and no subtitles: no menu for them (CSS hides it).
-    this.ccBtn = b('cc', 'Subtitles & audio (c)', (e) => this.toggleMenu('tracks'), 'p-cc');
+    this.ccBtn = b('cc', 'Subtitles (c)', () => this.toggleMenu('tracks'), 'p-cc');
+    // Hidden until there is something to choose: a second track, or sound effects (syncAudioBtn).
+    this.audioBtn = b('audio', 'Audio (a)', () => this.toggleMenu('audio'), 'p-cc hidden');
     this.gearBtn = b('gear', 'Settings', () => this.toggleMenu('settings'));
-    for (const btn of [this.ccBtn, this.gearBtn]) { btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); }
+    for (const btn of [this.ccBtn, this.audioBtn, this.gearBtn]) { btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); }
     this.pipBtn = document.pictureInPictureEnabled ? b('pip', 'Picture in picture', () => this.togglePip(), 'hide-mobile') : null;
 
     this.center.appendChild(this.statusEl);
@@ -166,7 +168,7 @@ export class Player {
             b(skipIcon(1, prefs.get('skipFwd')), `Forward ${prefs.get('skipFwd')}s (→)`, () => this.skip(prefs.get('skipFwd'))), this.timeEl, this.endsEl, this.chapEl),
           h('div', { class: 'spacer' }),
           h('div', { class: 'p-tools' }, h('div', { class: 'vol' }, this.volBtn, this.volRange), this.methodEl,
-            this.nextBtn, this.ccBtn, this.gearBtn, this.pipBtn, this.fsBtn))));
+            this.nextBtn, this.ccBtn, this.audioBtn, this.gearBtn, this.pipBtn, this.fsBtn))));
     this.applySubStyle();
     document.body.appendChild(this.root);
     this.background = document.getElementById('app');
@@ -480,6 +482,7 @@ export class Player {
     this.sessionId = res.plan.sessionId;
     this.audio = res.plan.audio;
     this.file = { ...this.file, ...res.file, subtitles: this.file.subtitles };
+    this.syncAudioBtn();
     const label = METHOD_LABEL[this.plan.method] + (this.plan.hls ? ' · HLS' : '');
     this.methodEl.textContent = label;
     this.methodEl.className = `p-method hide-mobile ${this.plan.method}`;
@@ -987,6 +990,7 @@ export class Player {
       arrowdown: () => { v.volume = Math.max(0, v.volume - 0.05); this.osdVolume(); },
       f: () => this.toggleFullscreen(), m: () => { this.toggleMute(); this.osdVolume(); },
       i: () => this.toggleStats(), c: () => { if (!this.live?.stream) this.toggleMenu('tracks'); },
+      a: () => { if (this.audioBtn && !this.audioBtn.classList.contains('hidden')) this.toggleMenu('audio'); },
       n: () => this.playNext(), s: () => this.skipBtn?.click(),
       pageup: () => (this.live ? this.switchChannel(1) : this.jumpChapter(1)), pagedown: () => (this.live ? this.switchChannel(-1) : this.jumpChapter(-1)),
       g: () => this.nudgeSubs(-0.1), h: () => this.nudgeSubs(0.1),

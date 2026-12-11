@@ -1,4 +1,4 @@
-// The player's two menus: Subtitles & audio, and Settings (quality,
+// The player's menus: Subtitles, Audio, and Settings (quality,
 // playback method, speed, chapters, versions, toggles), with their
 // sub-pages and arrow-key navigation.
 //
@@ -35,14 +35,13 @@ export const menus = {
     this.closeMenu(false);
     this.menuName = name;
     this.menuPage = null;
-    this.menuOpener = name === 'tracks' ? this.ccBtn : name === 'channels' ? this.chanBtn : this.gearBtn;
+    this.menuOpener = { tracks: this.ccBtn, audio: this.audioBtn, channels: this.chanBtn }[name] || this.gearBtn;
     this.menuOpener.setAttribute('aria-expanded', 'true');
-    this.menu = h('div', { class: 'p-menu', role: 'dialog', 'aria-label': name === 'tracks' ? 'Subtitles and audio' : name === 'channels' ? 'Channels' : 'Settings', onclick: (e) => e.stopPropagation() });
+    this.menu = h('div', { class: 'p-menu', role: 'dialog', 'aria-label': { tracks: 'Subtitles', audio: 'Audio', channels: 'Channels' }[name] || 'Settings', onclick: (e) => e.stopPropagation() });
     this.root.appendChild(this.menu);
     this.renderMenu();
-    // Subtitles are what people change most: start on the chosen one; on
-    // the channel list, the channel playing.
-    (name !== 'settings' && this.menu.querySelector('.pm-col:last-child .pm-opt.on, .pm-chan.on') || this.menu.querySelector('.pm-row, .pm-opt'))?.focus();
+    // Start on the chosen track, or on the channel list, the channel playing.
+    (name !== 'settings' && this.menu.querySelector('.pm-list .pm-opt.on, .pm-chan.on') || this.menu.querySelector('.pm-row, .pm-opt'))?.focus();
     if (name === 'channels') this.loadChannelGuide();
     this.showUI(true);
   },
@@ -178,8 +177,6 @@ export const menus = {
             state.caps?.subtitleSearch !== false || subs.some((s) => s.downloaded && canRemoveSub(s))
               ? { label: 'Search online…', sub: 'OpenSubtitles.com', action: true, on: () => { this.closeMenu(); this.searchSubtitles(); } } : null,
           ].filter(Boolean));
-        case 'audio':
-          return page('Audio', auds.map((a) => ({ label: streamLabel(a), active: this.audio === a.index, on: () => { if (a.index !== this.audio) this.chooseAudio(a.index); this.closeMenu(); } })));
         case 'subopts': {
           // Everything about how subtitles look and line up, on one page.
           head('Subtitle settings');
@@ -235,36 +232,42 @@ export const menus = {
         case 'sEdge': return choose('Edge', 'subEdge', SUB_EDGES);
         case 'sEdgeColor': return choose('Edge color', 'subEdgeColor', colors);
       }
-      // Main page: the two track lists side by side, so a pick is one click.
-      // Sound effects sit under the audio list; how subtitles look and their
-      // timing are one row away.
-      const pick = (title, key, items, extra) => h('div', { class: 'pm-col' },
-        h('div', { class: 'pm-title' }, title),
-        h('div', { class: 'pm-list', role: 'radiogroup', 'aria-label': title }, items.map((it) => opt(it, 'radio'))),
-        extra);
-      const audLabel = (a) => ({ label: trackName(a), sub: [(a.codec || '').toUpperCase(), channelName(a.channels)].filter(Boolean).join(' '), key: `a-${a.index}` });
+      // Main page: the subtitle list, so a pick is one click; how subtitles
+      // look and their timing are one row away.
       const subLabel2 = (s) => ({ label: trackName(s) + (s.forced ? ' (Forced)' : '') + (s.hearingImpaired ? ' (SDH)' : ''),
         sub: [s.external ? 'External' : '', s.downloaded ? 'Downloaded' : '', !s.textSub && s.codec !== 'hdmv_pgs_subtitle' ? 'Burned in' : ''].filter(Boolean).join(' · '), key: `s-${s.index}` });
-      const fx = auds.length && this.fxAvailable() ? h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Sound' },
-        /** @type {[string, string, string, () => void][]} */ ([['nightMode', 'Night mode', 'Quiet parts louder, loud parts quieter', () => this.applyFx()],
-          ['voiceBoost', 'Boost voices', 'Clearer dialogue', () => { this.applyFx(); if (this.voiceNeedsReplan()) this.replan(); }]]).map(([k, l, tip, apply]) => h('button', {
-          class: `pm-chip${prefs.get(k) ? ' on' : ''}`, 'aria-pressed': String(!!prefs.get(k)), title: tip, 'data-key': `fx-${k}`,
-          onclick: () => { prefs.set(k, !prefs.get(k)); apply(); this.renderMenu(); },
-        }, h('span', { class: 'ck', html: prefs.get(k) ? icons.check : '' }), l))) : null;
-      const search = state.caps?.subtitleSearch !== false || subs.some((s) => s.downloaded && canRemoveSub(s))
-        ? h('button', { class: 'pm-opt pm-action', 'data-key': 'search', onclick: () => { this.closeMenu(); this.searchSubtitles(); } },
-          h('span', { class: 'ck', html: icons.search || '' }), h('span', { class: 'pm-opt-l' }, 'Search online…')) : null;
-      m.classList.add('pm-wide');
-      m.append(h('div', { class: 'pm-cols' },
-        auds.length ? pick('Audio', 'a', auds.map((a) => ({ ...audLabel(a), active: this.audio === a.index, on: () => { if (a.index !== this.audio) this.chooseAudio(a.index); this.closeMenu(); } })), fx) : null,
-        pick('Subtitles', 's', [
-          { label: 'Off', key: 's-off', active: this.subtitle < 0, on: () => { this.chooseSubtitle(-1); this.closeMenu(); } },
-          ...subs.map((s) => ({ ...subLabel2(s), active: this.subtitle === s.index, on: () => { this.chooseSubtitle(s.index); this.closeMenu(); } })),
-        ], search)));
+      m.append(h('div', { class: 'pm-title' }, 'Subtitles'));
+      m.append(h('div', { class: 'pm-list', role: 'radiogroup', 'aria-label': 'Subtitles' }, [
+        { label: 'Off', key: 's-off', active: this.subtitle < 0, on: () => { this.chooseSubtitle(-1); this.closeMenu(); } },
+        ...subs.map((s) => ({ ...subLabel2(s), active: this.subtitle === s.index, on: () => { this.chooseSubtitle(s.index); this.closeMenu(); } })),
+      ].map((it) => opt(it, 'radio'))));
+      if (state.caps?.subtitleSearch !== false || subs.some((s) => s.downloaded && canRemoveSub(s))) {
+        m.append(h('button', { class: 'pm-opt pm-action', 'data-key': 'search', onclick: () => { this.closeMenu(); this.searchSubtitles(); } },
+          h('span', { class: 'ck', html: icons.search || '' }), h('span', { class: 'pm-opt-l' }, 'Search online…')));
+      }
       m.append(h('div', { class: 'pm-sep' }));
       const off = this.subOffset || 0;
       const summary = [off ? `${off > 0 ? '+' : ''}${off.toFixed(1)}s` : '', subLabel(SUB_SIZES, prefs.get('subSize')) || 'Medium', styleCustom() ? 'custom style' : ''].filter(Boolean).join(' · ');
       m.append(row('Subtitle settings', summary, 'subopts'));
+      return;
+    }
+
+    if (this.menuName === 'audio') {
+      m.append(h('div', { class: 'pm-title' }, 'Audio'));
+      if (auds.length > 1) {
+        m.append(h('div', { class: 'pm-list', role: 'radiogroup', 'aria-label': 'Audio' }, auds.map((a) => opt({
+          label: trackName(a), sub: [(a.codec || '').toUpperCase(), channelName(a.channels)].filter(Boolean).join(' '), key: `a-${a.index}`,
+          active: this.audio === a.index, on: () => { if (a.index !== this.audio) this.chooseAudio(a.index); this.closeMenu(); },
+        }, 'radio'))));
+      }
+      if (auds.length && this.fxAvailable()) {
+        m.append(h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Sound' },
+          /** @type {[string, string, string, () => void][]} */ ([['nightMode', 'Night mode', 'Quiet parts louder, loud parts quieter', () => this.applyFx()],
+            ['voiceBoost', 'Boost voices', 'Clearer dialogue', () => { this.applyFx(); if (this.voiceNeedsReplan()) this.replan(); }]]).map(([k, l, tip, apply]) => h('button', {
+            class: `pm-chip${prefs.get(k) ? ' on' : ''}`, 'aria-pressed': String(!!prefs.get(k)), title: tip, 'data-key': `fx-${k}`,
+            onclick: () => { prefs.set(k, !prefs.get(k)); apply(); this.renderMenu(); },
+          }, h('span', { class: 'ck', html: prefs.get(k) ? icons.check : '' }), l))));
+      }
       return;
     }
 
