@@ -3,7 +3,7 @@
 import { h, toast, confirmDialog, LANG_OPTIONS } from '../ui.js';
 import { state, refreshSoft } from '../app.js';
 import { prefs, qualityOptions } from '../prefs.js';
-import { SUB_SIZES, SUB_POSITIONS, SUB_FONTS, SUB_COLORS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES, SUB_WEIGHTS, subStyleVars } from '../substyle.js';
+import { SUB_SIZES, SUB_POSITIONS, subPosPct, SUB_FONTS, SUB_COLORS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES, SUB_WEIGHTS, subStyleVars } from '../substyle.js';
 import { capsSummary } from '../caps.js';
 import { applyTheme, applyFont } from '../theme.js';
 import { rememberedCount, forgetTracks } from '../track-memory.js';
@@ -29,7 +29,10 @@ function subStyleSection(p, set) {
     preview,
     h('div', { class: 'form-grid' },
       pick('Subtitle size', 'subSize', SUB_SIZES),
-      pick('Subtitle position', 'subPos', SUB_POSITIONS),
+      // A position set with the player's slider stays a choice of its own.
+      field('Subtitle position', select(subPosPct(p.subPos), [...SUB_POSITIONS,
+        ...(SUB_POSITIONS.some(([v]) => v === subPosPct(p.subPos)) ? [] : [[subPosPct(p.subPos), `Custom · ${subPosPct(p.subPos)}%`]])], live('subPos', Number)),
+      'Fine-tune it with the slider in the player’s subtitle settings.'),
       pick('Font', 'subFont', SUB_FONTS),
       pick('Font weight', 'subWeight', SUB_WEIGHTS),
       pick('Text color', 'subColor', SUB_COLORS),

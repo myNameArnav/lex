@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULTS } from '../static/js/prefs.js';
-import { SUB_STYLE_DEFAULTS, subStyleVars, assColor, assStyleOverrides, effectiveEdge, sizeScale } from '../static/js/substyle.js';
+import { SUB_STYLE_DEFAULTS, subStyleVars, assColor, assStyleOverrides, effectiveEdge, sizeScale, subPosPct, subPosLabel, snapSubPos } from '../static/js/substyle.js';
 
 test('subtitle style defaults match the stored preference defaults', () => {
   for (const [k, v] of Object.entries(SUB_STYLE_DEFAULTS)) assert.equal(DEFAULTS[k], v, k);
@@ -67,8 +67,33 @@ test('ASS dialogue follows chosen colour, weight, size and edge', () => {
   assert.equal(o.outline, 0);
   assert.equal(o.shadow, 4);
   assert.equal(o.backcolour, '&H004D4DFF');
-  assert.equal(o.marginv, 39);
+  assert.equal(o.marginv, 33, 'High is 8% of the height above Normal');
   const none = assStyleOverrides({ ...SUB_STYLE_DEFAULTS, subBg: false, subEdge: 'none' }, fields, 288);
   assert.equal(none.outline, 0);
   assert.equal(none.shadow, 0);
+});
+
+test('subtitle position: older preset names, custom percentages and clamping', () => {
+  assert.deepEqual(['low', 'normal', 'high'].map(subPosPct), [5, 10, 18]);
+  assert.equal(subPosPct(14), 14);
+  assert.equal(subPosPct('14'), 14);
+  assert.equal(subPosPct(99), 40);
+  assert.equal(subPosPct(-3), 2);
+  assert.equal(subPosPct('nonsense'), 10);
+  assert.equal(subPosPct(undefined), 10);
+  assert.equal(subPosLabel('normal'), 'Normal');
+  assert.equal(subPosLabel(14), '14%');
+  assert.equal(subStyleVars({ subPos: 'high' })['--sub-bottom'], '18%');
+  assert.equal(subStyleVars({ subPos: 23 })['--sub-bottom'], '23%');
+});
+
+test('a position drag snaps to a preset within 1%', () => {
+  assert.deepEqual([4, 5, 6, 7, 9, 11, 12, 17, 19, 20].map(snapSubPos), [5, 5, 5, 7, 10, 10, 12, 18, 18, 20]);
+});
+
+test('ASS dialogue moves with a custom position and never below the edge', () => {
+  const fields = { fontsize: '20', marginv: '10' };
+  assert.equal(assStyleOverrides({ subPos: 10 }, fields, 288).marginv, 10, 'Normal keeps the release margin');
+  assert.equal(assStyleOverrides({ subPos: 20 }, fields, 288).marginv, 39);
+  assert.equal(assStyleOverrides({ subPos: 2 }, fields, 288).marginv, 0);
 });

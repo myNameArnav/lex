@@ -1258,6 +1258,18 @@ select:disabled { opacity: .5; cursor: default; }
 .p-menu .pm-seg-step .pm-step { min-width: 34px; display: grid; place-items: center; }
 .p-menu .pm-seg-step .pm-step svg { width: 15px; height: 15px; }
 .p-menu .pm-seg-step .pm-step:disabled { opacity: .35; cursor: default; }
+.p-menu .pm-slider { position: relative; padding-bottom: 16px; }
+.p-menu .pm-slider .pm-val { color: var(--accent); font-weight: 600; }
+.p-menu .pm-range { width: 100%; margin: 0; height: 24px; accent-color: var(--accent); cursor: pointer; }
+/* Ticks under the track, inset by half a thumb so they line up with it. */
+.p-menu .pm-ticks { position: absolute; left: 20px; right: 18px; bottom: 8px; height: 4px; pointer-events: none; }
+.p-menu .pm-ticks i { position: absolute; top: 0; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: rgba(255,255,255,.35); }
+/* Small screens: the menu covers the subtitles, so all but the dragged slider fades. */
+@media (max-width: 900px) {
+  .p-menu.peek { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .p-menu.peek > :not(.live) { opacity: 0; }
+  .p-menu.peek > .live { background: rgba(24,25,30,.85); }
+}
 .p-menu .pm-seg-val { min-width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .p-menu.pm-wide { width: min(380px, calc(100% - 20px)); } .p-menu .pm-cols { grid-template-columns: 1fr; } .p-menu .pm-col .pm-list { max-height: none; } }
 .seek .tip .thumb { display: none; margin: -1px -5px 5px; border-radius: 4px; background-color: #000; background-repeat: no-repeat; box-shadow: 0 0 0 1px rgba(255,255,255,.18); }
@@ -1349,9 +1361,6 @@ select:disabled { opacity: .5; cursor: default; }
   transition: bottom .25s ease;
 }
 .p-subs .cue { background: var(--sub-bg, rgba(0,0,0,.6)); text-shadow: var(--sub-shadow, none); padding: .08em .45em; border-radius: .2em; white-space: pre-line; max-width: 100%; }
-.player[data-sub-pos="low"] { --sub-bottom: 5%; }
-.player[data-sub-pos="normal"] { --sub-bottom: 10%; }
-.player[data-sub-pos="high"] { --sub-bottom: 18%; }
 /* Settings: a sample line over a light half and a dark half, to check the
    style on bright and dark frames. */
 .sub-preview { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 150px; padding: 0 12px 18px; border-radius: 10px; overflow: hidden; background: linear-gradient(to right, #c4c8cf 50%, #23262c 50%); }
