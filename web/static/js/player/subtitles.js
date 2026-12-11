@@ -372,7 +372,6 @@ export const subtitles = {
 
   applySubStyle() {
     const r = this.root;
-    r.dataset.subPos = prefs.get('subPos');
     for (const [k, v] of Object.entries(subStyleVars(prefs.all()))) r.style.setProperty(k, v);
     // Styled subtitles: apply the same preferences to the dialogue styles.
     const j = this.jassub;
@@ -388,6 +387,15 @@ export const subtitles = {
 
   // Called on cuechange and every timeupdate: Chrome doesn't always fire
   // cuechange when playback starts right at a cue boundary.
+  // While a style slider moves with nothing on screen, show a sample line to judge it by.
+  previewSubs() {
+    const el = this.subsEl;
+    if (!el || this.jassub || this.pgs) return;
+    clearTimeout(this.subPreviewTimer);
+    if (!el.querySelector('.cue')) el.append(h('div', { class: 'cue sub-preview' }, 'Subtitles will look like this'));
+    this.subPreviewTimer = setTimeout(() => el.querySelector('.sub-preview')?.remove(), 1500);
+  },
+
   renderCues(tt) {
     const el = this.subsEl;
     if (!el) return;

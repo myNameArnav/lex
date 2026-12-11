@@ -25,7 +25,7 @@ export const DEFAULTS = {
   subMode: 'auto',     // off | auto (forced / foreign audio) | always
   // Subtitle appearance; the choices are in substyle.js.
   subSize: 'medium',   // xsmall | small | medium | large | xlarge | huge
-  subPos: 'normal',    // low | normal | high
+  subPos: 10,          // % above the bottom edge (older 'low' | 'normal' | 'high' still read)
   subFont: 'sans',
   subWeight: 'bold',   // normal | bold
   subColor: 'white',
