@@ -200,11 +200,8 @@ async function showView(d) {
 /** @param {FileView} f */
 function fileSummary(f) {
   const v = f.info?.streams.find((s) => s.type === 'video');
-  const a = f.info?.streams.filter((s) => s.type === 'audio') || [];
   return [
     v ? `${(v.codec || '').toUpperCase()} ${resLabel(v.width, v.height)}${v.hdr ? ' ' + v.hdr : ''}` : '',
-    a.length ? `${a.length} audio` : '',
-    (f.name.split('.').pop() || '').toUpperCase(),
     fmtBytes(f.size),
   ].filter(Boolean).join(' · ');
 }
@@ -291,9 +288,9 @@ async function playView(d) {
     const from = !fromStart && resumeAt ? ` from ${fmtTime(resumeAt)}` : '';
     playBtn.replaceChildren(h('span', { html: icons.play }), platform === 'other' ? ' Copy video link' : ` Play${from}`);
     note.textContent = platform === 'android'
-      ? 'Opens in your player app (mpv, VLC, …). Pick audio and subtitles there. Lex saves where you stop.'
-      : platform === 'ios' ? 'Share it to your player app (VLC, Infuse, …). Lex saves where you stop.'
-        : 'Paste it into mpv, VLC or any player. Lex saves where you stop.';
+      ? 'Pick audio and subtitles in the player. Lex saves where you stop.'
+      : platform === 'ios' ? 'Share it to a player app. Lex saves where you stop.'
+        : 'Paste it into any video player. Lex saves where you stop.';
     const sidecars = sidecarSubs(file);
     const subBtn = sidecars.length ? h('button', { class: 'btn', type: 'button', onclick: async (e) => {
       const btn = e.currentTarget;
