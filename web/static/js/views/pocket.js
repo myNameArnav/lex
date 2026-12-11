@@ -176,7 +176,7 @@ async function showView(d) {
   const tabs = h('div', { class: 'pk-segs scroll', role: 'tablist' });
   const load = async (s) => {
     cur = s;
-    [...tabs.children].forEach((b) => { b.classList.toggle('on', +b.dataset.id === s.id); b.setAttribute('aria-selected', String(+b.dataset.id === s.id)); });
+    /** @type {HTMLElement[]} */ ([...tabs.children]).forEach((b) => { b.classList.toggle('on', +b.dataset.id === s.id); b.setAttribute('aria-selected', String(+b.dataset.id === s.id)); });
     history.replaceState(null, '', `#/pocket/item/${show.id}?season=${s.id}`);
     eps.replaceChildren(spinner());
     const children = (await api(`/api/items/${s.id}/children`)).filter(Boolean);
