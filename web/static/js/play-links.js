@@ -11,6 +11,18 @@ export function detectPlatform(ua, touchPoints = 0) {
 }
 
 /**
+ * opensPocket says whether a visit to the home page opens the phone view.
+ * stored is the remembered choice ('1' phone view, '0' full app); with no
+ * choice yet, phones get the phone view and tablets and computers the full app.
+ * @param {string | null} stored
+ * @param {string} ua
+ */
+export function opensPocket(stored, ua) {
+  if (stored === '1' || stored === '0') return stored === '1';
+  return /iPhone|iPod/.test(ua) || (/Android/i.test(ua) && /Mobile/.test(ua));
+}
+
+/**
  * playIntent is an Android intent link that offers video to every installed
  * player app (mpv, VLC, MX Player, ...): Android shows its chooser, or opens
  * the app picked as the default. title and start (seconds) are extras most
