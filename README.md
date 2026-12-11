@@ -46,7 +46,7 @@ Details: [features and how playback works](docs/features.md).
 
 ## Docs
 
-- [Install](docs/install.md): from source (Go 1.26.11+), Docker, or as a service
+- [Install](docs/install.md): from source (Go 1.26.12+), Docker, or as a service
 - [Backups](docs/backups.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md): read before exposing lex beyond your LAN

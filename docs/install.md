@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Build with Go **1.26.11 or newer** and install FFmpeg/FFprobe:
+Build with Go **1.26.12 or newer** and install FFmpeg/FFprobe:
 
 ```sh
 go build -trimpath -o lex ./cmd/lex
