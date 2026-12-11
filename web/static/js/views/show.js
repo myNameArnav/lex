@@ -158,6 +158,26 @@ export async function showView(ctx, d) {
   return page;
 }
 
+// seasonEpisodes lists an episode's season below its hero, the current one
+// marked. It loads after the page so the hero never waits on it, and is left
+// out when the season has nothing else to show or fails to load.
+export function seasonEpisodes(ctx, it) {
+  const list = h('div', { class: 'episodes', role: 'region', 'aria-label': `Season ${it.season} episodes`, 'aria-busy': 'true' }, spinner());
+  const sec = h('section', { class: 'page season-eps', style: { paddingTop: 0 } },
+    h('h2', { class: 'section-title' }, it.season ? `Season ${it.season}` : 'Specials'), list);
+  api(`/api/items/${it.parentId}/children`).then((eps) => {
+    if (!ctx.isCurrent()) return;
+    if (eps.length < 2) { sec.remove(); return; }
+    clear(list).append(...eps.map((e) => {
+      const row = episodeRow(e);
+      if (e.id === it.id) { row.classList.add('current'); row.setAttribute('aria-current', 'page'); }
+      return row;
+    }));
+    list.setAttribute('aria-busy', 'false');
+  }).catch(() => sec.remove());
+  return sec;
+}
+
 // episodeRow: onChange(played) runs after the watched toggle succeeds.
 function episodeRow(e, onChange) {
   /** @type {Partial<UserData>} */
