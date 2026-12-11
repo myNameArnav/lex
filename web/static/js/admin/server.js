@@ -221,8 +221,8 @@ function quietSection({ draft, text, tg }) {
 export async function analysisSection() {
   const tasks = await api('/api/admin/tasks').catch(() => null);
   const introOK = tasks?.intro?.available !== false;
-  const form = await configForm(({ tg, num, ...rest }) => [
-    quietSection({ tg, ...rest }),
+  const form = await configForm(({ draft, text, tg, num }) => [
+    quietSection({ draft, text, tg }),
     h('div', { class: 'form-section' }, heading('Seek previews', 'Thumbnails shown while hovering or dragging the seek bar. Generated in the background from keyframes only, at the lowest priority, and paused during playback (except for files in the SSD cache). About 1–3 MB per movie.'),
       tg('trickplayEnabled', 'Generate seek previews'),
       h('div', { class: 'form-grid' },
