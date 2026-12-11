@@ -164,8 +164,21 @@ function renderAuth(setup, notice = '') {
   name.focus();
 }
 
+// Pocket: the phone view that hands playback to a player app. It owns the
+// page while the hash is under #/pocket; leaving it reloads into the full app.
+const POCKET = '#/pocket';
+async function startPocket() {
+  const m = await import('./views/pocket.js');
+  m.start(app, state);
+}
+
 async function startApp() {
   history.scrollRestoration = 'manual';
+  // A phone that chose Pocket opens it instead of the home page.
+  let pocket = false;
+  try { pocket = localStorage.getItem('lex.pocket') === '1'; } catch {}
+  if (pocket && (location.hash === '' || location.hash === '#/')) history.replaceState(history.state, '', POCKET);
+  if (location.hash.startsWith(POCKET)) return startPocket();
   // Reloaded with the player open: its entry is now a plain page entry.
   if (history.state?.lexPlayer) try { history.replaceState({ ...history.state, lexPlayer: false }, ''); } catch {}
   await loadLibraries();
@@ -323,6 +336,7 @@ function userMenu(anchor) {
     { label: 'Settings', icon: 'gear', onClick: () => { location.hash = '#/settings'; } },
   ];
   if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
+  items.push({ label: 'Phone view (play in mpv/VLC)', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
   // Phones have no keyboard; iPads with one (or a trackpad) keep the entry.
   if (matchMedia('(any-pointer: fine)').matches) items.push({ label: 'Keyboard shortcuts', icon: 'keyboard', onClick: showShortcuts });
   items.push('-', { label: 'Sign out', icon: 'logout', onClick: signOut });

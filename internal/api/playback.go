@@ -402,11 +402,20 @@ func (s *Server) direct(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sess.Touch(sess, 1)
 	defer s.Sess.Touch(sess, -1)
+	// A play link (/direct/{name}) is an outside player that reports no
+	// position: estimate it from what it reads (stream/estimate.go).
+	sent := func(int) {}
+	if r.PathValue("name") != "" && r.Method == "GET" && f.Info != nil {
+		off, _, ok := rangeStart(r.Header.Get("Range"))
+		if ok || r.Header.Get("Range") == "" {
+			sent = s.Sess.ExternalRead(sess, off, f.Size, f.Info.Duration)
+		}
+	}
 	if ct, ok := directTypes[strings.ToLower(filepath.Ext(f.Path))]; ok {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.Header().Set("Cache-Control", "private, no-transform")
-	cw := &countingWriter{ResponseWriter: w, w: sess.NetWriter(w), n: func(n int) { s.Sess.AddBytes(sess, n) }}
+	cw := &countingWriter{ResponseWriter: w, w: sess.NetWriter(w), n: func(n int) { s.Sess.AddBytes(sess, n); sent(n) }}
 	// Timed, so the player can tell a slow disk from a slow connection.
 	src := sess.DiskReader(fh)
 	// An admin Stop ends the session: cut this response off too, so the

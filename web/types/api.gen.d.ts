@@ -946,6 +946,12 @@ export interface planReq {
   start: number;
 }
 
+// api.playLinkResp
+export interface playLinkResp {
+  query: string;
+  expires: number;
+}
+
 // api.programView
 export interface programView {
   item: Item | null;
@@ -1021,6 +1027,8 @@ export type ApiRoutes = [
   ["GET", `/api/files/${string}/hls/init.mp4`, any, any],
   ["POST", `/api/items/${string}/intro/reset`, { ok: boolean; }, any],
   ["GET", `/api/tv/${string}/stream/info`, { host: string; playing: boolean; bytes?: number; seconds?: number; convert?: boolean; warning?: string; video?: string; audio?: string; width?: number; height?: number; videoProfile?: string; audioProfile?: string; fps?: number; interlaced?: boolean; sampleRate?: number; channels?: number; bitrate?: number; }, any],
+  ["GET", `/api/files/${string}/direct/${string}`, any, any],
+  ["HEAD", `/api/files/${string}/direct/${string}`, any, any],
   ["GET", `/api/files/${string}/fonts/${string}`, any, any],
   ["DELETE", `/api/files/${string}/subs/${string}`, { ok: boolean; }, any],
   ["GET", `/api/files/${string}/subs/${string}`, any, any],
@@ -1052,6 +1060,7 @@ export type ApiRoutes = [
   ["GET", `/api/files/${string}/direct`, any, any],
   ["HEAD", `/api/files/${string}/direct`, any, any],
   ["GET", `/api/files/${string}/fonts`, string[], any],
+  ["POST", `/api/files/${string}/link`, playLinkResp, any],
   ["GET", `/api/files/${string}/stream`, any, any],
   ["GET", `/api/files/${string}/subsearch`, Result[], any],
   ["POST", `/api/files/${string}/subsearch`, { remaining?: number | null; index: number; type: string; codec: string; profile?: string; level?: number; pixFmt?: string; bitDepth?: number; width?: number; height?: number; frameRate?: number; hdr?: string; dvProfile?: number; dvCompat?: number; channels?: number; channelLayout?: string; sampleRate?: number; bitrate?: number; language?: string; title?: string; default?: boolean; forced?: boolean; textSub?: boolean; external?: boolean; downloaded?: boolean; downloadedBy?: number; codecString?: string; }, { fileId: number; language: string; release: string; hearingImpaired: boolean; }],

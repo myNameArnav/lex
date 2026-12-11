@@ -105,6 +105,11 @@ type Session struct {
 	// Player events allowed (EventAllowed), refilled over time.
 	eventBudget float64
 	eventAt     time.Time
+
+	// est estimates the position of an outside player (estimate.go), which
+	// sends no heartbeats; estAt is when it was last saved.
+	est   *readEstimate
+	estAt time.Time
 }
 
 // Ended is closed when the session ends (player closed, expired or stopped
@@ -360,7 +365,6 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	stuck, resumed := s.watchProgress(now, pos, paused)
 	s.lastPos, s.lastBeat = pos, now
 	s.Position, s.Paused, s.Client_, s.LastSeen = pos, paused, cs, now.Unix()
-	itemID, dur, credits, playedSet, live, watched := s.ItemID, s.Duration, s.CreditsAt, s.playedSet, s.Live || s.Extra, s.Watched
 	user, title, method, client := s.UserName, s.Title, s.Method, s.Client
 	m.mu.Unlock()
 	if stuck != "" {
@@ -369,6 +373,20 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	if resumed != "" {
 		m.log.Infof("playback moving again: %s — %s: %s", user, title, resumed)
 	}
+	m.savePosition(s, pos)
+	m.mu.Lock()
+	copy := *s
+	m.mu.Unlock()
+	return &copy, nil
+}
+
+// savePosition saves pos as the session's resume point, or marks the title
+// watched when pos is at the end after enough real playback (or unmarks it
+// when the viewer went back).
+func (m *Manager) savePosition(s *Session, pos float64) {
+	m.mu.Lock()
+	uid, itemID, dur, credits, playedSet, live, watched := s.UserID, s.ItemID, s.Duration, s.CreditsAt, s.playedSet, s.Live || s.Extra, s.Watched
+	m.mu.Unlock()
 
 	switch {
 	case live:
@@ -393,11 +411,64 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	case pos >= 30:
 		m.st.SaveProgress(uid, itemID, pos)
 	}
-	m.mu.Lock()
-	copy := *s
-	m.mu.Unlock()
-	return &copy, nil
 }
+
+// ExternalRead starts estimating the position of an outside player from a
+// read of the file at off (see estimate.go). The returned func takes each
+// count of bytes sent.
+func (m *Manager) ExternalRead(s *Session, off, size int64, dur float64) func(n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.Live || s.Extra {
+		return func(int) {}
+	}
+	if s.est == nil {
+		if s.est = newReadEstimate(size, dur); s.est == nil {
+			return func(int) {}
+		}
+	}
+	r := &readTracker{off: off, at: time.Now()}
+	return func(n int) {
+		m.mu.Lock()
+		s.est.wrote(r, int64(n), time.Now())
+		m.mu.Unlock()
+	}
+}
+
+// estimateTick (m.mu held) moves an outside player's session to its
+// estimated position. It reports whether the position should be saved.
+func (s *Session) estimateTick(now time.Time, force bool) (float64, bool) {
+	if s.est == nil || (!force && now.Sub(s.estAt) < externalSaveEvery) {
+		return 0, false
+	}
+	pos := s.est.position(now)
+	if pos < 0 {
+		return 0, false
+	}
+	// Real watch time, as for a heartbeat: never faster than the clock.
+	if dp, dt := pos-s.lastPos, now.Sub(s.lastBeat).Seconds(); dp > 0 && dt > 0 {
+		s.Watched += min(dp, dt+2)
+	}
+	s.lastPos, s.lastBeat, s.estAt = pos, now, now
+	s.Position = pos
+	// Saved a little early: resuming just before the point left off beats
+	// resuming past it.
+	return max(pos-externalRewind, 0), true
+}
+
+// externalRewind is how far before an outside player's estimated position
+// its resume point is saved.
+const externalRewind = 5.0
+
+// playingToEnd reports whether s is an outside player that has downloaded
+// the rest of the file and, by the clock, is still playing it (m.mu held).
+func (s *Session) playingToEnd(now time.Time) bool {
+	return s.est != nil && s.est.atEOF() && s.est.position(now) < s.est.dur && now.Sub(s.est.lastWrite) < 6*time.Hour
+}
+
+// externalSaveEvery is how often an outside player's estimated position is
+// saved.
+const externalSaveEvery = 10 * time.Second
 
 // minWatchedToMark is how much real playback a session needs before reaching
 // the end marks the title watched.
@@ -676,8 +747,13 @@ func (m *Manager) Kill(id string) bool {
 func (m *Manager) loop() {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
+	type estSave struct {
+		s   *Session
+		pos float64
+	}
 	for now := range t.C {
 		var ended []*Session
+		var saves []estSave
 		m.mu.Lock()
 		m.pruneKilled(now)
 		for id, s := range m.m {
@@ -693,13 +769,23 @@ func (m *Manager) loop() {
 			}
 			// Idle sessions (no heartbeat, no open stream) expire. Paused
 			// players still heartbeat, so they survive.
-			if s.active <= 0 && now.Unix()-s.LastSeen > 45 {
+			// An outside player that has the rest of the file reads no
+			// more: its session lasts until it would have reached the end.
+			if s.active <= 0 && now.Unix()-s.LastSeen > 45 && !s.playingToEnd(now) {
 				delete(m.m, id)
 				s.end()
 				ended = append(ended, s)
+				if pos, ok := s.estimateTick(now, true); ok {
+					saves = append(saves, estSave{s, pos})
+				}
+			} else if pos, ok := s.estimateTick(now, false); ok {
+				saves = append(saves, estSave{s, pos})
 			}
 		}
 		m.mu.Unlock()
+		for _, e := range saves {
+			m.savePosition(e.s, e.pos)
+		}
 		for _, s := range ended {
 			if s.job != nil {
 				s.job.Stop()

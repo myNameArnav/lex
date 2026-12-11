@@ -298,6 +298,13 @@ func clientName(ua string) string {
 		browser = "Safari"
 	case strings.Contains(ua, "curl/"):
 		browser = "curl"
+	case strings.Contains(ua, "mpv"):
+		// "libmpv" (mpv-android) or "mpv <version>".
+		browser = "mpv"
+	case strings.Contains(ua, "VLC/"):
+		browser = "VLC" // VLC/3.0.x LibVLC/3.0.x
+	case strings.Contains(ua, "Lavf/"):
+		browser = "Media player" // other FFmpeg-based players
 	}
 	osName := ""
 	switch {

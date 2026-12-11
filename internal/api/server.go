@@ -152,8 +152,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("POST /api/playback/event", u(s.playbackEvent))
 	mux.Handle("GET /api/files/{id}/direct", u(s.direct))
 	mux.Handle("HEAD /api/files/{id}/direct", u(s.direct))
+	// Play links for outside players (playlink.go). {name} is the file's
+	// name, so the player can show it and tell the format from it.
+	mux.Handle("POST /api/files/{id}/link", u(s.playLink))
+	mux.Handle("GET /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
+	mux.Handle("HEAD /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("GET /api/files/{id}/stream", u(s.streamFile))
-	mux.Handle("GET /api/files/{id}/subs/{idx}", u(s.subtitle))
+	mux.Handle("GET /api/files/{id}/subs/{idx}", s.linkAuth(s.subtitle))
 	mux.Handle("GET /api/files/{id}/subsearch", u(s.subSearch))
 	mux.Handle("POST /api/files/{id}/subsearch", u(s.subDownload))
 	mux.Handle("DELETE /api/files/{id}/subs/{idx}", u(s.subDelete))
