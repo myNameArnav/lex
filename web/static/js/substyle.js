@@ -17,14 +17,16 @@ export const SUB_SIZES = [
 // player's slider covers min to max and snaps to the named presets when a
 // drag comes close. Older versions saved the preset names; they still read.
 export const SUB_POS = { min: 2, max: 40, normal: 10 };
+/** @type {[number, string][]} */
 export const SUB_POSITIONS = [[5, 'Low'], [10, 'Normal'], [18, 'High']];
 const POS_NAMES = { low: 5, normal: 10, high: 18 };
 export function subPosPct(v) {
   const n = POS_NAMES[v] ?? (v === '' || v === null ? NaN : Number(v));
   return Number.isFinite(n) ? Math.min(SUB_POS.max, Math.max(SUB_POS.min, Math.round(n))) : SUB_POS.normal;
 }
-export const subPosLabel = (v) => subLabel(SUB_POSITIONS, subPosPct(v)) || `${subPosPct(v)}%`;
+export const subPosLabel = (v) => String(subLabel(SUB_POSITIONS, subPosPct(v)) || `${subPosPct(v)}%`);
 // A pointer drag within 1% of a preset lands on it.
+/** @param {number} v */
 export const snapSubPos = (v) => (SUB_POSITIONS.find(([p]) => Math.abs(p - v) <= 1) || [v])[0];
 
 export const SUB_FONTS = [

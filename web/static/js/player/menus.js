@@ -136,6 +136,7 @@ export const menus = {
     // its value in words; set runs on every move, snap adjusts a pointer drag.
     // While dragging, the rest of the menu fades on small screens so the
     // subtitles behind it show.
+    /** @param {string} label @param {{ min: number, max: number, value: number, text: (v: number) => string, set: (v: number) => void, snap?: (v: number) => number, ticks: number[] }} o */
     const slider = (label, { min, max, value, text, set, snap, ticks }) => {
       const out = h('span', { class: 'pm-val' }, text(value));
       let dragging = false;
@@ -186,7 +187,7 @@ export const menus = {
           if (cur && (cur.textSub || this.pgs)) m.append(timing());
           const sizes = SUB_SIZES.map(([k]) => k), si = Math.max(0, sizes.indexOf(prefs.get('subSize')));
           m.append(slider('Size', {
-            min: 0, max: sizes.length - 1, value: si, text: (i) => SUB_SIZES[i][1], ticks: sizes.map((_, i) => i),
+            min: 0, max: sizes.length - 1, value: si, text: (i) => String(SUB_SIZES[i][1]), ticks: sizes.map((_, i) => i),
             set: (i) => { prefs.set('subSize', sizes[i]); this.applySubStyle(); },
           }));
           m.append(slider('Position', {
