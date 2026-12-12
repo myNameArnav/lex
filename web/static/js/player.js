@@ -1194,7 +1194,7 @@ export class Player {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: this.detail.extra ? `${it.title}: ${this.detail.extra.title}` : it.title,
         artist: it.kind === 'episode' ? `${this.detail.show?.title || ''} · ${fmtEpisode(it)}` : String(it.year || ''),
-        artwork: [{ src: img(it, it.kind === 'episode' ? 'thumb' : 'poster', 480), sizes: '480x480', type: 'image/jpeg' }],
+        artwork: [{ src: img(it, it.kind === 'episode' ? 'thumb' : 'poster', 480), sizes: '480x480' }],
       });
       const ms = navigator.mediaSession;
       ms.setActionHandler('play', () => this.video.play());

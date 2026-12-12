@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/deepteams/webp"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
@@ -199,7 +201,9 @@ func (s *Server) metadataPoster(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, p string) {
 	if wd := snapWidth(qInt(r, "w", 0)); wd > 0 {
-		if rp, err := s.resized(p, wd); err == nil {
+		// The format follows Accept, so caches must key on it.
+		w.Header().Add("Vary", "Accept")
+		if rp, err := s.resized(p, wd, acceptsWebP(r)); err == nil {
 			p = rp
 		} else {
 			s.Log.Debugf("resize %s: %v", p, err)
@@ -228,14 +232,41 @@ func snapWidth(w int) int {
 	return 0 // bigger than our largest bucket: serve original
 }
 
-// resized returns a cached JPEG of src scaled down to width w.
-func (s *Server) resized(src string, w int) (string, error) {
+// acceptsWebP reports whether the browser lists WebP in Accept. Every
+// current browser does for images; anything else gets JPEG.
+func acceptsWebP(r *http.Request) bool {
+	for _, v := range r.Header.Values("Accept") {
+		for _, t := range strings.Split(v, ",") {
+			if mt, _, _ := strings.Cut(t, ";"); strings.TrimSpace(mt) == "image/webp" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// webpQuality: on real posters shown at card size, quality 80 looks a
+// little better than JPEG quality 82 and is about a third smaller.
+const webpQuality = 80
+
+// resizeVersion goes into resized copies' names; change it when resizing
+// changes, so old copies stop being served (sweepResized then drops them).
+const resizeVersion = "sharp|"
+
+// resized returns a cached copy of src scaled down to width w: WebP when
+// webp is set, JPEG otherwise. Each is encoded once and then served from
+// the cache.
+func (s *Server) resized(src string, w int, webp bool) (string, error) {
 	st, err := os.Stat(src)
 	if err != nil {
 		return "", err
 	}
-	h := sha1.Sum([]byte(src + "|" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
-	dst := filepath.Join(s.Images.Dir, "r", fmt.Sprintf("%d-%s.jpg", w, hex.EncodeToString(h[:10])))
+	ext := ".jpg"
+	if webp {
+		ext = ".webp"
+	}
+	h := sha1.Sum([]byte(resizeVersion + src + "|" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
+	dst := filepath.Join(s.Images.Dir, "r", fmt.Sprintf("%d-%s%s", w, hex.EncodeToString(h[:10]), ext))
 	if st, err := os.Stat(dst); err == nil {
 		touchResized(dst, st.ModTime())
 		return dst, nil
@@ -271,21 +302,153 @@ func (s *Server) resized(src string, w int) (string, error) {
 	b := img.Bounds()
 	nh := max(1, b.Dy()*w/b.Dx())
 	out := image.NewRGBA(image.Rect(0, 0, w, nh))
-	draw.ApproxBiLinear.Scale(out, out.Bounds(), img, b, draw.Src, nil)
+	scaleArt(out, img)
 	os.MkdirAll(filepath.Dir(dst), 0o755)
-	of, err := os.CreateTemp(filepath.Dir(dst), ".resize-*.jpg")
+	of, err := os.CreateTemp(filepath.Dir(dst), ".resize-*"+ext)
 	if err != nil {
 		return "", err
 	}
 	tmp := of.Name()
 	defer os.Remove(tmp)
-	if err := jpeg.Encode(of, out, &jpeg.Options{Quality: 82}); err != nil {
+	if webp {
+		err = encodeWebP(of, out)
+	} else {
+		err = jpeg.Encode(of, out, &jpeg.Options{Quality: 82})
+	}
+	if err != nil {
 		of.Close()
 		os.Remove(tmp)
 		return "", err
 	}
 	of.Close()
 	return dst, os.Rename(tmp, dst)
+}
+
+// scaleArt scales src to fill dst. ApproxBiLinear samples a few source
+// pixels per output pixel, so the big downscales card art needs (originals
+// 500 to 4000 px wide) alias into soft, jagged posters. CatmullRom filters
+// properly but costs about a second per 4K original on a Raspberry Pi, so
+// card widths first average k-by-k blocks down to at most twice the size
+// (cheap, and alias-free), then CatmullRom the rest of the way. Backdrop
+// widths are small downscales, where ApproxBiLinear is fine.
+const sharpMaxWidth = 640
+
+func scaleArt(dst *image.RGBA, src image.Image) {
+	dr, sr := dst.Bounds(), src.Bounds()
+	if dr.Dx() > sharpMaxWidth {
+		draw.ApproxBiLinear.Scale(dst, dr, src, sr, draw.Src, nil)
+		return
+	}
+	if k := (sr.Dx() + 2*dr.Dx() - 1) / (2 * dr.Dx()); k >= 2 {
+		switch s := src.(type) {
+		case *image.YCbCr:
+			// JPEGs decode to YCbCr. Averaging it matches averaging RGB (the
+			// conversion is linear), and skips converting every source pixel.
+			src = boxShrinkYCbCr(s, k)
+		case *image.RGBA:
+			src = boxShrink(s, k)
+		default:
+			rgba := image.NewRGBA(image.Rect(0, 0, sr.Dx(), sr.Dy()))
+			draw.Draw(rgba, rgba.Bounds(), src, sr.Min, draw.Src)
+			src = boxShrink(rgba, k)
+		}
+		sr = src.Bounds()
+	}
+	draw.CatmullRom.Scale(dst, dr, src, sr, draw.Src, nil)
+}
+
+// boxShrink averages k-by-k blocks of src (partial blocks at the right and
+// bottom edges average what they have).
+func boxShrink(src *image.RGBA, k int) *image.RGBA {
+	sw, sh := src.Rect.Dx(), src.Rect.Dy()
+	dw, dh := (sw+k-1)/k, (sh+k-1)/k
+	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	sums := make([]uint32, dw*4)
+	for oy := 0; oy < dh; oy++ {
+		clear(sums)
+		y1 := min(oy*k+k, sh)
+		for y := oy * k; y < y1; y++ {
+			row := src.Pix[y*src.Stride : y*src.Stride+sw*4]
+			for x := 0; x < sw; x++ {
+				o := (x / k) * 4
+				sums[o] += uint32(row[x*4])
+				sums[o+1] += uint32(row[x*4+1])
+				sums[o+2] += uint32(row[x*4+2])
+				sums[o+3] += uint32(row[x*4+3])
+			}
+		}
+		rows := uint32(y1 - oy*k)
+		drow := out.Pix[oy*out.Stride:]
+		for ox := 0; ox < dw; ox++ {
+			n := rows * uint32(min(ox*k+k, sw)-ox*k)
+			for c := 0; c < 4; c++ {
+				drow[ox*4+c] = uint8((sums[ox*4+c] + n/2) / n)
+			}
+		}
+	}
+	return out
+}
+
+// boxShrinkYCbCr is boxShrink for a YCbCr source, at full resolution.
+func boxShrinkYCbCr(src *image.YCbCr, k int) *image.YCbCr {
+	// Chroma planes are subsampled by 2^hx across and 2^vy down.
+	hx, vy := 0, 0
+	switch src.SubsampleRatio {
+	case image.YCbCrSubsampleRatio422:
+		hx = 1
+	case image.YCbCrSubsampleRatio420:
+		hx, vy = 1, 1
+	case image.YCbCrSubsampleRatio440:
+		vy = 1
+	case image.YCbCrSubsampleRatio411:
+		hx = 2
+	case image.YCbCrSubsampleRatio410:
+		hx, vy = 2, 1
+	}
+	r := src.Rect
+	sw, sh := r.Dx(), r.Dy()
+	dw, dh := (sw+k-1)/k, (sh+k-1)/k
+	out := image.NewYCbCr(image.Rect(0, 0, dw, dh), image.YCbCrSubsampleRatio444)
+	sums := make([]uint32, dw*3)
+	// Source rows and columns, in plane coordinates.
+	x0, y0 := r.Min.X, r.Min.Y
+	cx0 := x0 >> hx << hx
+	for oy := 0; oy < dh; oy++ {
+		clear(sums)
+		y1 := min(oy*k+k, sh)
+		for y := oy * k; y < y1; y++ {
+			yrow := src.Y[(y0+y-r.Min.Y)*src.YStride+(x0-r.Min.X):]
+			ci := ((y0+y)>>vy - y0>>vy) * src.CStride
+			cb, cr := src.Cb[ci:], src.Cr[ci:]
+			for x := 0; x < sw; x++ {
+				o := (x / k) * 3
+				c := (x0+x)>>hx - cx0>>hx
+				sums[o] += uint32(yrow[x])
+				sums[o+1] += uint32(cb[c])
+				sums[o+2] += uint32(cr[c])
+			}
+		}
+		rows := uint32(y1 - oy*k)
+		for ox := 0; ox < dw; ox++ {
+			n := rows * uint32(min(ox*k+k, sw)-ox*k)
+			i := oy*out.YStride + ox
+			out.Y[i] = uint8((sums[ox*3] + n/2) / n)
+			out.Cb[i] = uint8((sums[ox*3+1] + n/2) / n)
+			out.Cr[i] = uint8((sums[ox*3+2] + n/2) / n)
+		}
+	}
+	return out
+}
+
+// encodeWebP writes img as lossy WebP. The encoder is pure Go; a panic in
+// it turns into an error, so the request falls back to the original.
+func encodeWebP(out io.Writer, img image.Image) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("webp encode: %v", p)
+		}
+	}()
+	return webp.Encode(out, img, &webp.EncoderOptions{Quality: webpQuality, Method: 4})
 }
 
 // Resized copies are named by a hash of their source, so nothing says when
