@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { AudioConverter, CLIENT_AUDIO } from '../static/js/client-audio.js';
 import { loadCodec } from '../static/js/audio-codec.js';
@@ -55,6 +55,7 @@ test('the browser converts every codec the wasm decodes that MP4 carries', () =>
 });
 
 const dir = mkdtempSync(join(tmpdir(), 'lex-audio-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
 const names = { eac3: 'E-AC-3', dts: 'DTS', truehd: 'TrueHD' };
 const cases = [
   ...['eac3', 'dts', 'truehd'].flatMap((codec) => [0, 5].map((start) => ({ codec, start, channels: 2 }))),
