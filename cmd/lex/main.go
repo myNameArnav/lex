@@ -127,10 +127,8 @@ func main() {
 	tricks.HWDecode = func() bool { return st.Config().HWDecode && ff.HEVCHWDecode }
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}
-		if libs, err := st.Libraries(); err == nil {
-			for _, l := range libs {
-				paths = append(paths, l.Paths...)
-			}
+		if lib, err := st.LibraryPaths(); err == nil {
+			paths = append(paths, lib...)
 		}
 		return paths
 	}, func() (float64, int) {
@@ -230,6 +228,7 @@ func main() {
 				if !scanner.Status().Running {
 					srv.SweepDerived()
 				}
+				st.Optimize()
 			}
 		}
 	}()

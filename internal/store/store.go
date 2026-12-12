@@ -100,6 +100,10 @@ CREATE INDEX IF NOT EXISTS items_show_order ON items(show_id, kind, season, epis
 CREATE INDEX IF NOT EXISTS items_lib_kind ON items(library_id, kind);
 CREATE INDEX IF NOT EXISTS items_path ON items(library_id, kind, path);
 CREATE INDEX IF NOT EXISTS items_added ON items(added_at);
+-- Top-level titles per library (Libraries' counts: parent_id IS NULL).
+CREATE INDEX IF NOT EXISTS items_lib_parent ON items(library_id, parent_id);
+-- A show's newest episode (sort=latest on Home).
+CREATE INDEX IF NOT EXISTS items_show_added ON items(show_id, added_at);
 
 CREATE TABLE IF NOT EXISTS files (
 	id INTEGER PRIMARY KEY,
@@ -227,7 +231,12 @@ func Open(dataDir string) (*Store, error) {
 		return nil, err
 	}
 	dsn := (&url.URL{Scheme: "file", Path: dbPath}).String() +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-4000)"
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-4000)" +
+		// Every transaction here writes, most after reading first. A
+		// deferred one that read under WAL can't upgrade to a writer
+		// if another wrote meanwhile (SQLITE_BUSY, no retry); taking
+		// the write lock at BEGIN waits on busy_timeout instead.
+		"&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -260,7 +269,29 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// Gather planner statistics where they're missing or stale (cheap:
+	// limited sampling). Optimize repeats it daily and Close on the way out.
+	s.optimize(0x10002)
 	return s, nil
+}
+
+// Optimize lets SQLite refresh the query planner's statistics for tables
+// whose contents changed a lot since they were last gathered. Run daily.
+func (s *Store) Optimize() { s.optimize(0) }
+
+func (s *Store) optimize(mask int) {
+	conn, err := s.db.Conn(context.Background())
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	// Bounds ANALYZE to a sample per index, so it stays quick on a Pi.
+	conn.ExecContext(context.Background(), `PRAGMA analysis_limit=400`)
+	if mask != 0 {
+		conn.ExecContext(context.Background(), fmt.Sprintf(`PRAGMA optimize=%#x`, mask))
+	} else {
+		conn.ExecContext(context.Background(), `PRAGMA optimize`)
+	}
 }
 
 // lateColumns were added after their table first shipped. CREATE TABLE IF
@@ -296,7 +327,10 @@ func addLateColumns(db dbtx) error {
 	return nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.optimize(0)
+	return s.db.Close()
+}
 
 func (s *Store) DB() *sql.DB { return s.db }
 
