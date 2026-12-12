@@ -3,6 +3,7 @@
 package stream
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -176,7 +177,7 @@ func LimitParams(p *Params, cfg store.Config, info *store.MediaInfo, remote bool
 	p.Bitrate = min(p.Bitrate, MaxTranscodeKbps)
 	if remote && cfg.RemoteMaxBitrate > 0 {
 		p.Bitrate = min(p.Bitrate, cfg.RemoteMaxBitrate)
-		if OverRemoteLimit(cfg, info, remote) {
+		if remuxOverRemoteLimit(cfg, info, p) {
 			p.VideoCopy = false
 		}
 	}
@@ -195,7 +196,23 @@ func LimitParams(p *Params, cfg store.Config, info *store.MediaInfo, remote bool
 // OverRemoteLimit reports whether serving this file untouched to a remote
 // client would exceed the admin's remote bitrate limit.
 func OverRemoteLimit(cfg store.Config, info *store.MediaInfo, remote bool) bool {
-	return remote && cfg.RemoteMaxBitrate > 0 && info != nil && int(info.Bitrate/1000) > cfg.RemoteMaxBitrate
+	return remote && info != nil && overLimit(int(info.Bitrate/1000), cfg.RemoteMaxBitrate)
+}
+
+// remuxOverRemoteLimit is OverRemoteLimit for a stream that copies the video
+// and sends only the audio track p picks.
+func remuxOverRemoteLimit(cfg store.Config, info *store.MediaInfo, p *Params) bool {
+	if info == nil || info.Video() == nil {
+		return false
+	}
+	audioKbps := 0
+	if a := info.StreamByIndex(p.Audio); a != nil && a.Type == "audio" {
+		audioKbps = int(a.Bitrate / 1000)
+		if !p.AudioCopy {
+			audioKbps = AudioBitrate(cfg, cmp.Or(p.Channels, 2))
+		}
+	}
+	return overLimit(CopyKbps(info, info.Video(), audioKbps), cfg.RemoteMaxBitrate)
 }
 
 // VideoKey buckets a video stream into a capability key.
@@ -286,6 +303,43 @@ func defaultAudio(info *store.MediaInfo) *store.Stream {
 	return nil
 }
 
+// maxKbpsForHeight is the most an "Original" quality H.264 transcode
+// spends at an output height.
+func maxKbpsForHeight(h int) int {
+	switch {
+	case h <= 480:
+		return 3000
+	case h <= 720:
+		return 6000
+	case h <= 1080:
+		return 12000
+	}
+	return 20000
+}
+
+// overLimit reports whether kbps is over a bitrate limit (0 = none). Bitrates
+// from file metadata are averages, so the limit gets 10% headroom: a file a
+// few percent over is not worth a full transcode.
+func overLimit(kbps, limit int) bool {
+	return limit > 0 && kbps*10 > limit*11
+}
+
+// CopyKbps estimates the bitrate of a stream that copies video v and sends
+// audio at audioKbps: v's own bitrate when the file records it, otherwise the
+// file's less the other streams it records (unlisted ones stay counted).
+func CopyKbps(info *store.MediaInfo, v *store.Stream, audioKbps int) int {
+	vb := v.Bitrate
+	if vb <= 0 {
+		vb = info.Bitrate
+		for _, s := range info.Streams {
+			if s.Index != v.Index && !s.External {
+				vb -= s.Bitrate
+			}
+		}
+	}
+	return max(int(vb/1000), 0) + audioKbps
+}
+
 func heightForBitrate(kbps int) int {
 	switch {
 	case kbps >= 8000:
@@ -362,7 +416,7 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		case a != nil && defaultAudio(info) != nil && a.Index != defaultAudio(info).Index:
 			directOK = false
 			reasons = append(reasons, "non-default audio track")
-		case limit > 0 && srcKbps > limit:
+		case overLimit(srcKbps, limit):
 			directOK = false
 		case burn != nil:
 			directOK = false
@@ -397,34 +451,6 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		return nil, fmt.Errorf("direct play isn't possible (%s) and remuxing/transcoding are disabled", strings.Join(reasons, ", "))
 	}
 
-	// ---- video: copy or transcode ----
-	videoCopy := cfg.EnableRemux && mode != "transcode"
-	if !videoCaps[vkey] {
-		if videoCopy {
-			reasons = append(reasons, fmt.Sprintf("video codec %s not supported", vkey))
-		}
-		videoCopy = false
-	}
-	if limit > 0 && srcKbps > limit {
-		if videoCopy {
-			reasons = append(reasons, fmt.Sprintf("bitrate %d kbps over %d kbps limit", srcKbps, limit))
-		}
-		videoCopy = false
-	}
-	if burn != nil {
-		if videoCopy {
-			reasons = append(reasons, "burning in "+burn.Codec+" subtitles")
-		}
-		videoCopy = false
-	}
-	if hls && videoCopy && !req.HLSCopy {
-		reasons = append(reasons, "HLS can only remux files with a keyframe index (MKV)")
-		videoCopy = false
-	}
-	if !videoCopy && !cfg.EnableTranscode {
-		return nil, fmt.Errorf("video must be transcoded (%s) but transcoding is disabled", strings.Join(reasons, ", "))
-	}
-
 	// ---- audio: copy or transcode ----
 	audioCopy, clientAudio := false, false
 	channels := cfg.AudioChannels
@@ -444,6 +470,44 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		if a.Channels > 0 && a.Channels < channels {
 			channels = a.Channels
 		}
+	}
+
+	// What a remux sends: the video as it is plus the audio it outputs.
+	audioKbps := 0
+	if a != nil {
+		audioKbps = int(a.Bitrate / 1000)
+		if !audioCopy {
+			audioKbps = AudioBitrate(cfg, channels)
+		}
+	}
+	copyKbps := CopyKbps(info, v, audioKbps)
+
+	// ---- video: copy or transcode ----
+	videoCopy := cfg.EnableRemux && mode != "transcode"
+	if !videoCaps[vkey] {
+		if videoCopy {
+			reasons = append(reasons, fmt.Sprintf("video codec %s not supported", vkey))
+		}
+		videoCopy = false
+	}
+	if overLimit(copyKbps, limit) {
+		if videoCopy {
+			reasons = append(reasons, fmt.Sprintf("bitrate %d kbps over %d kbps limit", copyKbps, limit))
+		}
+		videoCopy = false
+	}
+	if burn != nil {
+		if videoCopy {
+			reasons = append(reasons, "burning in "+burn.Codec+" subtitles")
+		}
+		videoCopy = false
+	}
+	if hls && videoCopy && !req.HLSCopy {
+		reasons = append(reasons, "HLS can only remux files with a keyframe index (MKV)")
+		videoCopy = false
+	}
+	if !videoCopy && !cfg.EnableTranscode {
+		return nil, fmt.Errorf("video must be transcoded (%s) but transcoding is disabled", strings.Join(reasons, ", "))
 	}
 
 	// The hardware-encoder path goes through MPEG-TS, which can't carry
@@ -468,15 +532,18 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		if br <= 0 {
 			// "Original" quality but must transcode: pick a sane target.
 			br = min(max(srcKbps, 4000), 20000)
-			if v.Height <= 720 {
-				br = min(br, 6000)
-			}
 		}
 		h := min(heightForBitrate(br), cfg.MaxTranscodeHeight)
 		if v.Height > 0 && v.Height < h {
 			h = v.Height
 		}
 		h -= h % 2
+		if limit <= 0 {
+			// A source's bitrate is for its own resolution: scaled down,
+			// it's capped by the output's (a 4K remux at 15 Mbps would
+			// otherwise become 720p at 15 Mbps).
+			br = min(br, maxKbpsForHeight(h))
+		}
 		p.Bitrate, p.Height = br, h
 		w := 0
 		if v.Height > 0 {
