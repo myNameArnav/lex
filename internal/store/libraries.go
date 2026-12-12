@@ -36,6 +36,27 @@ func (s *Store) Libraries() ([]Library, error) {
 	return out, rows.Err()
 }
 
+// LibraryPaths lists every library's folders, without the item counts
+// Libraries works out.
+func (s *Store) LibraryPaths() ([]string, error) {
+	rows, err := s.db.Query(`SELECT paths FROM libraries ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var paths []string
+		jsonInto(raw, &paths)
+		out = append(out, paths...)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Library(id int64) (*Library, error) {
 	libs, err := s.Libraries()
 	if err != nil {

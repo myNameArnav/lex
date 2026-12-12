@@ -124,7 +124,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	libs, _ := s.St.Libraries()
 	libs = visibleLibraries(libs, u)
 	for _, l := range libs {
-		items, _, err := s.St.ListItems(uid, store.ListQuery{LibraryID: l.ID, Sort: "latest", Desc: true, Limit: 24})
+		items, _, err := s.St.ListItems(uid, store.ListQuery{LibraryID: l.ID, Sort: "latest", Desc: true, Limit: 24, NoTotal: true})
 		if err == nil && len(items) > 0 {
 			rows = append(rows, homeRow{ID: "lib-" + strconv.FormatInt(l.ID, 10), Title: "Recently Added in " + l.Name, Kind: "poster", LibraryID: l.ID, Items: items})
 		}
@@ -197,16 +197,12 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, out)
 		return
 	}
-	if items, _, err := s.St.ListItems(uid, store.ListQuery{Kind: "movie", Search: q, Limit: 40}); err == nil {
-		out["movies"] = nonNilItems(items)
-	}
-	if items, _, err := s.St.ListItems(uid, store.ListQuery{Kind: "show", Search: q, Limit: 40}); err == nil {
-		out["shows"] = nonNilItems(items)
+	if res, err := s.St.Search(uid, q, 40); err == nil {
+		out["movies"], out["shows"], out["episodes"] = nonNilItems(res.Movies), nonNilItems(res.Shows), nonNilItems(res.Episodes)
+	} else {
+		s.Log.Warnf("search: %v", err)
 	}
 	s.withWatchlist(uid, append(slices.Clone(out["movies"]), out["shows"]...)...)
-	if items, _, err := s.St.ListItems(uid, store.ListQuery{Kind: "episode", Search: q, Sort: "premiere", Limit: 40}); err == nil {
-		out["episodes"] = nonNilItems(items)
-	}
 	writeJSON(w, out)
 }
 
