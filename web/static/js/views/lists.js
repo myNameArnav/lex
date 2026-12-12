@@ -5,18 +5,18 @@ import { api, castImg } from '../api.js';
 import { notFound } from '../app.js';
 import { posterCard } from './cards.js';
 
-export const WATCHLIST_HINT = 'Open a movie or show and select the bookmark, or use a poster’s ⋯ menu, to save it for later.';
+export const WATCHLIST_HINT = 'Open a movie or show and select the bookmark, or use the More menu beside a poster’s title, to save it for later.';
 
-export const FAVORITES_HINT = 'Open a movie or show and select the heart, or use a poster’s ⋯ menu, to add it to your favorites.';
+export const FAVORITES_HINT = 'Open a movie or show and select the heart, or use the More menu beside a poster’s title, to add it to your Favorites.';
 
 // titlesPage: a heading block over a grid of posters (or an empty state).
-/** @param {{ kicker?: string, title: string, count?: boolean, head?: HTMLElement, items: any[], sub?: (it: any) => string, empty: object }} page */
-function titlesPage({ kicker, title, count, head, items, sub, empty }) {
+// kind names what the page is ("Collection") in the count line under the title.
+/** @param {{ kind?: string, title: string, count?: boolean, head?: HTMLElement, items: any[], sub?: (it: any) => string, empty: object }} page */
+function titlesPage({ kind, title, count, head, items, sub, empty }) {
   const n = items.length;
   const text = h('div', { style: { minWidth: 0 } },
-    kicker ? h('div', { class: 'kicker' }, kicker) : null,
     h('h1', { class: 'page-title' }, title),
-    count !== false ? h('span', { class: 'count' }, `${n} title${n === 1 ? '' : 's'}`) : null);
+    count !== false ? h('span', { class: 'count' }, [kind, `${n} title${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ')) : null);
   return h('div', { class: 'page' },
     h('div', { class: 'browse-head' }, head || null, text),
     n ? h('div', { class: 'grid' }, items.map((it) => posterCard(it, { sub: sub?.(it) }))) : emptyState({ level: 'h2', ...empty }));
@@ -34,7 +34,7 @@ export async function favoritesView(ctx) {
 
 export async function collectionView(ctx, id) {
   const r = await api(`/api/collections/${id}`, { signal: ctx.signal });
-  return titlesPage({ kicker: 'Collection', title: r.collection.name, items: r.items,
+  return titlesPage({ kind: 'Collection', title: r.collection.name, items: r.items,
     empty: { title: 'Nothing here', text: 'None of this collection’s movies are in your library any more.' } });
 }
 
@@ -43,7 +43,7 @@ export async function personView(ctx, name) {
   const r = await api(`/api/person?name=${encodeURIComponent(name)}`, { signal: ctx.signal });
   const portrait = h('div', { class: 'ph', 'aria-hidden': 'true' }, r.name.slice(0, 1));
   if (r.image) portrait.replaceChildren(lazyImg(castImg({ id: r.image.itemId, updatedAt: r.image.updatedAt }, r.image.index, 240), '', () => { portrait.textContent = r.name.slice(0, 1); }));
-  return titlesPage({ kicker: 'Cast & crew', title: r.name, items: r.items, head: h('div', { class: 'person-portrait' }, portrait),
+  return titlesPage({ title: r.name, items: r.items, head: h('div', { class: 'person-portrait' }, portrait),
     sub: (it) => [r.roles[it.id], it.year].filter(Boolean).join(' · '),
     empty: { title: 'No titles found', text: `Nothing in your library lists ${r.name}.` } });
 }

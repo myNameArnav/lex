@@ -29,7 +29,7 @@ export async function libraryView(ctx, id) {
   const rail = opts.sort === 'title';
   if (opts.letter && (!rail || !RAIL_LETTERS.includes(opts.letter))) { opts.letter = ''; fixSort = true; }
   // What the direction button reads for each sort (ascending, descending).
-  const dirLabel = { title: ['A→Z', 'Z→A'], year: ['Oldest', 'Newest'], added: ['Oldest', 'Newest'], latest: ['Oldest', 'Newest'], rating: ['Lowest', 'Highest'], played: ['Least recent', 'Most recent'] }[opts.sort];
+  const dirLabel = { title: ['A–Z', 'Z–A'], year: ['Oldest', 'Newest'], added: ['Oldest', 'Newest'], latest: ['Oldest', 'Newest'], rating: ['Lowest', 'Highest'], played: ['Least recent', 'Most recent'] }[opts.sort];
   // Random order is seeded (and the seed kept in the address), so paging and
   // Back show the same shuffle.
   const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
@@ -97,7 +97,9 @@ export async function libraryView(ctx, id) {
       dataset: { focusKey: `kind-${v || 'all'}` }, onclick: () => { if (opts.kind !== v) setQ({ kind: v }, `kind-${v || 'all'}`); } }, l))) : null;
   // The A–Z rail: links, so each letter is an address Back returns to.
   // Letters with no titles under the current filters are dimmed.
-  const azRail = offsets ? h('nav', { class: 'az-rail', 'aria-label': 'Jump to letter' },
+  // Under RAIL_MIN titles the whole list is a short scroll: no rail.
+  const RAIL_MIN = 40;
+  const azRail = offsets && Object.values(counts).reduce((a, b) => a + b, 0) >= RAIL_MIN ? h('nav', { class: 'az-rail', 'aria-label': 'Jump to letter' },
     RAIL_LETTERS.map((L) => {
       const label = L === '#' ? '#' : L.toUpperCase();
       if (!counts[L]) return h('span', { class: 'az off', 'aria-hidden': 'true' }, label);
@@ -112,8 +114,8 @@ export async function libraryView(ctx, id) {
     h('div', { class: 'row' }, h('h1', { class: 'page-title' }, lib.name), count),
     h('div', { class: 'toolbar' },
       sel('Sort titles', 'sort-select', opts.sort, sorts, (v) => setQ({ sort: v, desc: ['added', 'latest', 'rating', 'played', 'year'].includes(v), seed: v === 'random' ? newSeed() : 0 }, 'sort-select')),
-      dirLabel ? h('button', { class: 'btn sm', title: 'Reverse order', 'aria-label': `Sort direction: ${dirLabel[+opts.desc]}`, dataset: { focusKey: 'sort-dir' }, onclick: () => setQ({ desc: !opts.desc }, 'sort-dir') }, dirLabel[+opts.desc]) : null,
-      sel('Filter titles', 'filter-select', opts.filter, [['', 'All'], ['unplayed', 'Unwatched'], ['played', 'Watched'], ['inprogress', 'In progress'], ['favorite', 'Favorites'], ['watchlist', 'Watchlist']], (v) => setQ({ filter: v }, 'filter-select')),
+      dirLabel ? h('button', { class: 'btn sm', title: 'Reverse order', 'aria-label': `Sort direction: ${dirLabel[+opts.desc]}`, dataset: { focusKey: 'sort-dir' }, onclick: () => setQ({ desc: !opts.desc }, 'sort-dir') }, h('span', { 'aria-hidden': 'true', html: opts.desc ? icons.sortDesc : icons.sortAsc }), dirLabel[+opts.desc]) : null,
+      sel('Filter titles', 'filter-select', opts.filter, [['', 'Any status'], ['unplayed', 'Unwatched'], ['played', 'Watched'], ['inprogress', 'In progress'], ['favorite', 'Favorites'], ['watchlist', 'Watchlist']], (v) => setQ({ filter: v }, 'filter-select')),
       genres.length ? sel('Filter by genre', 'genre-select', opts.genre, [['', 'All genres'], ...genres.map((g) => [g, g])], (v) => setQ({ genre: v }, 'genre-select')) : null,
       kindSeg,
       h('div', { class: 'spacer' }),

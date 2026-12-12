@@ -36,6 +36,10 @@ function programSub(it) {
   return it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : String(it.year || '');
 }
 
+// noGuide: a live channel without guide data. Its one "program" is the
+// channel itself, so its title only repeats the channel's name.
+const noGuide = (it, ch) => it.kind === 'live' && it.title === ch.name;
+
 // art is a program's picture: a live channel's logo, else the title's.
 const art = (it, logo, w) => (it.kind === 'live' ? (logo ? lazyImg(logo, '') : null) : lazyImg(img(it, 'thumb', w), ''));
 
@@ -109,17 +113,24 @@ function guideList(shown, channels, skew) {
   return h('ol', { class: 'tv-guide' }, shown.map((ch) => {
     const [cur, ...later] = ch.programs;
     const it = cur.item;
+    const bare = noGuide(it, ch);
     const left = Math.max(1, Math.round((cur.end - now) / MIN));
-    const label = `Channel ${ch.number}, ${ch.name}: ${programHead(it)}${programSub(it) ? `, ${programSub(it)}` : ''}, ${left} min left`;
+    const label = bare ? `Channel ${ch.number}, ${ch.name}, live, no guide info`
+      : `Channel ${ch.number}, ${ch.name}: ${programHead(it)}${programSub(it) ? `, ${programSub(it)}` : ''}, ${left} min left`;
+    const next = later[0];
     return h('li', { class: 'tv-channel' },
       h('div', { class: 'tv-num', 'aria-hidden': 'true' }, h('b', null, ch.number), h('span', null, ch.name)),
       h('button', { type: 'button', class: 'card tv-now', 'aria-label': `Tune in to ${label}`, dataset: { focusKey: `tv-${ch.id}` }, onclick: () => playChannel(ch.id, channels) },
         h('div', { class: `art${ch.live ? ' logo' : ''}` }, placeholder(it), art(it, ch.logo, 480),
           h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
-          progressBar(now - cur.start, cur.end - cur.start)),
+          bare ? null : progressBar(now - cur.start, cur.end - cur.start)),
         h('div', { class: 'meta' },
-          h('div', { class: 'small tv-on' }, h('b', null, 'On now'), ` · ${left} min left`),
-          h('div', { class: 't' }, programHead(it)), h('div', { class: 's' }, programSub(it)))),
+          // Phones: the channel goes in here (.tv-num is hidden), with the time left.
+          h('div', { class: 'small tv-ch-line', 'aria-hidden': 'true' }, h('b', null, ch.number), ` ${ch.name}`, bare ? '' : ` · ${left} min left`),
+          h('div', { class: 'small tv-on' }, h('b', null, bare ? 'Live' : 'On now'), bare ? '' : ` · ${left} min left`),
+          bare ? h('div', { class: 't tv-noguide' }, h('span', { 'aria-hidden': 'true', html: icons.info }), 'No guide info') : h('div', { class: 't' }, programHead(it)),
+          bare ? null : h('div', { class: 's' }, programSub(it)),
+          next ? h('div', { class: 's tv-next' }, `Next ${fmtClock(next.start)} · ${programHead(next.item)}`) : null)),
       h('ul', { class: 'tv-later', 'aria-label': `Later on ${ch.name}` }, later.map((p) => h('li', null,
         h('span', { class: 'tv-time' }, fmtClock(p.start)), h('span', { class: 'tv-title' }, programHead(p.item), p.item.kind === 'episode' ? h('span', { class: 'muted' }, ` · ${fmtEpisode(p.item)}`) : null)))));
   }));
@@ -204,10 +215,11 @@ async function gridView(ctx) {
         // A live channel without a guide: one block, always on.
         const whole = it.kind === 'live' && p.start <= from && p.end >= data.to;
         const label = whole ? `${ch.name}, live: tune in` : `${fmtProgram(it)}, ${fmtClock(p.start)} to ${fmtClock(p.end)} on ${ch.name}${on ? ', on now: tune in' : ''}`;
-        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}`, role: 'gridcell', tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
-          style: { left: `${l}px`, width: `${Math.max(r - l - 2, 4)}px` }, dataset: { start: String(p.start), end: String(p.end), focusKey: `tvg-${ch.id}-${p.start}`, whole: whole ? '1' : '' },
+        const w = Math.max(r - l - 2, 4);
+        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}${w < 40 ? ' tiny' : ''}`, role: 'gridcell', tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
+          style: { left: `${l}px`, width: `${w}px` }, dataset: { start: String(p.start), end: String(p.end), focusKey: `tvg-${ch.id}-${p.start}`, whole: whole ? '1' : '' },
           onclick: () => (p.start <= Date.now() - skew && Date.now() - skew < p.end ? playChannel(ch.id, channels) : programDialog(p, ch, channels, Date.now() - skew)) },
-          h('span', { class: 'tvg-t' }, programHead(it)),
+          h('span', { class: 'tvg-t' }, noGuide(it, ch) ? 'No guide info' : programHead(it)),
           h('span', { class: 'tvg-s' }, whole ? 'Live' : it.kind === 'episode' ? fmtEpisode(it) : it.kind === 'live' && it.originalTitle ? it.originalTitle : fmtClock(p.start)),
           on && !whole ? h('i', { class: 'tvg-bar', 'aria-hidden': 'true', style: { width: `${Math.min(100, ((now - p.start) / (p.end - p.start)) * 100)}%` } }) : null);
       }))));

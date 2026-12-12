@@ -152,7 +152,7 @@ export function favButton(it) {
     }
   } });
   const show = () => {
-    const label = fav ? 'Remove from favorites' : 'Add to favorites';
+    const label = fav ? 'Remove from Favorites' : 'Add to Favorites';
     b.innerHTML = fav ? icons.heartFill : icons.heart;
     b.style.color = fav ? 'var(--bad)' : '';
     b.setAttribute('aria-pressed', String(fav));
