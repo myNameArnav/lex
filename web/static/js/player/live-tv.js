@@ -5,7 +5,7 @@
 // this.live = { channelId, channels, token, channel, now, next, skew,
 // switching } and this.liveBtn; they call start(), resetForNext(), seekTo().
 
-import { h, icons, toast, fmtProgram, fmtClock } from '../ui.js';
+import { h, clear, icons, toast, fmtProgram, fmtClock } from '../ui.js';
 import { api } from '../api.js';
 import { retryApi } from './retry.js';
 import { prefs } from '../prefs.js';
@@ -22,6 +22,11 @@ export const liveTv = {
     this.started = false;
     this.showSpinner(true);
     this.setStatus('');
+    // Until the channel answers: its name from the list right away, and no
+    // clock, tracks or method yet (app.css: .p-tuning).
+    this.root.classList.add('p-tuning');
+    const ch = live.channel?.id === channelId ? null : live.channels.find((c) => c.id === channelId);
+    if (ch) { clear(this.titleEl); this.titleEl.append(h('b', null, ch.name), h('span', null, String(ch.number))); }
     try {
       const r = await retryApi(`/api/tv/${encodeURIComponent(channelId)}${at ? `?at=${at}` : ''}`, undefined, {
         cancelled: () => this.closed || token !== live.token,
@@ -32,10 +37,12 @@ export const liveTv = {
       Object.assign(live, { channel: r.channel, now: r.now || null, next: r.next || null, skew: Date.now() - r.serverTime, stream: r.stream || null });
       if (!live.channels.some((c) => c.id === r.channel.id)) live.channels = [r.channel];
       this.root.classList.toggle('p-stream', !!r.stream);
+      this.root.classList.remove('p-tuning');
       if (r.stream) { this.playStream(); return; }
       await this.start(r.now.item.id, Math.max(0, this.livePosition()));
     } catch (e) {
       if (this.closed || token !== live.token) return;
+      this.root.classList.remove('p-tuning');
       // Live TV turned off, or nothing left to air: no point retrying.
       if (e.status === 404) this.showError(e.message, { title: 'Live TV isn’t available', retry: false });
       else this.planFailed(e);
@@ -103,8 +110,9 @@ export const liveTv = {
     try {
       const res = await fetch(`${live.stream.url}?t=${Date.now()}`, { signal: ctl.signal, credentials: 'same-origin' });
       if (!res.ok) msg = (await res.json().catch(() => null))?.error || msg;
-      // The server opens it fine: it's this browser that can't play it.
-      else if (err?.code === 3 || err?.code === 4) msg = `The server sends this channel, but this browser couldn’t play it${err.message ? ` (${err.message})` : ''}. Try another browser.`;
+      // The server opens it fine: it's this browser that can't play it
+      // (showError says so in words, with this under Details).
+      else if (err?.code === 3 || err?.code === 4) msg = err.message || (err.code === 3 ? 'MEDIA_ERR_DECODE' : 'MEDIA_ERR_SRC_NOT_SUPPORTED');
     } catch {}
     ctl.abort();
     if (this.closed || this.errEl || live.stream == null) return;
