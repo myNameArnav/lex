@@ -22,5 +22,6 @@ export async function openPlayer(opts) {
   }
 }
 export const isPlayerOpen = () => !!mod && mod.isPlayerOpen();
+export const playerKind = () => (mod ? mod.playerKind() : null);
 export const closePlayer = () => mod?.closePlayer();
 export const pauseForOverlay = () => (mod ? mod.pauseForOverlay() : () => {});

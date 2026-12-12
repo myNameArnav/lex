@@ -27,6 +27,7 @@ import { subtitles } from './player/subtitles.js';
 import { audio } from './player/audio.js';
 import { stats } from './player/stats.js';
 import { menus } from './player/menus.js';
+import { explainError } from './player/errors.js';
 
 let current = null;
 
@@ -45,6 +46,10 @@ export function openPlayer(opts) {
 }
 
 export function isPlayerOpen() { return !!current; }
+
+// What the open player plays, for the shortcuts sheet: 'vod', 'live' (a
+// scheduled Live TV channel) or 'stream' (an internet channel), or null.
+export function playerKind() { return !current ? null : !current.live ? 'vod' : current.live.stream ? 'stream' : 'live'; }
 
 export function closePlayer() { current?.close(); }
 
@@ -130,7 +135,9 @@ export class Player {
     this.nowEl = h('span', null, '0:00');
     this.endEl = h('span', null, '0:00');
     this.endLabel = h('span', { class: 'sr-only' });
-    this.endBtn = h('button', { class: 'p-end', type: 'button', onclick: (e) => { e.stopPropagation(); prefs.set('timeLeft', !prefs.get('timeLeft')); this.renderTime(); } }, this.endLabel, this.endEl);
+    // Live TV's end is the program's end time: plain text, nothing to toggle.
+    this.endBtn = this.live ? h('span', { class: 'p-end' }, this.endLabel, this.endEl)
+      : h('button', { class: 'p-end', type: 'button', onclick: (e) => { e.stopPropagation(); prefs.set('timeLeft', !prefs.get('timeLeft')); this.renderTime(); } }, this.endLabel, this.endEl);
     this.timeEl = h('span', { class: 'p-time' }, h('span', { class: 'sr-only' }, 'Current time '), this.nowEl, h('span', { 'aria-hidden': 'true' }, ' / '), this.endBtn);
     this.endsEl = h('span', { class: 'p-ends', title: 'When playback will finish at the current speed' });
     this.chapEl = h('button', { class: 'p-chap hide-mobile', type: 'button', title: 'Chapters (PgUp / PgDn)', onclick: (e) => { e.stopPropagation(); this.toggleChapters(); } });
@@ -154,7 +161,8 @@ export class Player {
     this.center.appendChild(this.statusEl);
     this.titleEl.id = 'player-title';
     this.restoreFocus = /** @type {HTMLElement | null} */ (document.activeElement);
-    this.root = h('div', { class: `player${this.live ? ' p-tv' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'player-title', tabindex: '-1' },
+    if (this.live) this.endLabel.textContent = 'until ';
+    this.root = h('div', { class: `player${this.live ? ' p-tv p-tuning' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'player-title', tabindex: '-1' },
       this.video, this.pgsCanvas,
       h('div', { class: 'shade-top' }), h('div', { class: 'shade-bot' }),
       this.subsEl,
@@ -414,8 +422,12 @@ export class Player {
     clear(this.titleEl);
     if (this.live) {
       const { channel, next } = this.live;
-      this.titleEl.append(h('b', null, fmtProgram(it)),
-        h('span', null, [`${channel.number} · ${channel.name}`, next ? `Next at ${fmtClock(next.start)}: ${fmtProgram(next.item)}` : ''].filter(Boolean).join(' · ')));
+      const program = fmtProgram(it);
+      // No guide (the program is the channel itself): say the name once.
+      const same = program.trim().toLowerCase() === channel.name.trim().toLowerCase();
+      this.titleEl.append(h('b', null, program),
+        h('span', null, same ? String(channel.number) : `${channel.number} · ${channel.name}`,
+          next ? h('span', { class: 'p-next' }, ` · Next at ${fmtClock(next.start)}: ${fmtProgram(next.item)}`) : null));
     } else if (this.detail.extra) {
       this.titleEl.append(h('b', null, it.title), h('span', null, this.detail.extra.title));
     } else if (it.kind === 'episode') {
@@ -576,7 +588,7 @@ export class Player {
     // fell back to is off: say what happened instead of the server's refusal.
     else if (this.discarded && e.status === 422 && /transcoding is disabled/.test(e.message)) {
       this.showError(DISCARDED_HELP, { title: 'Can’t play from here in this browser', retry: false });
-    } else this.showError(e.message);
+    } else this.showError(e.message, { status: e.status || 0 });
   }
 
   // ---------- errors & fallback ----------
@@ -793,9 +805,11 @@ export class Player {
   // The error overlay is a modal alert over the player: the controls behind
   // it are inert and Tab stays inside. transcode offers 'Try transcoding',
   // only for failures a transcode can fix (codec/container, not network,
-  // missing files or a stopped session).
-  showError(msg, { retry = true, transcode = false, title = 'Can’t play this' } = {}) {
-    if (this.plan) this.logEvent('error', `${title}: ${msg}`);
+  // missing files or a stopped session). Known causes get a plain sentence
+  // (player/errors.js) with the raw text under Details; when trying again
+  // can't help, Next channel (Live TV) or Close is the main action.
+  showError(msg, { retry = true, transcode = false, title = 'Can’t play this', status = 0 } = {}) {
+    if (this.plan || this.live) this.logEvent('error', `${title}: ${msg}`);
     this.startupWatch = null;
     this.waitingSince = 0;
     this.waitLogged = false;
@@ -803,18 +817,29 @@ export class Player {
     this.setStatus('');
     this.hideError();
     this.video.pause();
+    const known = explainError(msg, { status, live: !!this.live, stream: !!this.live?.stream, admin: !!state.me?.isAdmin });
+    const text = known ? known.text : msg;
+    if (known) { title = known.title; if (known.noRetry) retry = false; }
+    const nextChannel = this.live && this.live.channels.length > 1 && !this.stopped;
+    const retryFirst = retry && known?.retryHelps !== false;
+    const btn = (label, on, primary) => h('button', { class: `btn${primary ? ' primary' : ''}`, onclick: on }, label);
+    const tryAgain = retry ? btn('Try again', () => this.retry(), retryFirst) : null;
+    const next = nextChannel ? btn('Next channel', () => { this.hideError(); this.switchChannel(1); }, !retryFirst) : null;
+    const close = btn('Close', () => this.close(), !retryFirst && !nextChannel);
+    const tc = transcode && state.caps?.transcode !== false && this.item && this.plan && this.plan.method !== 'transcode'
+      ? btn('Try transcoding', () => { this.hideError(); this.mode = 'transcode'; this.replan({ mode: 'transcode', resume: true }); }) : null;
+    const buttons = retryFirst ? [tryAgain, tc, next, close] : [next, close, tc, tryAgain];
+    const details = known && msg !== text ? h('details', { class: 'p-err-details' }, h('summary', null, 'Details'), h('p', null, msg)) : null;
     this.errEl = h('div', { class: 'p-error', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'p-err-title', 'aria-describedby': 'p-err-msg' }, h('div', null,
       h('h2', { id: 'p-err-title', style: { margin: 0 } }, title),
-      h('p', { id: 'p-err-msg', class: 'muted', style: { margin: 0 } }, msg),
-      h('div', { class: 'row wrap' },
-        retry ? h('button', { class: 'btn primary', onclick: () => this.retry() }, 'Try again') : null,
-        transcode && this.item && this.plan && this.plan.method !== 'transcode' ? h('button', { class: 'btn', onclick: () => { this.hideError(); this.mode = 'transcode'; this.replan({ mode: 'transcode', resume: true }); } }, 'Try transcoding') : null,
-        h('button', { class: 'btn', onclick: () => this.close() }, 'Close'))));
+      h('p', { id: 'p-err-msg', class: 'muted', style: { margin: 0 } }, text),
+      h('div', { class: 'row wrap' }, buttons),
+      details));
     this.root.appendChild(this.errEl);
     for (const el of this.root.querySelectorAll(':scope > .p-top, :scope > .p-bot')) el.inert = true;
     this.closeMenu();
     this.showUI(true);
-    this.errEl.querySelector('button').focus();
+    this.errEl.querySelector('.btn.primary, button').focus();
   }
 
   // The error paused the video; Retry means play again. The item itself (or

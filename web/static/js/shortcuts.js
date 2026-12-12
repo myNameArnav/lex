@@ -4,7 +4,7 @@
 // input and accidental presses; Ctrl/⌘ shortcuts and the player keys stay.
 
 import { h, modal } from './ui.js';
-import { isPlayerOpen, pauseForOverlay } from './player-loader.js';
+import { isPlayerOpen, playerKind, pauseForOverlay } from './player-loader.js';
 import { prefs } from './prefs.js';
 
 export const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
@@ -31,18 +31,31 @@ const SECTIONS = [
   ['Titles', [
     [['p'], 'Play or resume the title you are viewing'],
   ]],
-  ['Player', [
-    [['Space', 'k'], 'Play / pause', 'or'],
-    [['←', 'j'], 'Skip back', 'or'], [['→', 'l'], 'Skip forward', 'or'],
-    [['↑', '↓'], 'Volume'], [['m'], 'Mute'],
-    [['0 – 9'], 'Jump to 0% – 90%'], [['Home', 'End'], 'Start / near the end'],
-    [['f'], 'Fullscreen'], [['c'], 'Subtitles'], [['a'], 'Audio'],
-    [['g', 'h'], 'Subtitles earlier / later (0.1 s)'],
-    [['n'], 'Next episode (Live TV: next channel)'], [['PgUp', 'PgDn'], 'Next / previous chapter (Live TV: channel up / down)'], [['t'], 'Live TV: channel list'],
-    [['s'], 'Skip intro / credits'], [['i'], 'Stats for nerds'],
-    [['Esc'], 'Close the menu, then the player'],
-  ]],
+  ['Player', playerKeys()],
 ];
+
+// The player's keys for what it plays (playerKind): Live TV can't seek or
+// skip, and an internet channel has no subtitle or audio tracks either.
+// With nothing playing (the sheet outside the player) it lists them all.
+/** @param {string | null} [kind] @returns {Shortcut[]} */
+export function playerKeys(kind = null) {
+  const live = kind === 'live' || kind === 'stream', vod = !live, tracks = kind !== 'stream';
+  /** @type {(Shortcut | false)[]} */
+  const rows = [
+    [['Space', 'k'], 'Play / pause', 'or'],
+    vod && [['←', 'j'], 'Skip back', 'or'], vod && [['→', 'l'], 'Skip forward', 'or'],
+    [['↑', '↓'], 'Volume'], [['m'], 'Mute'],
+    vod && [['0 – 9'], 'Jump to 0% – 90%'], vod && [['Home', 'End'], 'Start / near the end'],
+    [['f'], 'Fullscreen'], tracks && [['c'], 'Subtitles'], tracks && [['a'], 'Audio'],
+    tracks && [['g', 'h'], 'Subtitles earlier / later (0.1 s)'],
+    kind === null ? [['n'], 'Next episode (Live TV: next channel)'] : [['n'], live ? 'Next channel' : 'Next episode'],
+    kind === null ? [['PgUp', 'PgDn'], 'Next / previous chapter (Live TV: channel up / down)'] : [['PgUp', 'PgDn'], live ? 'Channel up / down' : 'Next / previous chapter'],
+    (kind === null || live) && [['t'], kind === null ? 'Live TV: channel list' : 'Channel list'],
+    vod && [['s'], 'Skip intro / credits'], [['i'], 'Stats for nerds'],
+    [['Esc'], 'Close the menu, then the player'],
+  ];
+  return /** @type {Shortcut[]} */ (rows.filter(Boolean));
+}
 
 let open = null;
 
@@ -54,7 +67,7 @@ export function showShortcuts() {
   const help = single ? [['?'], 'Show keyboard shortcuts'] : [[MOD, '/'], 'Show keyboard shortcuts', '+'];
   // The app's own keys don't work over the player, so it lists only its keys.
   /** @type {[string, Shortcut[]][]} */
-  const sections = inPlayer ? [SECTIONS[3], ['General', [help]]] : SECTIONS;
+  const sections = inPlayer ? [['Player', playerKeys(playerKind())], ['General', [help]]] : SECTIONS;
   // join: '+' held together, 'then' pressed in turn, 'or' either key, '/' one key per half of the label.
   // Held keys sit side by side like the search box's hint; the rest get a word.
   const keys = (ks, join = '/') => h('span', { class: 'keys' }, ks.map((k, i) => [i && join !== '+' ? h('span', { class: 'join' }, join) : null, h('kbd', null, k)]));
