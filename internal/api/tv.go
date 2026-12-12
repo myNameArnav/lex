@@ -33,7 +33,8 @@ type programView struct {
 
 type channelView struct {
 	tv.Channel
-	// Live: a channel from the internet, with its logo.
+	// Live: a channel from the internet, with its logo (served through
+	// the server: logoSrc).
 	Live     bool          `json:"live,omitempty"`
 	Logo     string        `json:"logo,omitempty"`
 	Programs []programView `json:"programs"`
@@ -94,7 +95,7 @@ func (s *Server) tvGuide(w http.ResponseWriter, r *http.Request) {
 			if ranged {
 				limit = 0
 			}
-			out = append(out, channelView{Channel: ch, Live: true, Logo: ch.Stream.Logo, Programs: s.streamPrograms(ch, from, to, limit)})
+			out = append(out, channelView{Channel: ch, Live: true, Logo: logoSrc(ch.Stream.Logo), Programs: s.streamPrograms(ch, from, to, limit)})
 			continue
 		}
 		var progs []programView

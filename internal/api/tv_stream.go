@@ -81,7 +81,7 @@ func (s *Server) streamPrograms(ch tv.Channel, from, to time.Time, limit int) []
 func (s *Server) tuneStream(w http.ResponseWriter, ch tv.Channel, now time.Time) {
 	out := map[string]any{"channel": ch, "serverTime": now.UnixMilli(), "stream": map[string]any{
 		"url":  "/api/tv/" + ch.ID + "/stream",
-		"logo": ch.Stream.Logo,
+		"logo": logoSrc(ch.Stream.Logo),
 	}}
 	// Now is the guide's program airing now (none in a gap of the guide);
 	// next is the one after.
@@ -814,7 +814,7 @@ func (s *Server) tvSourceChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	group := r.URL.Query().Get("group")
 	groupSet := map[string]bool{}
-	out := []tv.PlaylistEntry{}
+	out := []playlistEntryView{}
 	matched := 0
 	for _, e := range entries {
 		for _, g := range strings.Split(e.Group, ";") {
@@ -831,7 +831,7 @@ func (s *Server) tvSourceChannels(w http.ResponseWriter, r *http.Request) {
 		}
 		matched++
 		if len(out) < limit {
-			out = append(out, e)
+			out = append(out, playlistEntryView{e, logoSrc(e.Logo)})
 		}
 	}
 	groups := make([]string, 0, len(groupSet))
@@ -840,6 +840,13 @@ func (s *Server) tvSourceChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(groups)
 	writeJSON(w, map[string]any{"total": len(entries), "matched": matched, "channels": out, "groups": groups})
+}
+
+// playlistEntryView is a playlist's channel with the same-origin URL of its
+// logo (logo itself stays the playlist's, to save with the channel).
+type playlistEntryView struct {
+	tv.PlaylistEntry
+	LogoSrc string `json:"logoSrc,omitempty"`
 }
 
 func allIn(words []string, s string) bool {
