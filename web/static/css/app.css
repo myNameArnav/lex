@@ -1030,6 +1030,23 @@ select:disabled { opacity: .5; cursor: default; }
 /* Settings › Live TV: the lineup, a row per channel. */
 .tv-lineup { list-style: none; margin: 4px 0 0; padding: 0; display: grid; border-top: 1px solid var(--line); }
 .tv-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+/* Long lineups (a playlist's hundreds of channels): rows off screen skip
+   layout and paint. That also clips a row's paint to its box, so rows get
+   room on the sides for the focus rings of their first and last controls. */
+.tv-lineup > .tv-row { content-visibility: auto; contain-intrinsic-size: auto 61px; padding-inline: 6px; }
+.tv-lineup:has(> .tv-row) { margin-inline: -6px; }
+.tv-lineup:has(.tv-numbox) > .tv-row { grid-template-columns: 52px minmax(0, 1fr) auto; }
+.tv-row .tv-numbox { width: 100%; height: 36px; min-width: 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: none; font: inherit; font-size: 18px; font-weight: 800; color: var(--text2); text-align: right; font-variant-numeric: tabular-nums; }
+.tv-row .tv-numbox:hover { border-color: var(--line-strong); }
+.tv-row .tv-numbox:focus { border-color: var(--accent); background: var(--bg2); color: var(--text); }
+.tv-off-bar { padding: 8px 0 0; }
+.tv-off-bar:has(> [hidden]) { display: none; }
+.tv-off-toggle[hidden] { display: none; }
+.tv-off-toggle .chev { display: inline-flex; transition: transform .15s ease; }
+.tv-off-toggle .chev svg { width: 14px; height: 14px; }
+.tv-off-toggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .tv-off-toggle .chev { transition: none; } }
+.tv-lineup-off[hidden] { display: none; }
 .tv-row-num { font-size: 18px; font-weight: 800; color: var(--text2); font-variant-numeric: tabular-nums; text-align: right; }
 .tv-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tv-row-sub { font-size: 12.5px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1059,6 +1076,8 @@ select:disabled { opacity: .5; cursor: default; }
 .tv-no-match { margin: 18px 0; }
 @media (max-width: 600px) {
   .tv-row { grid-template-columns: 28px minmax(0, 1fr); row-gap: 6px; }
+  .tv-lineup:has(.tv-numbox) > .tv-row { grid-template-columns: 56px minmax(0, 1fr); }
+  .tv-row .tv-numbox { font-size: 16px; padding-inline: 4px; }
   .tv-row-actions { grid-column: 2; }
   .tv-row-edit-gap { display: none; }
   .tv-row-switch { margin-left: auto; }
