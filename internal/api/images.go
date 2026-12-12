@@ -236,7 +236,8 @@ func (s *Server) resized(src string, w int) (string, error) {
 	}
 	h := sha1.Sum([]byte(src + "|" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
 	dst := filepath.Join(s.Images.Dir, "r", fmt.Sprintf("%d-%s.jpg", w, hex.EncodeToString(h[:10])))
-	if _, err := os.Stat(dst); err == nil {
+	if st, err := os.Stat(dst); err == nil {
+		touchResized(dst, st.ModTime())
 		return dst, nil
 	}
 	s.resizeSem <- struct{}{}
@@ -285,6 +286,38 @@ func (s *Server) resized(src string, w int) (string, error) {
 	}
 	of.Close()
 	return dst, os.Rename(tmp, dst)
+}
+
+// Resized copies are named by a hash of their source, so nothing says when
+// one is orphaned (artwork replaced, title removed). Their mtime instead
+// tracks use, to the day, and sweepResized drops the ones unused for
+// resizedUnused.
+const (
+	resizedTouch  = 24 * time.Hour
+	resizedUnused = 30 * 24 * time.Hour
+)
+
+func touchResized(p string, mod time.Time) {
+	if now := time.Now(); now.Sub(mod) > resizedTouch {
+		os.Chtimes(p, now, now)
+	}
+}
+
+// sweepResized removes resized copies not served for resizedUnused.
+func (s *Server) sweepResized() (removed int) {
+	dir := filepath.Join(s.Images.Dir, "r")
+	ents, _ := os.ReadDir(dir)
+	cutoff := time.Now().Add(-resizedUnused)
+	for _, e := range ents {
+		info, err := e.Info()
+		if err != nil || e.IsDir() || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		if os.Remove(filepath.Join(dir, e.Name())) == nil {
+			removed++
+		}
+	}
+	return removed
 }
 
 // generateThumb grabs a frame from the video for items without artwork.

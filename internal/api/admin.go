@@ -16,13 +16,23 @@ import (
 	"strings"
 	"time"
 
+	"lex/internal/logx"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/sysstats"
 )
 
+// getConfig sends the settings, without Live TV's lineup, channels,
+// streams and playlists: Settings › Live TV reads those from /api/admin/tv,
+// putConfig ignores them, and with a big IPTV playlist they were most of
+// the response (167 KB, 156 KB of it streams).
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.St.Config())
+	writeJSON(w, configView(s.St.Config()))
+}
+
+func configView(c store.Config) store.Config {
+	c.TVChannels, c.TVOrder, c.TVHidden, c.TVStreams, c.TVSources, c.TVAutomatic = nil, nil, nil, nil, nil, nil
+	return c
 }
 
 // putConfig saves the settings sent; the rest stay. Live TV's are left
@@ -74,7 +84,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		s.St.DB().Exec(`UPDATE items SET meta_status=0 WHERE meta_status IN (2,3) OR (? AND meta_locked=0)`, c.TMDBKey != "" && old.TMDBKey == "")
 		s.Agent.Trigger()
 	}
-	writeJSON(w, c)
+	writeJSON(w, configView(c))
 }
 
 // badConfig is a config putConfig won't save; it says why.
@@ -82,17 +92,70 @@ type badConfig string
 
 func (e badConfig) Error() string { return string(e) }
 
+// cacheSizes are the cache folders' sizes. Walking them (about 4,000
+// files) took 666 ms on a Pi each time Settings opened, so they're kept for
+// sizesMaxAge and refreshed in the background.
+type cacheSizes struct {
+	images, subs, trickplay int64
+	at                      time.Time // zero: not measured (or just cleared)
+}
+
+const sizesMaxAge = time.Minute
+
+func (s *Server) measureSizes() cacheSizes {
+	return cacheSizes{sysstats.DirSize(s.Images.Dir), sysstats.DirSize(filepath.Join(s.DataDir, "subs")), trickplaySize(s), time.Now()}
+}
+
+// cachedSizes returns the folder sizes: measured now if there are none,
+// else the last ones, starting a refresh when they're over sizesMaxAge.
+func (s *Server) cachedSizes() cacheSizes {
+	s.sizesMu.Lock()
+	cur := s.sizes
+	if cur.at.IsZero() {
+		s.sizesMu.Unlock()
+		cur = s.measureSizes()
+		s.sizesMu.Lock()
+		s.sizes = cur
+		s.sizesMu.Unlock()
+		return cur
+	}
+	if time.Since(cur.at) > sizesMaxAge && !s.sizesBusy {
+		s.sizesBusy = true
+		go func() {
+			fresh := s.measureSizes()
+			s.sizesMu.Lock()
+			// A clear meanwhile reset sizes: keep it reset (the next
+			// request measures again).
+			if !s.sizes.at.IsZero() {
+				s.sizes = fresh
+			}
+			s.sizesBusy = false
+			s.sizesMu.Unlock()
+		}()
+	}
+	s.sizesMu.Unlock()
+	return cur
+}
+
+// forgetSizes makes the next adminInfo measure again (a cache was cleared).
+func (s *Server) forgetSizes() {
+	s.sizesMu.Lock()
+	s.sizes = cacheSizes{}
+	s.sizesMu.Unlock()
+}
+
 func (s *Server) adminInfo(w http.ResponseWriter, r *http.Request) {
 	cfg := s.St.Config()
+	sizes := s.cachedSizes()
 	writeJSON(w, map[string]any{
 		"version":    s.Version,
 		"go":         runtime.Version(),
 		"dataDir":    s.DataDir,
 		"ffmpeg":     s.FF,
 		"hwFallback": stream.LastHWFallback(),
-		"imageCache": sysstats.DirSize(s.Images.Dir),
-		"subsCache":  sysstats.DirSize(filepath.Join(s.DataDir, "subs")),
-		"trickplay":  trickplaySize(s),
+		"imageCache": sizes.images,
+		"subsCache":  sizes.subs,
+		"trickplay":  sizes.trickplay,
 		"dbSize":     fileSize(filepath.Join(s.DataDir, "lex.db")) + fileSize(filepath.Join(s.DataDir, "lex.db-wal")),
 		"webhookUrl": "/api/webhook/scan?token=" + cfg.WebhookToken,
 		// Containers (e.g. Radarr under Docker/Podman) often can't reach the
@@ -762,8 +825,23 @@ func (s *Server) clearHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+// logs sends the buffered log, oldest first; with ?since=<seq> only the
+// lines after that one. The page polls every 3 s, and the whole buffer is
+// up to about 200 KB.
 func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.Log.Lines())
+	lines := s.Log.Lines()
+	if since := r.URL.Query().Get("since"); since != "" {
+		n, err := strconv.ParseUint(since, 10, 64)
+		if err != nil {
+			writeErr(w, 400, "bad since")
+			return
+		}
+		lines = s.Log.Since(n)
+	}
+	if lines == nil {
+		lines = []logx.Line{}
+	}
+	writeJSON(w, lines)
 }
 
 func (s *Server) clearCache(w http.ResponseWriter, r *http.Request) {
@@ -784,6 +862,7 @@ func (s *Server) clearCache(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "kind must be subs, images or media")
 		return
 	}
+	s.forgetSizes()
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

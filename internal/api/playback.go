@@ -166,6 +166,25 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// lowBuffer is how few seconds of buffered video count as a stream running
+// short.
+const lowBuffer = 5
+
+// streamSlow reports whether a playing stream is struggling: the player is
+// buffering or nearly out, the server waits on the disk for it, or its
+// conversion runs slower than real time.
+func streamSlow(cs stream.ClientStats, paused bool, diskWait float64, job *stream.Progress) bool {
+	switch {
+	case cs.Buffering, diskWait >= 0.3:
+		return true
+	case !paused && cs.BufferAhead < lowBuffer:
+		return true
+	case job != nil && !job.Exited && !job.Throttled && job.Speed > 0 && job.Speed < 0.95:
+		return true
+	}
+	return false
+}
+
 func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SessionID string             `json:"sessionId"`
@@ -204,8 +223,17 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 	}
 	rate, diskWait := s.Sess.Health(sess)
 	resp := map[string]any{"ok": true, "serverRate": rate, "diskWait": diskWait}
+	var job *stream.Progress
+	for _, snap := range s.Sess.Snapshot() {
+		if snap.ID == req.SessionID && snap.Job != nil {
+			job = snap.Job
+			resp["job"] = snap.Job
+		}
+	}
 	// What's overloading the host, if anything, so the player can say why
-	// it's buffering instead of blaming the viewer's connection.
+	// it's buffering instead of blaming the viewer's connection. Only while
+	// this stream itself is struggling: a host that's busy but keeps this
+	// player fed isn't news to the viewer.
 	if s.Stats != nil {
 		snap := s.Stats.Snapshot()
 		// High I/O wait may be another drive's: judge the disk by the one
@@ -214,18 +242,12 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 		if f, ferr := s.St.File(sess.FileID); ferr == nil {
 			dev = sysstats.Device(s.Cache.Peek(f))
 		}
-		strains := snap.StrainsReading(dev)
-		if len(strains) > 0 {
+		if strains := snap.StrainsReading(dev); len(strains) > 0 && streamSlow(req.Stats, req.Paused, diskWait, job) {
 			resp["host"] = strains
 		}
 		// Admins see the server's load in stats for nerds.
 		if userOf(r).IsAdmin {
 			resp["load"] = map[string]any{"cpu": snap.Now.CPU, "iowait": snap.Now.IOWait, "memAvail": snap.MemAvail, "swapIO": snap.Now.SwapIO}
-		}
-	}
-	for _, snap := range s.Sess.Snapshot() {
-		if snap.ID == req.SessionID && snap.Job != nil {
-			resp["job"] = snap.Job
 		}
 	}
 	writeJSON(w, resp)
