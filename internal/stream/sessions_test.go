@@ -391,3 +391,52 @@ func TestNearEnd(t *testing.T) {
 		}
 	}
 }
+
+// The cache copy of one file waits for playback of another file from the
+// hard drive: a direct stream waiting on the disk, or a remux or HLS stream
+// (ffmpeg reads the file; it isn't timed) of a file that isn't cached.
+func TestDiskBound(t *testing.T) {
+	m := &Manager{m: map[string]*Session{}}
+	uncached := func(id int64) bool { return id != 3 } // file 3 is on the SSD
+	running := &Job{done: make(chan struct{})}
+	finished := &Job{done: make(chan struct{})}
+	close(finished.done)
+	now := time.Now().Unix()
+	for _, c := range []struct {
+		name string
+		s    Session
+		want bool
+	}{
+		{"direct, disk-bound", Session{FileID: 2, active: 1, DiskWait: 0.8}, true},
+		{"direct, keeping up", Session{FileID: 2, active: 1, DiskWait: 0.1}, false},
+		{"remux of an uncached file", Session{FileID: 2, job: running}, true},
+		{"remux, paused", Session{FileID: 2, job: running, Paused: true}, false},
+		{"remux finished", Session{FileID: 2, job: finished}, false},
+		{"remux of a cached file", Session{FileID: 3, job: running}, false},
+		{"remux of the file being copied", Session{FileID: 1, job: running}, false},
+		{"HLS, fetching", Session{FileID: 2, HLS: true, LastSeen: now}, true},
+		{"HLS, gone quiet", Session{FileID: 2, HLS: true, LastSeen: now - 120}, false},
+		{"live TV", Session{FileID: 2, HLS: true, LastSeen: now, Live: true}, false},
+	} {
+		s := c.s
+		m.m = map[string]*Session{"s": &s}
+		if got := m.DiskBound(1, uncached); got != c.want {
+			t.Errorf("%s: DiskBound = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestPlayingPosition(t *testing.T) {
+	m := &Manager{m: map[string]*Session{}}
+	if _, ok := m.Playing(1); ok {
+		t.Fatal("playing with no sessions")
+	}
+	m.m["d"] = &Session{FileID: 1, Position: 50, active: 1}
+	if pos, ok := m.Playing(1); !ok || pos != -1 {
+		t.Fatalf("direct: %v %v, want -1 true", pos, ok)
+	}
+	m.m["r"] = &Session{FileID: 1, Position: 600, job: &Job{done: make(chan struct{})}}
+	if pos, ok := m.Playing(1); !ok || pos != 600 {
+		t.Fatalf("remux: %v %v, want 600 true", pos, ok)
+	}
+}

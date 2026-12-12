@@ -285,6 +285,7 @@ export interface Iface {
 export interface IntroStatus {
   available: boolean;
   running: boolean;
+  paused: boolean;
   current: string;
   seasons: number;
   done: number;
