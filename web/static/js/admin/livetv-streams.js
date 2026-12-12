@@ -225,7 +225,7 @@ export function browseDialog(src, have, onAdded) {
       const added = have.has(e.url);
       return h('li', null, h('label', { class: added ? 'added' : '' },
         h('input', { type: 'checkbox', disabled: added, checked: added || picked.has(e.url), onchange: (ev) => { if (ev.target.checked) picked.set(e.url, e); else picked.delete(e.url); count(); } }),
-        e.logo ? h('img', { src: e.logo, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (ev) => ev.target.remove() }) : h('span', { class: 'tv-browse-nologo' }),
+        e.logoSrc ? h('img', { src: e.logoSrc, alt: '', loading: 'lazy', onerror: (ev) => ev.target.remove() }) : h('span', { class: 'tv-browse-nologo' }),
         h('span', { class: 'tv-browse-name' }, e.name, h('small', null, [e.group.replaceAll(';', ', '), added ? 'added' : ''].filter(Boolean).join(' · ')))));
     }));
   }

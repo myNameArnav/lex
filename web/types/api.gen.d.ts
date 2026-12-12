@@ -483,18 +483,6 @@ export interface PlaybackStats {
   hoursOfDay: Bucket[];
 }
 
-// tv.PlaylistEntry
-export interface PlaylistEntry {
-  name: string;
-  url: string;
-  logo: string;
-  group: string;
-  guideId: string;
-  userAgent: string;
-  referrer: string;
-  headers: TVHeader[];
-}
-
 // sysstats.Point
 export interface Point {
   t: number;
@@ -952,6 +940,19 @@ export interface playLinkResp {
   expires: number;
 }
 
+// api.playlistEntryView
+export interface playlistEntryView {
+  logoSrc?: string;
+  name: string;
+  url: string;
+  logo: string;
+  group: string;
+  guideId: string;
+  userAgent: string;
+  referrer: string;
+  headers: TVHeader[];
+}
+
 // api.programView
 export interface programView {
   item: Item | null;
@@ -1007,7 +1008,7 @@ export interface tvLineupEdit {
 // [method, path, response, request body]; any where the handler doesn't
 // send or read JSON.
 export type ApiRoutes = [
-  ["GET", `/api/admin/tv/sources/${string}/channels`, { total: number; matched: number; channels: PlaylistEntry[]; groups: string[]; }, any],
+  ["GET", `/api/admin/tv/sources/${string}/channels`, { total: number; matched: number; channels: playlistEntryView[]; groups: string[]; }, any],
   ["GET", `/api/files/${string}/hls/seg/${string}`, any, any],
   ["GET", `/api/items/${string}/cast/${string}/image`, any, any],
   ["GET", `/api/admin/stats/library/titles`, LibraryTitle[], any],
@@ -1111,6 +1112,7 @@ export type ApiRoutes = [
   ["POST", `/api/playback/progress`, { ok: boolean; serverRate: number; diskWait: number; host?: Strain[]; load?: Record<string, any>; job?: Progress | null; }, { sessionId: string; fileId: number; method: string; position: number; paused: boolean; stats: ClientStats; }],
   ["POST", `/api/playback/stop`, { ok: boolean; }, { sessionId: string; position: number; }],
   ["GET", `/api/public/info`, { serverName: string; version: string; setupRequired: boolean; }, any],
+  ["GET", `/api/tv/logo`, any, any],
   ["POST", `/api/webhook/scan`, { ok: boolean; }, any],
   ["PUT", `/api/webhook/scan`, { ok: boolean; }, any],
   ["GET", `/api/collections/${string}`, { collection: Collection | null; items: (Item | null)[]; }, any],

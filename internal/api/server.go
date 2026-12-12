@@ -142,6 +142,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/collections/{id}", u(s.collection))
 	mux.Handle("GET /api/person", u(s.person))
 	mux.Handle("GET /api/tv", u(s.liveTV(s.tvGuide)))
+	mux.Handle("GET /api/tv/logo", u(s.tvLogo))
 	mux.Handle("GET /api/tv/{id}", u(s.liveTV(s.tvChannel)))
 	mux.Handle("GET /api/tv/{id}/stream", u(s.liveTV(s.tvStream)))
 	mux.Handle("GET /api/tv/{id}/stream/info", u(s.liveTV(s.tvStreamInfo)))
