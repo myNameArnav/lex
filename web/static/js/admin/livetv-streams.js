@@ -1,7 +1,7 @@
 // Settings › Live TV, channels from the internet (IPTV): a stream's dialog
 // (with a test), a playlist's dialog, and picking channels from a playlist.
 
-import { h, icons, run, modal, confirmDialog } from '../ui.js';
+import { h, fill, icons, run, modal, confirmDialog } from '../ui.js';
 import { api } from '../api.js';
 import { field, formErrors, submitInline } from './forms.js';
 
@@ -64,7 +64,7 @@ export function streamDialog(st, { onSaved, onRemoved }) {
     run(test, async () => {
       try {
         const p = await api('/api/admin/tv/streams/probe', { method: 'POST', body: d });
-        result.replaceChildren(h('span', null, `It plays: ${codecLine(p)}`),
+        fill(result, h('span', null, `It plays: ${codecLine(p)}`),
           p.convert ? h('span', { class: 'warn' }, ' · the server converts this video while it plays, which takes CPU') : null);
       } catch (e) { result.replaceChildren(h('span', { class: 'bad-ink' }, e.message)); }
     }, null, { busyLabel: 'Testing…' });

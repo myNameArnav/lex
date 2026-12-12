@@ -2,7 +2,7 @@
 // (history and charts) and Library (counts, playback compatibility, titles
 // that need attention) tabs.
 
-import { h, clear, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState } from '../ui.js';
+import { h, clear, fill, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState } from '../ui.js';
 import { api, img } from '../api.js';
 import { state, refreshSoft, focusAfterRoute, fixMatch } from '../app.js';
 import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../charts.js';
@@ -35,6 +35,9 @@ function stat(label, value, sub, extra) {
   return h('div', { class: 'stat' }, h('div', { class: 'l' }, label), h('div', { class: 'v' }, value), sub != null ? h('div', { class: 'sub' }, sub) : null, extra);
 }
 
+// Seconds under a minute, then minutes and hours: "42s", "2h 39m".
+const secs = (sec) => (sec < 59.5 ? `${Math.round(sec)}s` : fmtDuration(sec));
+
 export function meter(pct, hotAt = 85) {
   return h('div', { class: 'meter' }, h('i', { class: pct >= hotAt ? 'hot' : '', style: { width: `${Math.min(100, Math.max(0, pct))}%` } }));
 }
@@ -61,12 +64,10 @@ async function liveTab(ctx) {
   const health = h('div', { class: 'dash-health', role: 'status' });
   const storage = h('div', { class: 'panel' });
   const host = h('div', { class: 'dash-host' });
-  // Element.append would print null and stringify arrays; flatten like h().
-  const put = (el, ...kids) => clear(el).append(...kids.flat(Infinity).filter((k) => k != null && k !== false));
   const card = (c, value, sub, ...rest) => {
     setText(c.v, value);
-    if (typeof sub === 'string') setText(c.sub, sub); else put(c.sub, sub);
-    put(c.extra, rest);
+    if (typeof sub === 'string') setText(c.sub, sub); else fill(c.sub, sub);
+    fill(c.extra, rest);
   };
   let hist = [], haveSystem = false;
 
@@ -115,10 +116,12 @@ async function liveTab(ctx) {
       meter(total ? (used / total) * 100 : 0, hot));
     const c = r.cache;
     const pathSpan = (text, mono) => h('span', { class: `grow ellipsis${mono ? ' mono' : ''}`, title: text, style: { minWidth: 0, flex: '1 1 140px' } }, text);
-    put(storage,
+    fill(storage,
       h('h3', { style: { margin: '0 0 10px' } }, 'Storage'),
       (s.disks || []).map((d) => row(pathSpan(d.path, true), d.used, d.total, 92)),
-      c?.enabled ? row(pathSpan('SSD cache'), c.usedBytes, c.maxBytes, 97,
+      // A full cache is by design (it evicts the least recently watched), so
+      // its meter is never marked hot.
+      c?.enabled ? row(pathSpan('SSD cache'), c.usedBytes, c.maxBytes, Infinity,
         `${fmtBytes(c.usedBytes)} of ${fmtBytes(c.maxBytes)} · ${c.files} files${c.current ? ` · copying ${Math.round((c.current.done / c.current.size) * 100)}%` : ''}`) : null);
     host.textContent = [s.model || s.os, s.arch, `up ${fmtUptime(s.uptime)}`, `load ${s.load.map((x) => x.toFixed(2)).join(' ')}`,
       `${r.remuxJobs} remux · ${r.transcodeJobs} transcode jobs`].filter(Boolean).join('  ·  ');
@@ -156,11 +159,11 @@ async function liveTab(ctx) {
   // The first load failing leaves labelled placeholders, not empty boxes.
   const unavailable = () => {
     for (const k of ['cpu', 'mem', 'disk', 'net']) card(cards[k], '—', 'Unavailable');
-    put(storage, h('h3', { style: { margin: 0 } }, 'Storage'), h('div', { class: 'dim small', style: { marginTop: '10px' } }, 'Unavailable'));
+    fill(storage, h('h3', { style: { margin: 0 } }, 'Storage'), h('div', { class: 'dim small', style: { marginTop: '10px' } }, 'Unavailable'));
   };
   const [sysOk, sessOk] = await Promise.all([renderSystem(true).then(() => true, () => false), renderSessions().then(() => true, () => false)]);
   if (!sysOk) unavailable();
-  if (!sessOk) put(sessionsBox, h('div', { class: 'panel dim' }, 'Unavailable'));
+  if (!sessOk) fill(sessionsBox, h('div', { class: 'panel dim' }, 'Unavailable'));
   const live = h('div', { class: 'dash-live' },
     h('section', null, h('div', { class: 'dash-head' }, nowTitle), sessionsBox),
     h('section', null, h('div', { class: 'dash-head' }, h('h2', { class: 'section-title' }, 'Server'), h('span', { class: 'muted small' }, 'last hour'), health),
@@ -232,17 +235,19 @@ function sessionCard(s0, refresh) {
     reasons.hidden = !s.reasons?.length;
     setText(reasons, s.reasons?.length ? `Why ${s.method === 'transcode' ? 'transcoding' : 'converting'}: ${s.reasons.map(reasonLabel).join(' · ')}` : '');
     const buf = c.bufferAhead || 0;
+    // Sub-second stalls (a seek's refill) are listed but not flagged.
+    const stalled = c.bufferSeconds || 0;
     [
-      [`${buf.toFixed(0)}s`, buf < 3 ? 'bad' : buf < 10 ? 'warn' : ''],
+      [secs(buf), buf < 3 ? 'bad' : buf < 10 ? 'warn' : ''],
       [bps(s.rate), ''],
-      [c.bufferEvents ? `${c.bufferEvents} · ${(c.bufferSeconds || 0).toFixed(0)}s` : 'none', c.bufferEvents ? 'warn' : ''],
+      [c.bufferEvents ? `${c.bufferEvents} · ${secs(stalled)}` : 'none', stalled >= 1 ? 'warn' : ''],
       [s.cached ? 'SSD cache' : 'Library disk', ''],
     ].forEach(([v, cls], i) => { const b = health[i][1]; setText(b, v); b.className = cls; });
     const vals = {
       Video: `${s.videoIn || '?'} → ${s.videoOut || ''}`,
       Audio: `${s.audioIn || '?'} → ${s.audioOut || ''}`,
       Bitrate: `${fmtBitrate((s.srcBitrate || 0) * 1000)} source${s.method === 'transcode' ? ` → ${fmtBitrate((s.outBitrate || 0) * 1000)}` : ''} · ${fmtBytes(s.bytes)} sent`,
-      Client: `${s.client} · ${s.ip}${s.remote ? ' (remote)' : ' (local)'} · ${c.bandwidth ? fmtBitrate(c.bandwidth) : '—'} download`,
+      Client: `${s.client} · ${s.ip}${s.remote ? ' (remote)' : ' (local)'}${c.bandwidth ? ` · ${fmtBitrate(c.bandwidth)} download` : ''}`,
       Picture: `${c.resolution || '—'}${c.totalFrames ? ` · ${c.droppedFrames} of ${c.totalFrames} frames dropped` : ''}`,
       ffmpeg: j ? (j.exited ? (j.error ? `exited: ${j.error}` : 'finished') : `${j.throttled ? 'waiting (client buffer full)' : `${(j.speed || 0).toFixed(2)}x · ${Math.round(j.fps || 0)} fps`} · CPU ${Math.round(j.cpu || 0)}% · ${s.restarts} restart${s.restarts === 1 ? '' : 's'}`) : null,
     };
@@ -336,7 +341,7 @@ async function playbackTab(ctx) {
         st.reasons?.length ? [h('h3', { class: 'panel-sub' }, 'Why streams were converted'),
           h('p', { class: 'small dim', style: { margin: '-4px 0 8px' } }, 'A play can count toward several reasons.'),
           barList(st.reasons.map((m) => ({ label: reasonLabel(m.key), value: m.count })), (v) => `${v}`, null, { wrap: true })] : null),
-      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count })), (v) => `${v} play${v === 1 ? '' : 's'}`)),
+      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count, href: m.id ? `#/item/${m.id}` : null })), (v) => `${v} play${v === 1 ? '' : 's'}`)),
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Who’s watching'), barList((st.users || []).map((m) => ({ label: m.key, value: m.value })), (v) => fmtHours(v)),
         h('h3', { class: 'panel-sub' }, 'Clients'), barList((st.clients || []).map((m) => ({ label: m.key || 'unknown', value: m.count })), (v) => `${v} play${v === 1 ? '' : 's'}`))),
     history);
@@ -542,7 +547,7 @@ async function historySection(ctx, days) {
         h('td', { class: 'h-user' }, r.userName),
         h('td', { class: 'h-title' }, h('a', { href: `#/item/${r.itemId}` }, r.title), r.subtitle ? h('div', { class: 'dim small' }, r.subtitle) : null),
         h('td', { class: 'h-method', title: reasons(r) || null }, h('span', { class: `method ${r.method}` }, METHOD_LABEL[r.method] || r.method), r.reasons ? h('div', { class: 'dim small h-reasons' }, reasons(r)) : null),
-        h('td', { class: 'nowrap h-num', 'data-label': 'Watched' }, r.watched < 60 ? `${Math.round(r.watched)}s` : fmtDuration(r.watched)),
+        h('td', { class: 'nowrap h-num', 'data-label': 'Watched' }, secs(r.watched)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Data' }, fmtBytes(r.bytes)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Stalls' }, r.bufferEvents ? `${r.bufferEvents} (${r.bufferSeconds.toFixed(0)}s)` : '0'),
         h('td', { class: 'small h-output' }, [r.videoOut, r.audioOut].filter(Boolean).join(' / ')),
