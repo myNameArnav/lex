@@ -82,11 +82,18 @@ export function playbackPrefsSection() {
   const p = prefs.all();
   const set = prefSetter;
   const caps = capsSummary();
+  // Transcoding off on the server: bitrate limits and 'Always Transcode'
+  // would only get every plan refused.
+  const transcode = state.caps?.transcode !== false;
+  const disabled = (el) => { el.disabled = true; return el; };
   return devicePage(
     h('div', { class: 'form-section' }, h('h2', null, 'Quality & method'),
       h('div', { class: 'form-grid' },
-        field('Streaming quality', select(p.quality, qualityOptions({ maxHeight: state.caps.maxTranscodeHeight}), set('quality', Number)), 'Max bitrate. “Original” direct-plays when the browser supports the file. The resolution is the most a transcode delivers on this server.'),
-        field('Playback method', select(p.mode, [['auto', 'Automatic (recommended)'], ['direct', 'Prefer Direct Play'], ['remux', 'Always Direct Stream (remux)'], ['transcode', 'Always Transcode']], set('mode')), 'Automatic picks the lightest method that works here. Try “Always Transcode” if a video stutters or won’t play.'))),
+        transcode
+          ? field('Streaming quality', select(p.quality, qualityOptions({ maxHeight: state.caps.maxTranscodeHeight}), set('quality', Number)), 'Max bitrate. “Original” direct-plays when the browser supports the file. The resolution is the most a transcode delivers on this server.')
+          : field('Streaming quality', disabled(select(0, [[0, 'Original']], () => {})), 'Transcoding is turned off on this server, so every video plays at its original quality. A lower bitrate needs a transcode.'),
+        field('Playback method', select(transcode || p.mode !== 'transcode' ? p.mode : 'auto', [['auto', 'Automatic (recommended)'], ['direct', 'Prefer Direct Play'], ['remux', 'Always Direct Stream (remux)'], ...(transcode ? [['transcode', 'Always Transcode']] : [])], set('mode')),
+          transcode ? 'Automatic picks the lightest method that works here. Try “Always Transcode” if a video stutters or won’t play.' : 'Automatic picks the lightest method that works here. Transcoding is turned off on this server.'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Player'),
       toggleRow('Autoplay next episode', 'Shows an “Up next” card near the end with a countdown.', p.autoplayNext, set('autoplayNext')),
       toggleRow('Skip intros automatically', 'Otherwise a “Skip intro” button appears while an intro plays.', p.autoSkipIntro, set('autoSkipIntro')),
