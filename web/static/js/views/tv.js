@@ -46,8 +46,8 @@ const off = () => emptyState({ title: 'Live TV is off', text: state.me.isAdmin ?
 
 // guide loads /api/tv (path with its query); null when Live TV was turned
 // off since the page loaded (and the menu link is dropped).
-async function guide(path) {
-  try { return await api(path); } catch (e) {
+async function guide(path, signal) {
+  try { return await api(path, { signal }); } catch (e) {
     if (e.status !== 404) throw e;
     state.caps = { ...state.caps, liveTv: false };
     renderNav();
@@ -86,7 +86,7 @@ export async function tvView(ctx) {
 // listView: each channel's program now (the art tunes in) and what's next.
 // It refreshes every minute; the time left is relative to the server clock.
 async function listView(ctx) {
-  const data = await guide('/api/tv');
+  const data = await guide('/api/tv', ctx.signal);
   if (!data) return off();
   const skew = Date.now() - data.serverTime;
   const wrap = h('div', { class: 'page' }, ...intro());
@@ -163,7 +163,7 @@ async function gridView(ctx) {
 
   const load = async () => {
     const start = Math.floor((Date.now() - skew) / SLOT) * SLOT;
-    const d = await guide(`/api/tv?from=${start}&to=${start + HOURS * 3600000}`);
+    const d = await guide(`/api/tv?from=${start}&to=${start + HOURS * 3600000}`, ctx.signal);
     if (!d) return false;
     data = d; from = d.from; skew = Date.now() - d.serverTime;
     return true;
@@ -186,21 +186,25 @@ async function gridView(ctx) {
     const shown = data.channels.filter(matcher(query));
     channels = shown.map(({ id, number, name }) => ({ id, number, name }));
     if (!shown.length) { scroller = null; holder.replaceChildren(noMatch()); return; }
+    // A grid: rows of a channel (its rowheader) and its programs (gridcells,
+    // the focusable buttons themselves). The boxes that only position them
+    // are presentation, so each row owns its cells.
+    const day = new Date(from).toLocaleDateString([], { weekday: 'long' });
     const head = h('div', { class: 'tvg-head', role: 'row' },
-      h('div', { class: 'tvg-corner', role: 'columnheader' }, new Date(from).toLocaleDateString([], { weekday: 'long' })),
-      h('div', { class: 'tvg-times', style: { width: `${width}px` } },
+      h('div', { class: 'tvg-corner', role: 'columnheader', 'aria-label': `Channel, ${day}` }, day),
+      h('div', { class: 'tvg-times', role: 'presentation', style: { width: `${width}px` } },
         Array.from({ length: (data.to - from) / SLOT }, (_, i) => h('span', { class: 'tvg-tick', role: 'columnheader', style: { left: `${x(from + i * SLOT)}px` } }, fmtClock(from + i * SLOT)))));
     const rows = shown.map((ch) => h('div', { class: 'tvg-row', role: 'row' },
       h('button', { type: 'button', class: 'tvg-ch', role: 'rowheader', tabindex: '-1', title: ch.name, 'aria-label': `Tune in to channel ${ch.number}, ${ch.name}`, dataset: { focusKey: `tvg-ch-${ch.id}` }, onclick: () => playChannel(ch.id, channels) },
         h('b', null, ch.number), ch.logo ? lazyImg(ch.logo, '') : null, h('span', null, ch.name)),
-      h('div', { class: 'tvg-track', style: { width: `${width}px` } }, ch.programs.map((p) => {
+      h('div', { class: 'tvg-track', role: 'presentation', style: { width: `${width}px` } }, ch.programs.map((p) => {
         const l = Math.max(0, x(p.start)), r = Math.min(width, x(p.end));
         const it = p.item;
         const on = p.start <= now && now < p.end;
         // A live channel without a guide: one block, always on.
         const whole = it.kind === 'live' && p.start <= from && p.end >= data.to;
         const label = whole ? `${ch.name}, live: tune in` : `${fmtProgram(it)}, ${fmtClock(p.start)} to ${fmtClock(p.end)} on ${ch.name}${on ? ', on now: tune in' : ''}`;
-        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}`, tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
+        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}`, role: 'gridcell', tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
           style: { left: `${l}px`, width: `${Math.max(r - l - 2, 4)}px` }, dataset: { start: String(p.start), end: String(p.end), focusKey: `tvg-${ch.id}-${p.start}`, whole: whole ? '1' : '' },
           onclick: () => (p.start <= Date.now() - skew && Date.now() - skew < p.end ? playChannel(ch.id, channels) : programDialog(p, ch, channels, Date.now() - skew)) },
           h('span', { class: 'tvg-t' }, programHead(it)),
@@ -208,8 +212,10 @@ async function gridView(ctx) {
           on && !whole ? h('i', { class: 'tvg-bar', 'aria-hidden': 'true', style: { width: `${Math.min(100, ((now - p.start) / (p.end - p.start)) * 100)}%` } }) : null);
       }))));
     nowLine = h('div', { class: 'tvg-now', 'aria-hidden': 'true', style: { left: `${CH_WIDTH + x(now)}px` } });
-    scroller = h('div', { class: 'tvg', role: 'grid', 'aria-label': 'Live TV guide', 'aria-rowcount': String(rows.length + 1), onkeydown: onKey, onfocusin: (e) => roveTo(e.target) },
-      h('div', { class: 'tvg-inner', style: { width: `${CH_WIDTH + width}px` } }, head, ...rows, nowLine));
+    // tabindex -1: Firefox would make the scroller a Tab stop of its own,
+    // where the arrow keys do nothing; the grid's one stop is a program.
+    scroller = h('div', { class: 'tvg', role: 'grid', tabindex: '-1', 'aria-label': 'Live TV guide', 'aria-readonly': 'true', onkeydown: onKey, onfocusin: (e) => roveTo(e.target) },
+      h('div', { class: 'tvg-inner', role: 'presentation', style: { width: `${CH_WIDTH + width}px` } }, head, ...rows, nowLine));
     holder.replaceChildren(scroller);
     // One tab stop: the program on now on the first channel.
     const first = /** @type {HTMLElement} */ (scroller.querySelector('.tvg-prog.now') || scroller.querySelector('.tvg-prog'));

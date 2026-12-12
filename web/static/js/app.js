@@ -24,6 +24,9 @@ export const state = { me: null, caps: {}, serverName: 'lex', libraries: [], ver
 const app = document.getElementById('app');
 let mainEl = null, navEl = null, searchInput = null;
 let routeToken = 0;
+// A page still loading after SLOW_MS says so; after GIVE_UP_MS it stops
+// waiting and offers Try again.
+const SLOW_MS = 6000, GIVE_UP_MS = 20000;
 
 // ---------- boot ----------
 installShortcuts({
@@ -69,10 +72,10 @@ function fetchEarly(path) {
   p.catch(() => {}); // whoever takes it handles the error
   early.set(path, p);
 }
-export function takeEarly(path) {
+export function takeEarly(path, signal) {
   const p = early.get(path);
   early.delete(path);
-  return p || api(path);
+  return p || api(path, { signal });
 }
 // earlyViewPath is the request the view at the current hash starts with.
 function earlyViewPath() {
@@ -84,8 +87,8 @@ function earlyViewPath() {
 
 async function boot() {
   try {
-    const infoReq = api('/api/public/info');
-    const meReq = api('/api/me');
+    const infoReq = api('/api/public/info', { timeout: GIVE_UP_MS });
+    const meReq = api('/api/me', { timeout: GIVE_UP_MS });
     meReq.catch(() => {});
     fetchEarly('/api/libraries');
     const viewPath = earlyViewPath();
@@ -250,7 +253,8 @@ function renderShell() {
     h('a', { class: 'logo', href: '#/', 'aria-label': `${state.serverName} home` }, h('img', { src: '/favicon.svg', alt: '', width: 28, height: 28 }), h('span', null, state.serverName)),
     navEl,
     h('div', { class: 'spacer' }),
-    h('div', { class: 'search-box', role: 'search' }, h('span', { html: icons.search }), searchInput, h('kbd', { class: 'search-kbd hide-mobile', title: 'Keyboard shortcuts: press ?' }, `${MOD} K`)),
+    // Taps beside the input (its touch hit area is taller than it) focus it.
+    h('div', { class: 'search-box', role: 'search', onclick: (e) => { if (e.target === e.currentTarget) searchInput.focus(); } }, h('span', { html: icons.search }), searchInput, h('kbd', { class: 'search-kbd hide-mobile', title: 'Keyboard shortcuts: press ?' }, `${MOD} K`)),
     state.me.isAdmin ? h('a', { class: 'btn icon ghost hide-mobile', href: '#/dashboard', title: 'Dashboard', html: icons.stats }) : null,
     avatarBtn);
   mainEl = h('main', { id: 'main' });
@@ -394,6 +398,7 @@ const confirmDiscard = () => confirmDialog({ title: 'Discard changes?', message:
 let pendingFocusKey = null;
 export function focusAfterRoute(key) { pendingFocusKey = key; }
 
+let routeAbort = null;
 let lastHash = '', shownHash = null, lastSection, settled = false, guarding = false, reverting = null;
 // Every routed history entry carries its position (state.idx), so a
 // cancelled leave guard can return to the entry it left instead of
@@ -458,6 +463,9 @@ export async function route({ soft = false } = {}) {
     else try { history.replaceState({ ...st, idx: ++histIdx }, ''); } catch {}
   }
   const token = ++routeToken;
+  // The view this replaces stops loading; this one stops at GIVE_UP_MS.
+  routeAbort?.abort();
+  const ac = routeAbort = new AbortController();
   leavingSearch = false;
   const { parts, query } = parseHash();
   const [section, id] = parts;
@@ -469,33 +477,50 @@ export async function route({ soft = false } = {}) {
   if (section !== 'search' && searchInput) searchInput.value = '';
   const restore = soft ? captureScroll() : history.state?.scroll || null;
   const active = /** @type {HTMLElement | null} */ (document.activeElement);
-  const focusKey = pendingFocusKey || (soft ? active?.dataset?.focusKey : null);
+  // Back/Forward: the card or link that left this page (see saveFocusKey).
+  // (A new entry has no state, so this is only ever Back/Forward or reload.)
+  const back = !soft ? history.state?.focus : null;
+  const focusKey = pendingFocusKey || (soft ? active?.dataset?.focusKey : back?.key);
   const focusWasInMain = mainEl.contains(active) && active !== mainEl;
   pendingFocusKey = null;
-  const ctx = { token, query, restore, isCurrent: () => token === routeToken };
+  const ctx = { token, query, restore, signal: ac.signal, isCurrent: () => token === routeToken };
   // A view can stay up while the next one loads (Settings keeps its side
   // column and dims its page) instead of being swapped for a spinner.
   const shown = mainEl.firstElementChild;
   const kept = !soft && typeof shown?.pendingRoute === 'function' && shown.pendingRoute(section, id);
-  const spin = soft || kept ? 0 : setTimeout(() => { if (ctx.isCurrent()) clear(mainEl).appendChild(spinner()); }, 200);
+  let loading = null;
+  const spin = soft || kept ? 0 : setTimeout(() => { if (ctx.isCurrent()) clear(mainEl).appendChild(loading = spinner()); }, 200);
+  const slow = setTimeout(() => { if (ctx.isCurrent()) loading?.slow(); }, SLOW_MS);
+  let giveUp = 0;
+  const timedOut = new Promise((_, reject) => {
+    giveUp = setTimeout(() => { ac.abort(); reject(Object.assign(new Error('lex took too long to answer'), { status: 0, code: 'timeout' })); }, GIVE_UP_MS);
+  });
   let view;
   try {
-    switch (section) {
-      case undefined: view = await homeView(ctx); break;
-      case 'library': view = await libraryView(ctx, +id); break;
-      case 'item': view = await itemView(ctx, +id); break;
-      case 'search': view = await searchView(ctx, query.get('q') || ''); break;
-      case 'watchlist': view = await watchlistView(); break;
-      case 'favorites': view = await favoritesView(); break;
-      case 'collection': view = await collectionView(ctx, +id); break;
-      case 'person': view = await personView(ctx, query.get('name') || ''); break;
-      case 'tv': view = await tvView(ctx); break;
-      case 'settings': { const m = await loadAdmin(); view = await m.settingsView(ctx, id || 'preferences'); break; }
-      case 'dashboard': { const m = await loadAdmin(); view = await m.dashboardView(ctx, id || 'live'); break; }
-      default: view = notFound();
-    }
+    view = await Promise.race([render(), timedOut]);
   } catch (e) {
+    // A soft refresh that times out keeps the page it would have refreshed.
+    if (soft && e.code === 'timeout' && ctx.isCurrent()) return;
     view = errorView(e, section);
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(giveUp);
+  }
+  async function render() {
+    switch (section) {
+      case undefined: return homeView(ctx);
+      case 'library': return libraryView(ctx, +id);
+      case 'item': return itemView(ctx, +id);
+      case 'search': return searchView(ctx, query.get('q') || '');
+      case 'watchlist': return watchlistView(ctx);
+      case 'favorites': return favoritesView(ctx);
+      case 'collection': return collectionView(ctx, +id);
+      case 'person': return personView(ctx, query.get('name') || '');
+      case 'tv': return tvView(ctx);
+      case 'settings': { const m = await loadAdmin(); return m.settingsView(ctx, id || 'preferences'); }
+      case 'dashboard': { const m = await loadAdmin(); return m.dashboardView(ctx, id || 'live'); }
+      default: return notFound();
+    }
   }
   if (!ctx.isCurrent()) return;
   clearTimeout(spin);
@@ -505,7 +530,7 @@ export async function route({ soft = false } = {}) {
   document.title = section && h1 ? `${h1.textContent.trim()} · ${state.serverName}` : state.serverName;
   if (restore) restoreScroll(restore);
   else window.scrollTo(0, 0);
-  const keyed = focusKey && [...mainEl.querySelectorAll('[data-focus-key]')].find((el) => el.dataset.focusKey === focusKey);
+  const keyed = focusKey && [...mainEl.querySelectorAll('[data-focus-key]')].filter((el) => el.dataset.focusKey === focusKey)[focusKey === back?.key ? back.n : 0];
   const busy = isPlayerOpen() || document.querySelector('dialog[open]');
   if (keyed) keyed.focus({ preventScroll: true });
   // Announce the new page by focusing its heading, except after typing in the
@@ -545,6 +570,7 @@ export function notFound() {
 function errorView(e, section) {
   if (e.status === 404) return emptyState({ title: 'Not found', text: section === 'item' ? 'This title isn’t in your library any more.' : 'This page doesn’t exist.', actions: [h('a', { class: 'btn primary', href: '#/' }, 'Go home')] });
   const actions = [h('button', { class: 'btn primary', onclick: () => route() }, 'Try again'), section ? h('a', { class: 'btn', href: '#/' }, 'Go home') : null].filter(Boolean);
+  if (e.code === 'timeout') return emptyState({ title: 'lex is taking too long', text: 'It may be busy scanning or restarting. Try again in a moment.', alert: true, actions });
   // 0: no response; 502–504: a proxy in front of Lex while it restarts.
   if (e.status === 0 || e.status >= 502) return emptyState({ title: 'Can’t reach lex', text: 'It may be restarting. Try again in a moment.', alert: true, actions });
   return emptyState({ title: 'Couldn’t load this page', text: e.message, alert: true, actions });
@@ -574,8 +600,21 @@ function saveScroll() {
   try { history.replaceState({ ...history.state, scroll: captureScroll() }, ''); } catch {} // Safari rate-limits replaceState
 }
 document.addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(saveScroll, 200); }, { capture: true, passive: true });
-// A click can navigate before the debounce fires: save first.
-document.addEventListener('click', () => { if (scrollTimer) saveScroll(); }, true);
+// A click can navigate before the debounce fires: save first. The control
+// clicked is saved too, so Back focuses it again (the same card, not the
+// page heading): its data-focus-key, and which one of those it is (a title
+// can be on two shelves).
+document.addEventListener('click', (e) => {
+  if (scrollTimer) saveScroll();
+  saveFocusKey(/** @type {Element} */ (e.target));
+}, true);
+function saveFocusKey(target) {
+  const el = /** @type {HTMLElement | null} */ (target?.closest?.('[data-focus-key]'));
+  if (!state.me || !el || !mainEl?.contains(el) || location.hash !== shownHash) return;
+  const key = el.dataset.focusKey;
+  const n = [...mainEl.querySelectorAll('[data-focus-key]')].filter((x) => x.dataset.focusKey === key).indexOf(el);
+  try { history.replaceState({ ...history.state, focus: { key, n } }, ''); } catch {}
+}
 
 export function play(itemId, start = null) {
   openPlayer({ itemId, start, onClose: () => { if (!isPlayerOpen()) refreshSoft(); } });

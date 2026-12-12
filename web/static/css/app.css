@@ -301,10 +301,12 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
 
 input[type=text], input[type=password], input[type=number], input[type=search], select, textarea {
   background: var(--bg2); border: 1px solid var(--line-strong); border-radius: 8px; height: 38px; padding: 0 12px;
-  outline: none; min-width: 0; transition: border-color .15s;
+  min-width: 0; transition: border-color .15s;
 }
 textarea { height: auto; padding: 10px 12px; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+/* The ring as on buttons, a little closer: a border colour alone is too faint to find. */
+:is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input[aria-invalid=true] { border-color: var(--bad); }
 select { padding-right: 28px; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3a9b7' stroke-width='3'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
 .field { display: grid; gap: 6px; align-content: start; min-width: 0; }
@@ -336,6 +338,24 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
   /* Touch targets. The ≤600px two-row top bar still fits: 6 + 40 + 4 + 40 + 6 < 100. */
   .btn.sm { height: 40px; padding: 0 14px; }
   .btn.icon.sm { width: 40px; }
+  /* Small controls keep their look and get a 44px hit area: an invisible box
+     centred on them, only as much bigger as they are short of 44px. */
+  :where(.btn.sm, .avatar, a.logo, .shelf-head a.more, .hero-info a.kicker, .plain-link, .genres a, .collection-link a, .pk-full, .pk-logo) { position: relative; }
+  :is(.btn.sm, .avatar, a.logo, .shelf-head a.more, .hero-info a.kicker, .plain-link, .genres a, .collection-link a, .pk-full, .pk-logo)::after {
+    content: ""; position: absolute;
+    top: min(0px, (100% - 44px) / 2); bottom: min(0px, (100% - 44px) / 2);
+    left: min(0px, (100% - 44px) / 2); right: min(0px, (100% - 44px) / 2);
+  }
+  /* The search box: under the input, so taps on the input still place the caret. */
+  .search-box { isolation: isolate; }
+  .search-box::after { content: ""; position: absolute; z-index: -1; inset: -4px 0; }
+  /* A Continue Watching title: its whole text block opens the title. */
+  .card.land .meta > div { position: relative; }
+  .card.land .meta a.t::after { content: ""; position: absolute; inset: -6px 0 -4px; }
+  input.tv-search, .pk-search input[type=search] { height: 44px; }
+  .pk-search input[type=search] { border-radius: 22px; }
+  .pk-chip { display: inline-flex; align-items: center; min-height: 44px; }
+  .tabs button, .tabs a { min-height: 44px; }
 }
 
 /* ---------- top bar ---------- */
@@ -376,7 +396,7 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 .menu.popup { max-height: calc(100dvh - 16px); overflow: auto; }
 
 @media (pointer: coarse) {
-  .nav a { padding: 10px 12px; }
+  .nav a { padding: 11px 12px; }
   .avatar { width: 40px; height: 40px; }
   .menu button, .menu a { min-height: 44px; }
 }
@@ -486,8 +506,8 @@ a.az:focus-visible { outline-offset: 0; }
   .az { flex: 0 0 30px; height: 36px; font-size: 13px; }
 }
 @media (max-width: 900px) and (pointer: coarse) {
-  .az-rail { height: 40px; }
-  .az { flex-basis: 34px; height: 40px; }
+  .az-rail { height: 44px; }
+  .az { flex-basis: 34px; height: 44px; }
 }
 
 /* Hover effects only where there is hover: on touch they stick after a tap. */
@@ -507,7 +527,7 @@ a.az:focus-visible { outline-offset: 0; }
   .card.land .play-hover svg { width: 18px; height: 18px; }
 }
 @media (pointer: coarse) {
-  .toolbar select, .toolbar .btn.sm, .toolbar .seg { height: 40px; }
+  .toolbar select, .toolbar .btn.sm, .toolbar .seg { height: 44px; }
 }
 @media (max-width: 900px) {
   .grid { gap: 18px 12px; }
@@ -734,7 +754,9 @@ body:has(.save-bar) > .toasts { bottom: calc(80px + var(--sab)); }
 
 .spinner { width: 34px; height: 34px; border: 3px solid var(--spinner-track); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg) } }
-.loading { display: grid; place-items: center; padding: 80px 0; }
+.loading { position: relative; display: grid; place-items: center; padding: 80px 0; }
+/* Under the spinner without taking room: appearing, it moves nothing. */
+.loading-note { position: absolute; left: 16px; right: 16px; top: calc(50% + 30px); margin: 0; text-align: center; color: var(--text2); font-size: 14px; }
 .empty { text-align: center; color: var(--text2); padding: 70px 20px; }
 .empty h2 { color: var(--text); margin-bottom: 6px; }
 .empty h1 { color: var(--text); font-size: 1.5em; margin: .83em 0 6px; }

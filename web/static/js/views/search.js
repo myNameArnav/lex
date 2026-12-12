@@ -12,7 +12,7 @@ export async function searchView(ctx, q) {
     return h('div', { class: 'page' }, h('h1', { class: 'page-title' }, 'Search'),
       emptyState({ level: 'h2', title: 'Search your movies and shows', text: 'Type a title in the search box above.' }));
   }
-  const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+  const r = await api(`/api/search?q=${encodeURIComponent(q)}`, { signal: ctx.signal });
   const total = r.movies.length + r.shows.length + r.episodes.length;
   // Filled a moment after the page is in, so screen readers announce it.
   const status = h('p', { class: 'sr-only', role: 'status' });
