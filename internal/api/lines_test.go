@@ -67,6 +67,14 @@ func TestItemLinesShow(t *testing.T) {
 	if code, _ := get(admin.ID, "/api/items/1/lines?q=%3F"); code != 400 {
 		t.Fatalf("empty query = %d, want 400", code)
 	}
+	// check=1 counts episodes without text subtitles, before any search.
+	if code, res := get(admin.ID, "/api/items/1/lines?check=1"); code != 200 || res.Titles != 2 || res.NoSubs != 0 || res.Total != 0 || len(res.Hits) != 0 {
+		t.Fatalf("check = %d %+v", code, res)
+	}
+	os.Remove(filepath.Join(dir, "Thrones.S01E02.en.vtt"))
+	if code, res := get(admin.ID, "/api/items/1/lines?check=1"); code != 200 || res.Titles != 2 || res.NoSubs != 1 {
+		t.Fatalf("check with one episode unsubtitled = %d %+v", code, res)
+	}
 	s.St.DB().Exec(`UPDATE users SET all_libraries=0 WHERE id=?`, viewer.ID)
 	if code, _ := get(viewer.ID, "/api/items/1/lines?q=winter"); code != 404 {
 		t.Fatalf("search by a user without the library = %d, want 404", code)

@@ -30,6 +30,8 @@ function fakeDom() {
     appendChild(c) { c.parentNode?._drop(c); c.parentNode = this; this.childNodes.push(c); return c; }
     replaceChildren(...cs) { this.childNodes.forEach((c) => { c.parentNode = null; }); this.childNodes = []; cs.forEach((c) => this.appendChild(c)); }
     remove() { this.parentNode?._drop(this); }
+    get firstChild() { return this.childNodes[0] || null; }
+    removeChild(c) { this._drop(c); return c; }
     contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
     _drop(c) { this.childNodes = this.childNodes.filter((x) => x !== c); c.parentNode = null; }
     focus() { document.activeElement = this; }
@@ -65,6 +67,16 @@ const toastTexts = (dom) => {
   const box = dom.body.children.find((c) => c.className === 'toasts');
   return box ? box.children.map((t) => t.children[0].textContent) : [];
 };
+
+test('fill replaces children and skips null, undefined and false', async () => {
+  const { ui, dom } = await loadUI();
+  const box = ui.h('div', null, 'old');
+  const err = '';
+  assert.equal(ui.fill(box, ui.h('b', null, 'one'), err ? ui.h('p', null, err) : null, undefined, false, ['two', null], 0), box);
+  assert.equal(box.textContent, 'onetwo0');
+  assert.equal(box.childNodes.length, 3);
+  assert.ok(box.childNodes[0] instanceof dom.Element);
+});
 
 test('fmtEpisode formats single and multi-episode codes', async () => {
   const { ui } = await loadUI();

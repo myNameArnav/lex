@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -218,15 +219,102 @@ type PlaybackStats struct {
 	Methods        []Bucket  `json:"methods"`
 	Users          []Bucket  `json:"users"`
 	Clients        []Bucket  `json:"clients"`
-	TopItems       []Bucket  `json:"topItems"`
+	TopItems       []TopItem `json:"topItems"`
 	Reasons        []Bucket  `json:"reasons"`
 	BufferByMethod []Bucket  `json:"bufferByMethod"`
 	Days           []DayStat `json:"days"`
 	Hours24        []Bucket  `json:"hoursOfDay"`
 }
 
-// titleKey groups history rows by title: episodes count toward their show.
-const titleKey = `(SELECT CASE WHEN i.show_id > 0 THEN 's' || i.show_id ELSE 'i' || i.id END FROM items i WHERE i.id = history.item_id)`
+// TopItem is a title in "Most watched". ID is the show or movie to link to,
+// 0 when the title is no longer in the library.
+type TopItem struct {
+	Key   string  `json:"key"`
+	Count int     `json:"count"`
+	Value float64 `json:"value"` // hours
+	ID    int64   `json:"id,omitempty"`
+}
+
+// topTitles groups the plays since a time by title, most played first:
+// episodes count toward their show. A play whose item is gone (a rescan gave
+// the file a new id, or it was deleted) joins the show or movie with the
+// title it was played under, so a re-added title isn't listed twice. It
+// returns every title; the caller trims the list.
+func (s *Store) topTitles(since int64) ([]TopItem, error) {
+	rows, err := s.db.Query(`SELECT COALESCE(sh.id, i.id, 0), COALESCE(sh.title, i.title, h.title), COUNT(*), SUM(h.watched)/3600.0
+		FROM history h LEFT JOIN items i ON i.id = h.item_id LEFT JOIN items sh ON sh.id = i.show_id AND i.show_id > 0
+		WHERE h.started_at >= ? GROUP BY 1, CASE WHEN i.id IS NULL THEN h.title END`, since)
+	if err != nil {
+		return nil, err
+	}
+	var live, gone []TopItem
+	for rows.Next() {
+		var t TopItem
+		if err := rows.Scan(&t.ID, &t.Key, &t.Count, &t.Value); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if t.ID > 0 {
+			live = append(live, t)
+		} else {
+			gone = append(gone, t)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(gone) > 0 {
+		// Titles of shows and movies in the library, for the gone plays.
+		byTitle := map[string]int{}
+		for i, t := range live {
+			if _, ok := byTitle[t.Key]; !ok {
+				byTitle[t.Key] = i
+			}
+		}
+		names := make([]any, len(gone))
+		for i, t := range gone {
+			names[i] = t.Key
+		}
+		ids := map[string]int64{}
+		for chunk := range slices.Chunk(names, 500) {
+			r, err := s.db.Query(`SELECT title, MIN(id) FROM items WHERE kind IN ('show','movie') AND title IN (?`+strings.Repeat(",?", len(chunk)-1)+`) GROUP BY title`, chunk...)
+			if err != nil {
+				return nil, err
+			}
+			for r.Next() {
+				var title string
+				var id int64
+				if err := r.Scan(&title, &id); err != nil {
+					r.Close()
+					return nil, err
+				}
+				ids[title] = id
+			}
+			r.Close()
+			if err := r.Err(); err != nil {
+				return nil, err
+			}
+		}
+		for _, t := range gone {
+			if i, ok := byTitle[t.Key]; ok {
+				live[i].Count += t.Count
+				live[i].Value += t.Value
+				continue
+			}
+			t.ID = ids[t.Key]
+			byTitle[t.Key] = len(live)
+			live = append(live, t)
+		}
+	}
+	sort.SliceStable(live, func(a, b int) bool {
+		if live[a].Count != live[b].Count {
+			return live[a].Count > live[b].Count
+		}
+		return live[a].Value > live[b].Value
+	})
+	return live, nil
+}
 
 // PlaybackStats summarises the last days of history. tzMinutes is the
 // viewer's offset east of UTC, so days and hours of day are their local ones
@@ -235,9 +323,9 @@ func (s *Store) PlaybackStats(days, tzMinutes int) (*PlaybackStats, error) {
 	since := time.Now().AddDate(0, 0, -days).Unix()
 	tz := fmt.Sprintf("%+d minutes", tzMinutes)
 	st := &PlaybackStats{}
-	err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(watched),0)/3600.0,COALESCE(SUM(bytes),0),COUNT(DISTINCT COALESCE(`+titleKey+`, 'i' || item_id)),COALESCE(SUM(remote),0),
+	err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(watched),0)/3600.0,COALESCE(SUM(bytes),0),COALESCE(SUM(remote),0),
 		COALESCE(SUM(buffer_events),0),COALESCE(SUM(buffer_seconds),0) FROM history WHERE started_at>=?`, since).
-		Scan(&st.Plays, &st.Hours, &st.Bytes, &st.UniqueItems, &st.RemotePlays, &st.BufferEvents, &st.BufferSeconds)
+		Scan(&st.Plays, &st.Hours, &st.Bytes, &st.RemotePlays, &st.BufferEvents, &st.BufferSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -250,9 +338,11 @@ func (s *Store) PlaybackStats(days, tzMinutes int) (*PlaybackStats, error) {
 	if st.Clients, err = s.buckets(`SELECT client, COUNT(*), SUM(watched)/3600.0 FROM history WHERE started_at>=? GROUP BY client ORDER BY 2 DESC LIMIT 20`, since); err != nil {
 		return nil, err
 	}
-	if st.TopItems, err = s.buckets(`SELECT MAX(title), COUNT(*), SUM(watched)/3600.0 FROM history WHERE started_at>=? GROUP BY COALESCE(`+titleKey+`, 'i' || item_id) ORDER BY 2 DESC, 3 DESC LIMIT 15`, since); err != nil {
+	if st.TopItems, err = s.topTitles(since); err != nil {
 		return nil, err
 	}
+	st.UniqueItems = len(st.TopItems)
+	st.TopItems = st.TopItems[:min(len(st.TopItems), 15)]
 	if st.Reasons, err = s.reasonBuckets(since); err != nil {
 		return nil, err
 	}

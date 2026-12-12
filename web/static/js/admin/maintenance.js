@@ -1,6 +1,6 @@
 // Server upkeep pages: SSD cache, backups, tasks & logs, and About.
 
-import { h, clear, toast, confirmDialog, fmtBytes, fmtDate, timeAgo, run, staleBanner } from '../ui.js';
+import { h, clear, fill, toast, confirmDialog, fmtBytes, fmtDate, timeAgo, run, staleBanner } from '../ui.js';
 import { api } from '../api.js';
 import { refreshSoft } from '../app.js';
 import { meter } from './dashboard.js';
@@ -22,7 +22,7 @@ export async function cacheSection(ctx) {
     const pct = st.maxBytes ? (st.usedBytes / st.maxBytes) * 100 : 0;
     clear(statusBox).append(h('h2', null, 'Status'),
       h('div', { class: 'row small' }, h('span', { class: 'grow' }, `${fmtBytes(st.usedBytes)} of ${fmtBytes(st.maxBytes)} used · ${st.files} file${st.files === 1 ? '' : 's'}`), h('span', { class: 'muted' }, `disk free ${fmtBytes(st.diskFree)} of ${fmtBytes(st.diskTotal)}`)),
-      meter(pct, 97),
+      meter(pct, Infinity), // a full cache is by design, never 'hot'
       h('dl', { class: 'kv' },
         h('dt', null, 'Folder'), h('dd', { class: 'mono' }, st.dir),
         h('dt', null, 'Reads'), h('dd', null, `${st.hits} from cache · ${st.misses} from library disk (since start)`),
@@ -85,7 +85,7 @@ export async function backupsSection() {
       nextKey = next ? `backup-del-${next.name}` : 'backup-now';
       if (await run(e.currentTarget, () => api(`/api/admin/backups/${encodeURIComponent(b.name)}`, { method: 'DELETE' }), 'Backup deleted')) refresh();
     };
-    keepFocus(listBox, () => clear(listBox).append(
+    keepFocus(listBox, () => fill(listBox,
       h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Saved backups'), now),
       h('p', { class: 'help', style: { margin: 0 } }, 'In ', h('span', { class: 'mono' }, r.dir), '. To restore one, stop lex and run ', h('code', { class: 'mono' }, 'lex -restore <file>'), ' with the same data folder (the current database is backed up first), or copy the file over lex.db in the data folder, delete lex.db-wal and lex.db-shm, and start lex.'),
       r.lastError ? h('p', { class: 'bad', role: 'alert', style: { margin: 0 } }, `The last daily backup failed: ${r.lastError}`) : null,

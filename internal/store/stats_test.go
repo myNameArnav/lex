@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -33,7 +34,7 @@ func TestPlaybackStatsGroupsShowsAndUsesViewerTimeZone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ps.TopItems) != 2 || ps.TopItems[0].Key != "The Office" || ps.TopItems[0].Count != 2 {
+	if len(ps.TopItems) != 2 || ps.TopItems[0].Key != "The Office" || ps.TopItems[0].Count != 2 || ps.TopItems[0].ID != 1 || ps.TopItems[1].ID != 4 {
 		t.Fatalf("top items = %+v, want The Office twice then Dune", ps.TopItems)
 	}
 	if ps.UniqueItems != 2 {
@@ -41,6 +42,47 @@ func TestPlaybackStatsGroupsShowsAndUsesViewerTimeZone(t *testing.T) {
 	}
 	if len(ps.Hours24) != 1 || ps.Hours24[0].Key != "02" {
 		t.Fatalf("hours of day = %+v, want 02 local", ps.Hours24)
+	}
+}
+
+// Plays of items a rescan replaced (new ids) still count toward the title,
+// and a title no longer in the library is listed once, without a link.
+func TestPlaybackStatsGroupsPlaysOfGoneItemsByTitle(t *testing.T) {
+	st := testStore(t)
+	db := st.DB()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO libraries(id,name,kind,paths,created_at) VALUES(1,'TV','shows','[]',0)`)
+	exec(`INSERT INTO items(id,library_id,kind,show_id,title,sort_title,added_at,updated_at) VALUES
+		(1,1,'show',0,'The Office','the office',0,0),
+		(2,1,'episode',1,'Pilot','pilot',0,0),
+		(4,1,'movie',0,'Dune','dune',0,0)`)
+	at := time.Now().Add(-time.Hour).Unix()
+	for _, it := range []struct {
+		item  int
+		title string
+	}{{2, "The Office"}, {90, "The Office"}, {91, "The Office"}, {92, "Dune"}, {93, "Gone Film"}, {94, "Gone Film"}} {
+		exec(`INSERT INTO history(user_id,item_id,title,started_at,ended_at,watched) VALUES(1,?,?,?,?,600)`, it.item, it.title, at, at+600)
+	}
+	ps, err := st.PlaybackStats(30, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []TopItem{{Key: "The Office", Count: 3, ID: 1}, {Key: "Gone Film", Count: 2}, {Key: "Dune", Count: 1, ID: 4}}
+	if len(ps.TopItems) != len(want) {
+		t.Fatalf("top items = %+v, want %+v", ps.TopItems, want)
+	}
+	for i, w := range want {
+		if g := ps.TopItems[i]; g.Key != w.Key || g.Count != w.Count || g.ID != w.ID {
+			t.Fatalf("top item %d = %+v, want %+v", i, g, w)
+		}
+	}
+	if ps.UniqueItems != 3 {
+		t.Fatalf("unique titles = %d, want 3", ps.UniqueItems)
 	}
 }
 
@@ -226,6 +268,64 @@ func TestHistoryNamesTheEpisode(t *testing.T) {
 	for i, w := range want {
 		if h[i].Subtitle != w {
 			t.Fatalf("row %d (%s) subtitle = %q, want %q", i, h[i].Title, h[i].Subtitle, w)
+		}
+	}
+}
+
+// BenchmarkPlaybackStats times the Playback dashboard over 30 days of a busy
+// server's history: 30,000 plays of 3,000 episodes and 2,000 movies, a tenth
+// of them of items a rescan has since replaced.
+func BenchmarkPlaybackStats(b *testing.B) {
+	st := testStore(b)
+	tx, err := st.DB().Begin()
+	if err != nil {
+		b.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		if _, err := tx.Exec(q, args...); err != nil {
+			b.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO libraries(id,name,kind,paths,created_at) VALUES(1,'All','mixed','[]',0)`)
+	id := 0
+	type t struct {
+		id    int
+		title string
+	}
+	var watchable []t
+	for s := range 60 {
+		id++
+		show := id
+		title := fmt.Sprintf("Show %d", s)
+		exec(`INSERT INTO items(id,library_id,kind,show_id,title,sort_title,added_at,updated_at) VALUES(?,1,'show',0,?,?,0,0)`, show, title, title)
+		for e := range 50 {
+			id++
+			exec(`INSERT INTO items(id,library_id,kind,show_id,title,sort_title,added_at,updated_at) VALUES(?,1,'episode',?,?,?,0,0)`, id, show, fmt.Sprint("Ep ", e), "ep")
+			watchable = append(watchable, t{id, title})
+		}
+	}
+	for m := range 2000 {
+		id++
+		title := fmt.Sprintf("Movie %d", m)
+		exec(`INSERT INTO items(id,library_id,kind,show_id,title,sort_title,added_at,updated_at) VALUES(?,1,'movie',0,?,?,0,0)`, id, title, title)
+		watchable = append(watchable, t{id, title})
+	}
+	now := time.Now().Unix()
+	for i := range 30000 {
+		w := watchable[(i*7919)%len(watchable)]
+		item := w.id
+		if i%10 == 0 {
+			item = 1_000_000 + i // replaced by a rescan
+		}
+		at := now - int64(i%(29*86400))
+		exec(`INSERT INTO history(user_id,user_name,item_id,title,started_at,ended_at,watched,method) VALUES(1,'u',?,?,?,?,1200,'direct')`, item, w.title, at, at+1200)
+	}
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		if _, err := st.PlaybackStats(30, 0); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

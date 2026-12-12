@@ -30,6 +30,9 @@ export function linesDialog(it, file) {
   const status = h('p', { class: 'muted small lines-status', role: 'status', 'aria-live': 'polite' }, ' ');
   const list = h('div', { class: 'lines-list', role: 'list', 'aria-label': 'Matching lines' });
   let seq = 0, timer = 0, poll = 0, closed = false;
+  // What the status line says with nothing typed: for a show, how many
+  // episodes can be searched, known as soon as the dialog opens.
+  let idle = ' ';
 
   const search = async () => {
     clearTimeout(poll);
@@ -37,7 +40,7 @@ export function linesDialog(it, file) {
     const mine = ++seq;
     if (!q) {
       clear(list);
-      status.textContent = ' ';
+      status.textContent = idle;
       return;
     }
     list.setAttribute('aria-busy', 'true');
@@ -77,6 +80,19 @@ export function linesDialog(it, file) {
   const m = modal({ title: show ? `Find a line in ${it.title}` : 'Find a line', wide: true, body: [input, status, list],
     onClose: () => { closed = true; clearTimeout(timer); clearTimeout(poll); } });
   input.focus();
+  if (show) {
+    api(`/api/items/${it.id}/lines?${new URLSearchParams({ check: '1', lang })}`).then((r) => {
+      if (closed || !r.titles) return;
+      if (r.noSubs >= r.titles) {
+        idle = `No episode of ${it.title} has text subtitles to search`;
+        input.readOnly = true;
+        input.placeholder = 'Nothing to search';
+      } else if (r.noSubs) {
+        idle = `${r.titles - r.noSubs} of ${r.titles} episodes have text subtitles to search`;
+      }
+      if (!input.value.trim()) status.textContent = idle;
+    }).catch(() => {});
+  }
 }
 
 function summary(r, show) {
