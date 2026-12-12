@@ -67,6 +67,7 @@ type Server struct {
 	loginFail map[string]*failWindow
 	thumbSem  chan struct{}
 	resizeSem chan struct{}
+	live      restreams // live channels being fetched
 	// Files whose subtitle prefetch waits for their SSD cache copy
 	// (prefetchSubs).
 	subsAfterCacheMu sync.Mutex
