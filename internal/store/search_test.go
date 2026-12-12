@@ -219,7 +219,7 @@ func TestSearchMatchesListItems(t *testing.T) {
 	}
 	for _, term := range []string{"jeff", "star", "pider", "talks", "nothing at all", "o", "%"} {
 		for _, limit := range []int{40, 1} {
-			res, err := st.Search(0, term, limit)
+			res, err := st.Search(0, term, map[string]int{"movie": limit, "show": limit, "episode": limit})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,6 +227,11 @@ func TestSearchMatchesListItems(t *testing.T) {
 				"movie":   listIDs(t, st, 0, ListQuery{Kind: "movie", Search: term, Limit: limit}),
 				"show":    listIDs(t, st, 0, ListQuery{Kind: "show", Search: term, Limit: limit}),
 				"episode": listIDs(t, st, 0, ListQuery{Kind: "episode", Search: term, Sort: "premiere", Limit: limit}),
+			}
+			for kind, q := range map[string]ListQuery{"movie": {Kind: "movie", Search: term}, "show": {Kind: "show", Search: term}, "episode": {Kind: "episode", Search: term}} {
+				if _, total, err := st.ListItems(0, q); err != nil || res.Totals[kind] != total {
+					t.Errorf("Search(%q) total %ss = %d, ListItems = %d (%v)", term, kind, res.Totals[kind], total, err)
+				}
 			}
 			got := map[string][]int64{"movie": ids(res.Movies), "show": ids(res.Shows), "episode": ids(res.Episodes)}
 			for k := range want {
@@ -256,5 +261,46 @@ func TestLibraryPaths(t *testing.T) {
 	}
 	if got, err := st.LibraryPaths(); err != nil || !slices.Equal(got, []string{"/a", "/b", "/c"}) {
 		t.Errorf("LibraryPaths = %v, %v", got, err)
+	}
+}
+
+func TestSearchPeople(t *testing.T) {
+	st := testStore(t)
+	searchFixture(t, st)
+	if _, err := st.DB().Exec(`INSERT INTO items(id,library_id,kind,show_id,title,sort_title,original_title,genres,cast_json,added_at,updated_at) VALUES
+		(8,1,'movie',0,'Tron: Legacy','tron legacy','','[]','[{"name":"Jeff Bridges","role":"Kevin Flynn","image":"x.jpg"},{"name":"Jeff Bridges","role":"Clu"}]',0,9)`); err != nil {
+		t.Fatal(err)
+	}
+	names := func(hits []PersonHit) (out []string) {
+		for _, h := range hits {
+			out = append(out, h.Name)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		q    string
+		want []string
+	}{
+		{"bridges", []string{"Jeff Bridges"}},
+		{"jeff", []string{"Jeff Bridges"}},     // a title called "Jeff…" isn't a person
+		{"TAUTOU", []string{"Audrey Tautou"}},  // any case
+		{"aud tau", []string{"Audrey Tautou"}}, // every word a prefix
+		{"tautou goodman", nil},                // not one person
+		{"lebowski", nil},                      // a title word only
+		{"oodman", nil},                        // inside a word: not a match
+		{"spider", nil},
+	} {
+		hits, err := st.SearchPeople(0, tc.q, 12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := names(hits); !slices.Equal(got, tc.want) {
+			t.Errorf("people %q = %v, want %v", tc.q, got, tc.want)
+		}
+	}
+	// Counted once per title, with the first picture found.
+	hits, _ := st.SearchPeople(0, "bridges", 12)
+	if h := hits[0]; h.Titles != 3 || h.ImageItem != 8 || h.ImageIndex != 0 || h.ImageAt != 9 {
+		t.Errorf("Jeff Bridges = %+v, want 3 titles and the picture from item 8", h)
 	}
 }

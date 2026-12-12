@@ -3,7 +3,7 @@
 import { h, clear, icons, RAIL_LETTERS, letterOffsets, toast, run, emptyState } from '../ui.js';
 import { api } from '../api.js';
 import { state, loadLibraries, focusAfterRoute, replaceHash } from '../app.js';
-import { posterCard } from './cards.js';
+import { posterCard, rove } from './cards.js';
 import { WATCHLIST_HINT, FAVORITES_HINT } from './lists.js';
 
 export async function libraryView(ctx, id) {
@@ -78,7 +78,7 @@ export async function libraryView(ctx, id) {
   }
   const sel = (label, key, value, options, on) => h('select', { class: key, 'aria-label': label, dataset: { focusKey: key }, onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
   const count = h('span', { class: 'count' });
-  const grid = h('div', { class: 'grid' });
+  const grid = rove(h('div', { class: 'grid' }), { grid: true, label: lib.name });
   const sentinel = h('div', { style: { height: '40px' } });
   const random = h('button', { class: 'btn sm', title: 'Open a random title', disabled: true, onclick: async (e) => {
     await run(e.currentTarget, async () => {

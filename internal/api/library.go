@@ -189,20 +189,64 @@ func (s *Server) genres(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, g)
 }
 
+// searchPerson is a cast or crew match: the name, how many titles list them
+// and where their picture is.
+type searchPerson struct {
+	Name   string       `json:"name"`
+	Titles int          `json:"titles"`
+	Image  *personImage `json:"image,omitempty"`
+}
+
+type searchTotals struct {
+	Movies   int `json:"movies"`
+	Shows    int `json:"shows"`
+	Episodes int `json:"episodes"`
+}
+
+type searchResult struct {
+	Movies   []*store.Item  `json:"movies"`
+	Shows    []*store.Item  `json:"shows"`
+	Episodes []*store.Item  `json:"episodes"`
+	People   []searchPerson `json:"people"`
+	Totals   searchTotals   `json:"totals"`
+}
+
+// Each kind sends its first searchCap matches and how many there are;
+// ?all=movies (shows, episodes) sends up to searchAllCap of that kind.
+const searchCap, searchAllCap, searchPeopleCap = 40, 500, 12
+
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	all := r.URL.Query().Get("all")
 	uid := userOf(r).ID
-	out := map[string][]*store.Item{"movies": {}, "shows": {}, "episodes": {}}
+	out := searchResult{Movies: []*store.Item{}, Shows: []*store.Item{}, Episodes: []*store.Item{}, People: []searchPerson{}}
 	if q == "" {
 		writeJSON(w, out)
 		return
 	}
-	if res, err := s.St.Search(uid, q, 40); err == nil {
-		out["movies"], out["shows"], out["episodes"] = nonNilItems(res.Movies), nonNilItems(res.Shows), nonNilItems(res.Episodes)
+	limit := func(kind string) int {
+		if all == kind {
+			return searchAllCap
+		}
+		return searchCap
+	}
+	lim := map[string]int{"movie": limit("movies"), "show": limit("shows"), "episode": limit("episodes")}
+	if res, err := s.St.Search(uid, q, lim); err == nil {
+		out.Movies, out.Shows, out.Episodes = nonNilItems(res.Movies), nonNilItems(res.Shows), nonNilItems(res.Episodes)
+		out.Totals = searchTotals{Movies: res.Totals["movie"], Shows: res.Totals["show"], Episodes: res.Totals["episode"]}
 	} else {
 		s.Log.Warnf("search: %v", err)
 	}
-	s.withWatchlist(uid, append(slices.Clone(out["movies"]), out["shows"]...)...)
+	s.withWatchlist(uid, append(slices.Clone(out.Movies), out.Shows...)...)
+	if people, err := s.St.SearchPeople(uid, q, searchPeopleCap); err == nil {
+		for _, p := range people {
+			sp := searchPerson{Name: p.Name, Titles: p.Titles}
+			if p.ImageItem != 0 {
+				sp.Image = &personImage{ItemID: p.ImageItem, UpdatedAt: p.ImageAt, Index: p.ImageIndex}
+			}
+			out.People = append(out.People, sp)
+		}
+	}
 	writeJSON(w, out)
 }
 

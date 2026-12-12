@@ -88,12 +88,15 @@ function posterMenuButton(it) {
 
 // landCard: Continue Watching / Next Up (the artwork plays) and episode
 // search results (the card opens the episode).
-/** @param {Item} it @param {{ playOnClick?: boolean }} [options] */
-export function landCard(it, { playOnClick = true } = {}) {
+// episodeFirst: the episode's own title on top, then the show (search
+// results, where the episode title is usually what matched).
+/** @param {Item} it @param {{ playOnClick?: boolean, episodeFirst?: boolean }} [options] */
+export function landCard(it, { playOnClick = true, episodeFirst = false } = {}) {
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
-  const title = it.kind === 'episode' ? (it.showTitle || it.title) : it.title;
-  const sub = it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : [it.year, timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ');
+  const ep = it.kind === 'episode';
+  const title = ep ? (episodeFirst ? it.title : it.showTitle || it.title) : it.title;
+  const sub = ep ? (episodeFirst ? [it.showTitle, fmtEpisode(it)].filter(Boolean).join(' · ') : `${fmtEpisode(it)} · ${it.title}`) : [it.year, timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ');
   const kids = [placeholder(it), lazyImg(img(it, 'thumb', 480), ''), h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
     ud.position > 0 && it.duration ? progressBar(ud.position, it.duration) : null];
   // The card's own click handler covers taps beside the art, so the button
@@ -123,12 +126,95 @@ function landMenuButton(it, title, card) {
     if (key && c.contains(document.activeElement)) focusAfterRoute(key);
     refreshSoft();
   };
-  const items = [{ label: 'Mark watched', icon: 'check', onClick: () => act(() => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: true } }), 'Marked watched') }];
+  const items = [{ label: 'Details', icon: 'info', onClick: () => { location.hash = `#/item/${it.id}`; } }, { label: 'Mark watched', icon: 'check', onClick: () => act(() => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: true } }), 'Marked watched') }];
   if (ud.position > 0) items.push({ label: 'Remove from Continue Watching', icon: 'close', onClick: () => act(() => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue Watching') });
   return h('button', { class: 'btn icon ghost sm card-more', type: 'button', title: 'More', 'aria-label': `More for ${title}`, dataset: { focusKey: `land-more-${it.id}` }, html: icons.more, onclick: (e) => {
     e.stopPropagation();
     popupMenu(e.currentTarget, items);
   } });
+}
+
+// rove makes a row (a shelf) or grid of cards one Tab stop: Tab reaches
+// the card last used (at first the first), the arrow keys move between cards
+// (in a grid, up and down by row), Home and End to the ends, and the
+// ContextMenu key or Shift+F10 opens the card's ⋯ menu. The cards stay a
+// list of links and buttons, so a screen reader's reading keys still reach
+// every control; only the Tab order changes. Cards added later (paging)
+// join in.
+const FOCUSABLE = 'a[href], button';
+const primaryOf = (card) => (card.matches(FOCUSABLE) ? card : card.querySelector('.card-link, button.art, a.t, a[href], button'));
+const controlsOf = (card) => (card.matches(FOCUSABLE) ? [card] : [...card.querySelectorAll(FOCUSABLE)]);
+/** @param {HTMLElement} box @param {{ grid?: boolean, label?: string }} [options] */
+export function rove(box, { grid = false, label } = {}) {
+  box.setAttribute('role', 'list');
+  if (label) box.setAttribute('aria-label', label);
+  /** @type {Element | null} */
+  let current = null;
+  const cards = () => [...box.children].filter((c) => c.matches('.card, a.person'));
+  const join = (card, on) => {
+    card.setAttribute('role', 'listitem');
+    const p = primaryOf(card);
+    for (const el of controlsOf(card)) /** @type {HTMLElement} */ (el).tabIndex = on && el === p ? 0 : -1;
+  };
+  const make = (card) => {
+    if (current === card) return;
+    if (current) join(current, false);
+    current = card;
+    join(card, true);
+  };
+  const all = cards();
+  all.forEach((c) => join(c, false));
+  if (all[0]) make(all[0]);
+  new MutationObserver((recs) => {
+    for (const r of recs) for (const n of r.addedNodes) if (n instanceof Element && n.matches('.card, a.person')) join(n, false);
+    if (!current?.isConnected) { current = null; const first = cards()[0]; if (first) make(first); }
+  }).observe(box, { childList: true });
+  const cardOf = (el) => { const c = el instanceof Element ? el.closest('.card, a.person') : null; return c && c.parentElement === box ? c : null; };
+  box.addEventListener('focusin', (e) => { const c = cardOf(e.target); if (c) make(c); });
+  box.addEventListener('keydown', (e) => {
+    const card = cardOf(e.target);
+    if (!card || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      const more = /** @type {HTMLElement | null} */ (card.querySelector('.card-more'));
+      if (!more) return;
+      e.preventDefault();
+      more.click();
+      // Escape hands focus back to the More button; send it on to where the
+      // key was pressed. Any other focus move outside the menu ends this.
+      const from = /** @type {HTMLElement} */ (e.target);
+      const back = (/** @type {FocusEvent} */ f) => {
+        const t = /** @type {Element} */ (f.target);
+        if (t === more && from.isConnected) from.focus({ preventScroll: true });
+        if (t === more || !t.closest?.('[role=menu]')) document.removeEventListener('focusin', back, true);
+      };
+      document.addEventListener('focusin', back, true);
+      return;
+    }
+    const list = cards(), i = list.indexOf(card);
+    let to = null;
+    if (e.key === 'ArrowRight') to = list[i + 1];
+    else if (e.key === 'ArrowLeft') to = list[i - 1];
+    else if (e.key === 'Home') to = list[0];
+    else if (e.key === 'End') to = list.at(-1);
+    else if (grid && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      // The card in the next (previous) row nearest this one's centre.
+      const r = card.getBoundingClientRect(), x = r.left + r.width / 2, down = e.key === 'ArrowDown';
+      const step = down ? 1 : -1;
+      let rowTop = null, best = null, bestD = Infinity;
+      for (let j = i + step; j >= 0 && j < list.length; j += step) {
+        const b = list[j].getBoundingClientRect();
+        if (Math.abs(b.top - r.top) < 2) continue;
+        rowTop ??= b.top;
+        if (Math.abs(b.top - rowTop) > 2) break;
+        const d = Math.abs(b.left + b.width / 2 - x);
+        if (d < bestD) { bestD = d; best = list[j]; }
+      }
+      to = best;
+    } else return;
+    e.preventDefault();
+    if (to) /** @type {HTMLElement} */ (primaryOf(to))?.focus();
+  });
+  return box;
 }
 
 // scroller wraps a horizontal track with scroll arrows for mouse users. The
@@ -157,7 +243,7 @@ export function scroller(track) {
 
 /** @param {string} title @param {Item[]} items */
 export function shelf(title, items, kind, moreHref) {
-  const track = h('div', { class: 'shelf-track', tabindex: '-1' }, items.map((it) => kind === 'landscape' ? landCard(it) : posterCard(it)));
+  const track = rove(h('div', { class: 'shelf-track', tabindex: '-1' }, items.map((it) => kind === 'landscape' ? landCard(it) : posterCard(it))), { label: title });
   return h('section', { class: 'shelf' },
     h('div', { class: 'shelf-head' }, h('h2', { class: 'section-title' }, title), moreHref ? h('a', { class: 'more', href: moreHref, 'aria-label': `See all: ${title}` }, 'See all') : null),
     scroller(track));

@@ -959,6 +959,29 @@ export interface programView {
   end: number;
 }
 
+// api.searchPerson
+export interface searchPerson {
+  name: string;
+  titles: number;
+  image?: personImage | null;
+}
+
+// api.searchResult
+export interface searchResult {
+  movies: (Item | null)[];
+  shows: (Item | null)[];
+  episodes: (Item | null)[];
+  people: searchPerson[];
+  totals: searchTotals;
+}
+
+// api.searchTotals
+export interface searchTotals {
+  movies: number;
+  shows: number;
+  episodes: number;
+}
+
 // api.serverCaps
 export interface serverCaps {
   subtitleSearch: boolean;
@@ -1124,7 +1147,7 @@ export type ApiRoutes = [
   ["GET", `/api/libraries`, Library[], any],
   ["GET", `/api/me`, { user: User | null; prefs: any; serverName: string; version: string; caps: serverCaps; }, any],
   ["GET", `/api/person`, { name: string; image: personImage | null; roles: Record<string, string>; items: (Item | null)[]; }, any],
-  ["GET", `/api/search`, { movies: (Item | null)[]; shows: (Item | null)[]; episodes: (Item | null)[]; }, any],
+  ["GET", `/api/search`, searchResult, any],
   ["POST", `/api/setup`, { user: User | null; token: string; caps: serverCaps; }, { Name: string; Password: string; }],
   ["GET", `/api/tv`, { channels: channelView[]; serverTime: number; from: number; to: number; }, any],
   ["GET", `/api/watchlist`, { items: (Item | null)[]; }, any],

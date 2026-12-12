@@ -608,6 +608,10 @@ a.az:focus-visible { outline-offset: 0; }
 .version-pick { gap: 10px; align-items: center; margin: 0 0 10px; max-width: 100%; }
 .version-pick select { min-width: 0; max-width: min(100%, 420px); text-overflow: ellipsis; }
 .people { display: flex; gap: 14px; overflow-x: auto; padding: 4px 34px 14px; scrollbar-width: none; }
+/* Search: the people row runs to the page edges, like shelves elsewhere. */
+.page > .search-people { margin: 18px -34px 0; }
+.search-head { flex-wrap: wrap; column-gap: 12px; row-gap: 0; align-items: baseline; }
+.search-more-row { display: flex; justify-content: center; margin-top: 18px; }
 .people::-webkit-scrollbar { display: none; }
 .people:focus-visible { outline-offset: -2px; border-radius: 8px; }
 .person { width: 110px; flex: none; text-align: center; }
@@ -1482,6 +1486,7 @@ select:disabled { opacity: .5; cursor: default; }
   .shelf-head { margin: 0 16px 10px; }
   .shelf-track { padding: 6px 16px 12px; gap: 12px; scroll-padding: 0 16px; }
   .people { padding: 4px 16px 14px; }
+  .page > .search-people { margin: 14px -16px 0; }
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .settings-side { position: static; gap: 10px; }
   .side-nav { position: static; display: flex; overflow-x: auto; }

@@ -8,7 +8,7 @@ import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
-import { scroller } from './cards.js';
+import { scroller, rove } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
 
@@ -39,7 +39,7 @@ export function extrasRow(it, extras) {
   if (!extras?.length) return null;
   return h('section', { class: 'shelf' },
     h('div', { class: 'shelf-head' }, h('h2', { class: 'section-title' }, 'Extras')),
-    scroller(h('div', { class: 'shelf-track', tabindex: '-1', role: 'region', 'aria-label': 'Extras' }, extras.map((x) => {
+    scroller(rove(h('div', { class: 'shelf-track', tabindex: '-1' }, extras.map((x) => {
       const kind = EXTRA_KINDS[x.type] || 'Extra';
       const sub = [x.title !== kind ? kind : '', x.duration ? fmtTime(x.duration) : ''].filter(Boolean).join(' · ');
       return h('div', { class: 'card land', title: x.title },
@@ -47,7 +47,7 @@ export function extrasRow(it, extras) {
           h('div', { class: 'ph' }, kind), lazyImg(`/api/files/${x.id}/thumb?w=480`, ''),
           h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play }))),
         h('div', { class: 'meta' }, h('div', null, h('div', { class: 't' }, x.title), sub ? h('div', { class: 's' }, sub) : null)));
-    }))));
+    })), { label: 'Extras' })));
 }
 
 export async function itemView(ctx, id) {
@@ -285,11 +285,11 @@ export function castRow(it, excludeDirectors = false) {
   if (!people.length) return null;
   return h('section', { class: 'shelf' },
     h('div', { class: 'shelf-head' }, h('h2', { class: 'section-title' }, 'Cast & crew')),
-    scroller(h('div', { class: 'people', tabindex: '-1', role: 'region', 'aria-label': 'Cast & crew' }, people.map(({ person: p, index }) => {
+    scroller(rove(h('div', { class: 'people', tabindex: '-1' }, people.map(({ person: p, index }) => {
       const portrait = h('div', { class: 'ph' }, p.name.slice(0, 1));
       if (p.image) portrait.replaceChildren(lazyImg(castImg(it, index), p.name, () => { portrait.textContent = p.name.slice(0, 1); }));
-      return h('a', { class: 'person', href: personHref(p.name), 'aria-label': p.role ? `${p.name}, ${p.role}` : p.name }, portrait, h('div', { class: 'n' }, p.name), h('div', { class: 'r' }, p.role || ''));
-    }))));
+      return h('a', { class: 'person', href: personHref(p.name), 'aria-label': p.role ? `${p.name}, ${p.role}` : p.name, dataset: { focusKey: `cast-${index}` } }, portrait, h('div', { class: 'n' }, p.name), h('div', { class: 'r' }, p.role || ''));
+    })), { label: 'Cast & crew' })));
 }
 
 // Metadata still being fetched: look once more a little later (once per
