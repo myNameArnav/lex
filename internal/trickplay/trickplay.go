@@ -326,10 +326,11 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 	cmd := exec.CommandContext(ctx, g.ffmpeg, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
+	// Lowest CPU and I/O priority: it only reads the disk when playback
+	// doesn't.
+	if err := proc.StartBackground(cmd); err != nil {
 		return err
 	}
-	proc.Nice(cmd.Process.Pid, 19)
 	// Stop early if someone starts watching; we'll redo this file later.
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()

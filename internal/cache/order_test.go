@@ -125,3 +125,49 @@ func TestCopyWithJumpIsComplete(t *testing.T) {
 		t.Fatalf("copy differs (%d bytes, %v)", len(got), err)
 	}
 }
+
+// A remux or HLS stream of the file being copied (unseen by Reading) moves
+// the copy to its position; a direct stream (pos -1) and other files don't.
+func TestFollowRemuxPosition(t *testing.T) {
+	c, _, _ := testCache(t, 0)
+	job := &Job{FileID: 1, Name: "x.mkv", Size: 1 << 30, dur: 1000, state: newCopyState()}
+	c.current = job
+	s := job.state
+	s.add(0, 10<<20)
+	s.cursor = 10 << 20
+	pos, playing := -1.0, true
+	c.Playing = func(id int64) (float64, bool) { return pos, playing && id == 1 }
+
+	if !c.follow(job) || s.jump != -1 {
+		t.Fatalf("direct stream moved the copy to %d", s.jump)
+	}
+	pos = 600 // 60% in: about 614 MB
+	if !c.follow(job) || s.jump != 614<<20 {
+		t.Fatalf("jump %d MB, want 614", s.jump>>20)
+	}
+	playing = false
+	if c.follow(job) {
+		t.Fatal("follow reported playback with no session")
+	}
+	c.Playing = nil
+	if c.follow(job) {
+		t.Fatal("follow without a hook")
+	}
+	c.current = nil
+}
+
+// The page dropper drops what was written in contiguous stretches, every
+// dropEvery bytes and at the end.
+func TestPageDropperBatches(t *testing.T) {
+	d := &pageDropper{}
+	d.add(0, 8<<20)
+	d.add(8<<20, 12<<20)
+	d.add(100<<20, 103<<20)
+	if len(d.spans) != 2 || d.n != 15<<20 {
+		t.Fatalf("spans %v n %d", d.spans, d.n)
+	}
+	d.add(103<<20, 104<<20) // 16 MB: dropped
+	if len(d.spans) != 0 || d.n != 0 {
+		t.Fatalf("not flushed: %v %d", d.spans, d.n)
+	}
+}
