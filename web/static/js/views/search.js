@@ -2,10 +2,13 @@
 
 import { h, emptyState, lazyImg } from '../ui.js';
 import { api, castImg } from '../api.js';
-import { setSearchBox } from '../app.js';
+import { setSearchBox, takeEarly } from '../app.js';
 import { posterCard, landCard, scroller, rove } from './cards.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** @param {string} q */
+export const searchPath = (q) => `/api/search?q=${encodeURIComponent(q)}`;
 
 export async function searchView(ctx, q) {
   // Leave the box alone while it holds this query (e.g. with a trailing space being typed).
@@ -14,7 +17,7 @@ export async function searchView(ctx, q) {
     return h('div', { class: 'page' }, h('h1', { class: 'page-title' }, 'Search'),
       emptyState({ level: 'h2', title: 'Search your movies and shows', text: 'Type a title, an episode or a name in the search box above.' }));
   }
-  const r = await api(`/api/search?q=${encodeURIComponent(q)}`, { signal: ctx.signal });
+  const r = await takeEarly(searchPath(q), ctx.signal);
   const t = r.totals;
   const total = t.movies + t.shows + t.episodes;
   const counts = [t.shows && plural(t.shows, 'show'), t.movies && plural(t.movies, 'movie'), t.episodes && plural(t.episodes, 'episode'), r.people.length && plural(r.people.length, 'person', 'people')].filter(Boolean);

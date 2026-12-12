@@ -238,7 +238,40 @@ export function scroller(track) {
   });
   ro.observe(track);
   requestAnimationFrame(sync);
+  deferOffscreen(track);
   return h('div', { class: 'shelf-scroll' }, left, track, right);
+}
+
+// deferOffscreen holds back the images of a shelf's cards past the first
+// screenful. loading=lazy only looks at the distance from the viewport, which
+// on a phone takes in a whole row of cards that need a swipe to reach (the
+// audit measured 456 KB offscreen against 223 KB on screen). The cards that
+// can be on screen at once load as usual; each later one gets its src once
+// within half a shelf width of the visible part. loading=lazy still holds
+// back shelves further down the page.
+/** @param {HTMLElement} track */
+function deferOffscreen(track) {
+  if (!('IntersectionObserver' in window)) return;
+  // The track isn't laid out yet: count the narrowest card that fits.
+  const css = getComputedStyle(document.documentElement);
+  const narrowest = Math.min(parseFloat(css.getPropertyValue('--poster-w')) || 120, parseFloat(css.getPropertyValue('--land-w')) || 240);
+  const first = Math.ceil(innerWidth / narrowest) + 1;
+  const imgs = /** @type {HTMLImageElement[]} */ ([...track.children].slice(first).flatMap((c) => [...c.querySelectorAll('img[loading=lazy][src]')]));
+  if (!imgs.length) return;
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const img = /** @type {HTMLImageElement} */ (e.target);
+      io.unobserve(img);
+      if (img.dataset.src) { img.src = img.dataset.src; delete img.dataset.src; }
+    }
+  }, { root: track, rootMargin: '0px 50%' });
+  for (const img of imgs) {
+    // Not in the page yet, so a lazy image hasn't started loading.
+    img.dataset.src = img.getAttribute('src') || '';
+    img.removeAttribute('src');
+    io.observe(img);
+  }
 }
 
 /** @param {string} title @param {Item[]} items */

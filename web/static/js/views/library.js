@@ -2,9 +2,35 @@
 
 import { h, clear, icons, RAIL_LETTERS, letterOffsets, toast, run, emptyState } from '../ui.js';
 import { api } from '../api.js';
-import { state, loadLibraries, focusAfterRoute, replaceHash } from '../app.js';
+import { state, loadLibraries, focusAfterRoute, replaceHash, takeEarly } from '../app.js';
 import { posterCard, rove } from './cards.js';
 import { WATCHLIST_HINT, FAVORITES_HINT } from './lists.js';
+
+// The grid loads this many titles at a time.
+const PAGE = 120;
+
+// itemsPath is the /api/items request for one page of the grid.
+/** @param {number} id @param {{ sort: string, desc: boolean, filter: string, genre: string, kind: string, seed: number }} opts */
+export function itemsPath(id, opts, offset = 0) {
+  const p = new URLSearchParams({ library: String(id), sort: opts.sort, limit: String(PAGE), offset: String(offset) });
+  if (opts.filter) p.set('filter', opts.filter);
+  if (opts.genre) p.set('genre', opts.genre);
+  if (opts.kind) p.set('kind', opts.kind);
+  if (opts.desc) p.set('desc', '1');
+  if (opts.sort === 'random') p.set('seed', String(opts.seed));
+  return `/api/items?${p}`;
+}
+
+// earlyItemsPath is the first page a library address opens on, when that is
+// known before the library list is (boot fetches it alongside /api/me): not
+// for a letter (its offset needs the counts), a kind filter or a sort the
+// view may change for the library's kind, nor an unseeded shuffle.
+/** @param {number} id @param {URLSearchParams} q */
+export function earlyItemsPath(id, q) {
+  const sort = q.get('sort') || 'title';
+  if (q.get('letter') || q.get('kind') || !['title', 'year', 'rating', 'played'].includes(sort)) return null;
+  return itemsPath(id, { sort, desc: q.get('desc') === '1', filter: q.get('filter') || '', genre: q.get('genre') || '', kind: '', seed: 0 });
+}
 
 export async function libraryView(ctx, id) {
   const lib = state.libraries.find((l) => l.id === id) || (await loadLibraries(), state.libraries.find((l) => l.id === id));
@@ -61,6 +87,11 @@ export async function libraryView(ctx, id) {
     if (opts.kind) p.set('kind', opts.kind);
     return p;
   };
+  // Without a letter the grid starts at the top, so its first page needn't
+  // wait for the counts: all three requests go out together (boot may have
+  // sent it already).
+  let firstPage = opts.letter ? null : takeEarly(itemsPath(id, opts));
+  firstPage?.catch(() => {}); // load() below handles its error
   // Letter counts come with the view, so the rail is complete when it
   // first shows; without them it is left out rather than shown wrong.
   const [genres, counts] = await Promise.all([
@@ -122,15 +153,14 @@ export async function libraryView(ctx, id) {
       random),
     azRail, grid, sentinel);
   let offset = start, total = Infinity, loading = false;
-  const PAGE = 120;
   const load = async () => {
     if (loading || offset >= total || !ctx.isCurrent()) return;
     loading = true;
-    const p = filterParams(new URLSearchParams({ library: id, sort: opts.sort, limit: String(PAGE), offset: String(offset) }));
-    if (opts.desc) p.set('desc', '1');
-    if (opts.sort === 'random') p.set('seed', opts.seed);
     try {
-      const r = await api(`/api/items?${p}`);
+      // The first page from the top was requested above.
+      const pending = offset === 0 && start === 0 ? firstPage : null;
+      firstPage = null;
+      const r = await (pending || api(itemsPath(id, opts, offset)));
       if (!ctx.isCurrent()) return;
       total = r.total;
       random.disabled = total === 0;
