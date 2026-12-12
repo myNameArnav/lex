@@ -143,7 +143,9 @@ func TestSaveConfigWritesOnlyChangedStreams(t *testing.T) {
 	check("add 50", 50, 0, 0)
 	edit(func(c *Config) { c.FFmpegNice = 7; c.TVOrder = []string{"stream-s048"} })
 	check("settings save", 0, 0, 0)
-	edit(func(c *Config) { c.TVStreams = append(c.TVStreams, TVStream{ID: "new", Name: "New", URL: "https://cdn.example.net/new.m3u8"}) })
+	edit(func(c *Config) {
+		c.TVStreams = append(c.TVStreams, TVStream{ID: "new", Name: "New", URL: "https://cdn.example.net/new.m3u8"})
+	})
 	check("add one", 1, 0, 0)
 	edit(func(c *Config) { c.TVStreams[10].Name = "Renamed" })
 	check("rename one", 0, 1, 0)
