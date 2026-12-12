@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { Worker } from 'node:worker_threads';
 
 import { loadRemuxer, RangeReader, MIN_WINDOW, MAX_WINDOW, TARGET_MS } from '../static/js/remux-core.js';
@@ -16,6 +16,7 @@ const skip = !has('ffmpeg') || !has('ffprobe') ? 'ffmpeg not installed' : false;
 const encoders = skip ? '' : execFileSync('ffmpeg', ['-hide_banner', '-encoders']).toString();
 
 const dir = mkdtempSync(join(tmpdir(), 'lex-remux-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
 const ff = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
 const tone = ['-f', 'lavfi', '-i', 'sine=f=440:sample_rate=48000:d=12'];
 const picture = ['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=12'];
