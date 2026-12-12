@@ -58,6 +58,13 @@ export function pauseForOverlay() {
   return () => { if (current === p && v.paused) v.play().catch(() => {}); };
 }
 
+// The server can transcode: with it off, a bitrate limit or 'Always
+// Transcode' would only get the plan refused (decide.go), so the player
+// treats them as unset.
+const canTranscode = () => state.caps?.transcode !== false;
+const startMode = () => { const m = prefs.get('mode'); return m === 'transcode' && !canTranscode() ? 'auto' : m; };
+const startQuality = () => (canTranscode() ? prefs.get('quality') : 0);
+
 const DIRECT_STARTUP_TIMEOUT = 15000;
 // Failures to blame on the browser's remuxer rather than the codecs: its own
 // errors, Chrome rejecting its output as unparseable, and the gaps Firefox
@@ -81,8 +88,8 @@ export class Player {
     this.sessionId = null;
     this.engine = null;
     this.plan = null;
-    this.mode = prefs.get('mode');
-    this.quality = prefs.get('quality');
+    this.mode = startMode();
+    this.quality = startQuality();
     this.fallbacks = 0;
     this.stalls = { count: 0, secs: 0, since: 0 };
     this.lastJob = null;
@@ -110,10 +117,11 @@ export class Player {
     const b = (name, title, on, cls = '') => h('button', { class: `pbtn ${cls}`, title, 'aria-label': title, html: icons[name] || name, onclick: (e) => { e.stopPropagation(); on(e); } });
     this.video = h('video', { playsinline: true, preload: 'auto' });
     this.fx = new AudioFX(this.video);
-    // Firefox (no PiP API, so no Lex PiP button) draws its own hover PiP toggle
-    // on the right edge, under the right-anchored menus, and it swallows their
-    // clicks. It only takes effect if set before the first hover.
-    if (!('pictureInPictureEnabled' in document)) this.video.disablePictureInPicture = true;
+    // Firefox draws its own hover PiP toggle on the right edge, under the
+    // right-anchored menus, and it swallows their clicks. It only takes
+    // effect if set before the first hover. Lex's own button lifts it just
+    // for its request (togglePip) and onPip puts it back.
+    this.video.disablePictureInPicture = true;
     this.titleEl = h('div', { class: 'p-title' });
     this.center = h('div', { class: 'p-center' });
     this.statusEl = h('div', { class: 'p-status', role: 'status' });
@@ -744,6 +752,8 @@ export class Player {
     const via = [this.plan.clientRemux && 'browser remux', this.plan.clientAudio && 'browser audio'].filter(Boolean).join(', ');
     this.logEvent('fallback', `${this.plan.method}${this.plan.hls ? ' (HLS)' : ''}${via ? ` (${via})` : ''} at ${clock(this.video.currentTime)}: ${reason}${this.video.error ? ` [media error ${this.video.error.code}: ${this.video.error.message || ''}]` : ''}`);
     if (this.plan.hls && this.mode === 'hls') { this.showError(`HLS playback failed: ${reason}`, { transcode: true }); return; }
+    // Transcoding is off on the server: nothing is left to fall back to.
+    const last = canTranscode() ? 2 : 1;
     const order = ['direct', 'remux', 'transcode'];
     const idx = order.indexOf(this.plan.method);
     // Converting the audio in the browser: when the converter itself failed
@@ -777,7 +787,7 @@ export class Player {
       await this.replan({ mode: 'transcode', resume: true });
       return;
     }
-    if (this.fallbacks >= 2 || idx >= 2) {
+    if (this.fallbacks >= last || idx >= last) {
       if (clientAudio) return serverAudio();
       this.showError(`Playback failed: ${reason}`, { transcode: true });
       return;
@@ -808,7 +818,7 @@ export class Player {
       h('p', { id: 'p-err-msg', class: 'muted', style: { margin: 0 } }, msg),
       h('div', { class: 'row wrap' },
         retry ? h('button', { class: 'btn primary', onclick: () => this.retry() }, 'Try again') : null,
-        transcode && this.item && this.plan && this.plan.method !== 'transcode' ? h('button', { class: 'btn', onclick: () => { this.hideError(); this.mode = 'transcode'; this.replan({ mode: 'transcode', resume: true }); } }, 'Try transcoding') : null,
+        transcode && canTranscode() && this.item && this.plan && this.plan.method !== 'transcode' ? h('button', { class: 'btn', onclick: () => { this.hideError(); this.mode = 'transcode'; this.replan({ mode: 'transcode', resume: true }); } }, 'Try transcoding') : null,
         h('button', { class: 'btn', onclick: () => this.close() }, 'Close'))));
     this.root.appendChild(this.errEl);
     for (const el of this.root.querySelectorAll(':scope > .p-top, :scope > .p-bot')) el.inert = true;
@@ -935,6 +945,7 @@ export class Player {
   }
 
   onPip(on) {
+    if (!on) this.video.disablePictureInPicture = true;
     this.root.classList.toggle('pip', on);
     if (this.pipBtn) {
       this.labelButton(this.pipBtn, on ? 'Exit picture in picture' : 'Picture in picture');
@@ -948,8 +959,14 @@ export class Player {
   async togglePip() {
     try {
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
-      else await this.video.requestPictureInPicture();
-    } catch (e) { toast(e.message, 'error'); }
+      else {
+        this.video.disablePictureInPicture = false;
+        await this.video.requestPictureInPicture();
+      }
+    } catch (e) {
+      if (!document.pictureInPictureElement) this.video.disablePictureInPicture = true;
+      toast(e.message, 'error');
+    }
   }
 
   key(e) {
@@ -1135,7 +1152,7 @@ export class Player {
     // Fallbacks (remux/transcode, software encoder, server audio/remux) were for the last file;
     // the next one starts from the user's chosen method again.
     this.fallbacks = 0;
-    this.mode = prefs.get('mode');
+    this.mode = startMode();
     this.swEncode = false;
     this.noClientAudio = false;
     this.noClientRemux = false;

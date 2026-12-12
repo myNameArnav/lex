@@ -273,14 +273,16 @@ export const menus = {
 
     // settings
     const src = this.file?.info?.bitrate ? Math.round(this.file.info.bitrate / 1000) : 0;
+    // Transcoding off on the server: no Transcode method and no bitrate limits.
+    const transcode = state.caps?.transcode !== false;
     const modes = [
-      ['auto', 'Automatic', `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}, then ${METHOD_LABEL.transcode}`],
+      ['auto', 'Automatic', transcode ? `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}, then ${METHOD_LABEL.transcode}` : `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}`],
       ['direct', METHOD_LABEL.direct, 'Original file'],
       ['remux', METHOD_LABEL.remux, 'New container; video untouched'],
       ['transcode', METHOD_LABEL.transcode, 'Re-encode on the server'],
       ['hls', 'HLS', 'For AirPlay and older devices'],
     // HLS needs native support (Safari, iOS); elsewhere it only falls back.
-    ].filter(([k]) => k !== 'hls' || this.mode === 'hls' || this.nativeHls());
+    ].filter(([k]) => (k !== 'hls' || this.mode === 'hls' || this.nativeHls()) && (k !== 'transcode' || transcode));
     const upper = (t) => t.charAt(0).toUpperCase() + t.slice(1);
     // [pref, label, short name for the summary, apply]
     /** @type {() => [string, string, string, ((on: boolean) => void)?][]} */
@@ -321,7 +323,7 @@ export const menus = {
     // Everyday controls first; set-and-forget preferences and the
     // diagnostics are one level down.
     m.append(row('Speed', this.video.playbackRate === 1 ? 'Normal' : `${this.video.playbackRate}x`, 'speed'));
-    m.append(row('Quality', this.qualityLabel(this.quality), 'quality'));
+    if (transcode) m.append(row('Quality', this.qualityLabel(this.quality), 'quality'));
     const chaps = this.chapters();
     if (chaps.length > 1) m.append(row('Chapters', chaps[this.chapterAt(this.video.currentTime, chaps)]?.label || chaps[0].label, 'chapters'));
     if (this.files.length > 1) m.append(row('Version', versionLabel(this.files.find((f) => f.id === this.file.id) || this.file, this.files, { size: false }), 'version'));
