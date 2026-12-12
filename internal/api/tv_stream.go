@@ -116,6 +116,7 @@ type streamProbe struct {
 	Channels     int     `json:"-"`
 	Bitrate      int     `json:"-"` // the HLS variant's, bit/s; 0 unknown
 	at           time.Time
+	cached       bool // came from probeCache
 }
 
 var (
@@ -142,13 +143,31 @@ func inputArgs(st store.TVStream) []string {
 	return append(args, "-i", st.URL)
 }
 
-// probeStream reads st's variants and codecs; kept for ten minutes.
+// probeTTL is how long a stream's probe is reused. Probing costs about a
+// second before every tune, and a channel's variants and codecs rarely
+// change; when they do, the tune fails and is retried with a fresh probe
+// (tvStream).
+const probeTTL = 6 * time.Hour
+
+func probeKey(st store.TVStream) string {
+	return fmt.Sprint(st.URL, st.UserAgent, st.Referrer, st.Headers)
+}
+
+// forgetProbe drops st's cached probe.
+func forgetProbe(st store.TVStream) {
+	probeMu.Lock()
+	delete(probeCache, probeKey(st))
+	probeMu.Unlock()
+}
+
+// probeStream reads st's variants and codecs; kept for probeTTL.
 func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProbe, error) {
-	key := fmt.Sprint(st.URL, st.UserAgent, st.Referrer, st.Headers)
+	key := probeKey(st)
 	probeMu.Lock()
 	p, ok := probeCache[key]
 	probeMu.Unlock()
-	if ok && time.Since(p.at) < 10*time.Minute {
+	if ok && time.Since(p.at) < probeTTL {
+		p.cached = true
 		return p, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -245,7 +264,7 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 	p.at = time.Now()
 	probeMu.Lock()
 	for k, v := range probeCache {
-		if time.Since(v.at) >= 10*time.Minute {
+		if time.Since(v.at) >= probeTTL {
 			delete(probeCache, k)
 		}
 	}
@@ -270,6 +289,16 @@ const maxLiveStreams = 8
 // tvStream sends a live channel to the browser as fragmented MP4, for as
 // long as it's watched. Video needing an encode takes a transcode slot.
 func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
+	if s.tvStreamOnce(w, r, false) {
+		// The stream failed to open with a cached probe: the channel may
+		// have changed (variants, codecs). Once more, probing afresh.
+		s.tvStreamOnce(w, r, true)
+	}
+}
+
+// tvStreamOnce is one try of tvStream. It reports retry when ffmpeg sent
+// nothing using a cached probe (and nothing has been written to w).
+func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool) (retry bool) {
 	ch, ok, err := s.TV.Channel(r.PathValue("id"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -402,6 +431,12 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 		if msg == "" && rerr != nil {
 			msg = rerr.Error()
 		}
+		if p.cached {
+			forgetProbe(st)
+			if !last && r.Context().Err() == nil {
+				return true
+			}
+		}
 		writeErr(w, 502, "The stream stopped: "+msg)
 		return
 	}
@@ -428,6 +463,7 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 	if msg := strings.TrimSpace(lastLine(stderr.String())); msg != "" && !stopped {
 		s.Log.Warnf("Live TV: %s ended: %s", st.Name, msg)
 	}
+	return false
 }
 
 // liveSend is a live channel being sent to a player, for its stats.
@@ -537,6 +573,9 @@ func (s *Server) tvStreamProbe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Enter the stream’s http(s) address")
 		return
 	}
+	// A check is always fresh: an hours-old probe says nothing about
+	// whether the stream opens now.
+	forgetProbe(st)
 	p, err := s.probeStream(r.Context(), st)
 	if err != nil {
 		writeErr(w, 502, "Couldn’t open the stream: "+err.Error())
