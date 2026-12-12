@@ -13,6 +13,9 @@ export class ApiError extends Error {
  * @property {unknown} [body] sent as JSON
  * @property {AbortSignal} [signal]
  * @property {boolean} [keepalive]
+ * @property {number} [timeout] ms to wait for the whole response; past it the
+ *   request is cancelled and fails like a network error (status 0), with
+ *   code 'timeout'
  */
 
 /**
@@ -24,22 +27,38 @@ export class ApiError extends Error {
  * @param {ApiOptions & { method?: M, body?: import('../../types/api').ApiBody<M, P> }} [options]
  * @returns {Promise<import('../../types/api').ApiResponse<M, P>>}
  */
-export async function api(path, { method, body, signal, keepalive } = {}) {
+export async function api(path, { method, body, signal, keepalive, timeout } = {}) {
   /** @type {RequestInit & { headers: Record<string, string> }} */
   const opts = { method: method ?? 'GET', signal, keepalive, credentials: 'same-origin', headers: {} };
   if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
-  let res;
+  // A timeout cancels the request through its own controller, which the
+  // caller's signal also cancels.
+  let timer, timedOut = false;
+  if (timeout) {
+    const ac = new AbortController();
+    if (signal?.aborted) ac.abort();
+    signal?.addEventListener('abort', () => ac.abort(), { once: true });
+    timer = setTimeout(() => { timedOut = true; ac.abort(); }, timeout);
+    opts.signal = ac.signal;
+  }
+  const failed = (e) => {
+    if (timedOut) return Object.assign(new ApiError('lex took too long to answer', 0), { code: 'timeout' });
+    if (e.name === 'AbortError') return e;
+    return new ApiError('Network error: server unreachable', 0);
+  };
+  let res, text;
   try {
     res = await fetch(path, opts);
+    text = await res.text();
   } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    throw new ApiError('Network error: server unreachable', 0);
+    throw failed(e);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   let data = null;
-  const text = await res.text();
   if (text) {
     try { data = JSON.parse(text); } catch { data = text; }
   }

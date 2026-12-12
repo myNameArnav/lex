@@ -51,13 +51,20 @@ export function extrasRow(it, extras) {
 }
 
 export async function itemView(ctx, id) {
-  const d = await takeEarly(`/api/items/${id}`);
+  // How it plays here is asked for alongside the title, so the verdict is
+  // there when the page first draws: arriving later, it moved the Play row.
+  const compat = api(`/api/items/${id}/compat`, { method: 'POST', body: compatRequest(), signal: ctx.signal });
+  compat.catch(() => {});
+  const d = await takeEarly(`/api/items/${id}`, ctx.signal);
   const it = d.item;
   if (it.kind === 'season') {
     location.replace(`#/item/${it.showId}?season=${it.id}`);
     return h('div');
   }
-  return it.kind === 'show' ? showView(ctx, d) : mediaView(ctx, d);
+  if (it.kind === 'show') return showView(ctx, d);
+  // A slow verdict doesn't hold the page up for long; it fills in later.
+  const early = await Promise.race([compat.catch(() => null), new Promise((r) => setTimeout(r, 800))]);
+  return mediaView(ctx, d, compat, early);
 }
 
 /** @param {Item} it */
@@ -295,14 +302,14 @@ export function retryWhileFetching(ctx, it) {
   refreshLater(ctx, 8000, () => { metaRetried = it.id; });
 }
 
-function mediaView(ctx, d) {
+function mediaView(ctx, d, compatReq, compatNow) {
   const it = d.item;
   const isEp = it.kind === 'episode';
   const poster = heroPoster(it, isEp ? 'thumb' : 'poster', isEp);
   // Play plays the version last chosen on this device (see versions.js).
   const files = orderFiles(d.files || []);
   const file = files.length ? chosenFile(it.id, files) : null;
-  const compat = file ? compatBadge(it, file) : null;
+  const compat = file ? compatBadge(file, compatReq, compatNow) : null;
   const info = [];
   if (isEp && d.show) {
     info.push(h('a', { class: 'kicker', href: `#/item/${d.show.id}?season=${it.parentId}` }, `${d.show.title} · Season ${it.season}`));
@@ -363,12 +370,12 @@ function versionPicker(it, files, file) {
 // compatBadge says how the file the Play button plays (the chosen one) plays in
 // this browser: a chip next to the resolution, and the reasons below the
 // file summary when the server has to do the work. Both stay empty until the
-// server answers, and on error.
-/** @param {Item} it @param {fileView} file */
-function compatBadge(it, file) {
+// server answers (req; now is its answer if it is already in), and on error.
+/** @param {fileView} file @param {Promise<any>} req @param {any} now */
+function compatBadge(file, req, now) {
   const pill = h('span', { class: 'pill play-tier', hidden: true });
   const note = h('p', { class: 'small compat-note', hidden: true });
-  api(`/api/items/${it.id}/compat`, { method: 'POST', body: compatRequest() }).then((r) => {
+  const show = (r) => {
     const v = r.files.find((f) => f.fileId === file.id);
     if (!v || v.tier === 'unknown') return;
     const tier = TIERS[v.tier];
@@ -381,7 +388,8 @@ function compatBadge(it, file) {
       note.textContent = `${tier.label} in this browser: ${why.join('; ')}.`;
       note.hidden = false;
     }
-  }).catch(() => {});
+  };
+  if (now) show(now); else req.then(show).catch(() => {});
   return { pill, note };
 }
 
