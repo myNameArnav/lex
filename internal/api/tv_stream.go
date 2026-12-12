@@ -729,6 +729,9 @@ func (s *Server) tvUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	// The server's 30 s ReadTimeout is for ordinary requests; a guide of
+	// up to 256 MB over a slow uplink takes longer.
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
 	name := store.RandomToken(8) + "." + ext
 	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
