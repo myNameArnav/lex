@@ -39,6 +39,39 @@ export async function accountSection() {
     formActions(btn, errors.err)), myDevices(devs));
 }
 
+// Long device lists show the most recent few, and the rest on request. The
+// choice survives the soft refresh after a sign-out, so the list doesn't
+// fold up under the user.
+const SHOWN = 10;
+const expanded = new Set();
+
+/**
+ * deviceRows lays out a devices table body: the first SHOWN rows (the
+ * current device always among them), then a "Show all N" button.
+ * @template T
+ * @param {string} id which list (remembers whether it's expanded)
+ * @param {(T & { current?: boolean })[]} devs most recently used first
+ * @param {(d: T) => HTMLElement} row
+ * @returns {{ rows: HTMLElement[], more: HTMLElement | null }}
+ */
+export function deviceRows(id, devs, row) {
+  const cur = devs.filter((d) => d.current);
+  const ordered = [...cur, ...devs.filter((d) => !d.current)];
+  if (ordered.length <= SHOWN + 2 || expanded.has(id)) return { rows: ordered.map(row), more: null };
+  const rows = ordered.slice(0, SHOWN).map(row);
+  const rest = ordered.slice(SHOWN);
+  const more = h('div', { class: 'row devices-more' }, h('button', { type: 'button', class: 'btn sm', dataset: { focusKey: `${id}-more` }, onclick: (e) => {
+    expanded.add(id);
+    const table = /** @type {HTMLElement} */ (e.currentTarget).closest('.form-section').querySelector('table');
+    const added = rest.map(row);
+    table.append(...added);
+    more.remove();
+    // Focus moves to the first row that appeared, not to <body>.
+    /** @type {HTMLElement | null} */ (added[0]?.querySelector('button'))?.focus();
+  } }, `Show all ${ordered.length}`));
+  return { rows, more };
+}
+
 // "Your devices" on the Account page: the user's own sessions, each with Sign
 // out, plus Sign out everywhere else. Admins also see everyone's on Devices.
 function myDevices(devs) {
@@ -59,13 +92,17 @@ function myDevices(devs) {
     if (!(await confirmDialog(`Sign out ${others === 1 ? 'your other device' : `your ${others} other devices`}? You stay signed in here.`, 'Sign out', true, 'Sign out everywhere else?'))) return;
     if (await run(e.currentTarget, () => api('/api/me/devices', { method: 'DELETE' }), 'Signed out everywhere else')) refreshSoft();
   };
-  return h('div', { class: 'form-section' }, h('h2', null, 'Your devices'),
-    h('p', { class: 'muted', style: { margin: 0 } }, 'Changing your password also signs out every other device.'),
-    h('div', { class: 'table-wrap' }, h('table', { class: 'tbl stack' }, h('tr', null, h('th', null, 'Client'), h('th', null, 'IP'), h('th', null, 'Signed in'), h('th', null, 'Last seen'), actionsTh()),
-      devs.map((d) => h('tr', null,
-        h('td', { class: 'nowrap' }, h('b', null, d.client), d.current ? [' ', h('span', { class: 'chip this-device' }, 'This device')] : null),
-        h('td', { class: 'mono' }, d.ip), h('td', { class: 'nowrap', 'data-label': 'Signed in', title: fmtDate(d.created) }, fmtDateShort(d.created)), h('td', { class: 'nowrap', 'data-label': 'Last seen' }, timeAgo(d.lastSeen)),
-        h('td', null, h('div', { class: 'row wrap tbl-actions' }, h('button', { class: 'btn sm danger', dataset: { focusKey: `my-device-${d.prefix}` },
-          'aria-label': d.current ? 'Sign out here (this device)' : `Sign out ${d.client} (${d.ip})`, onclick: (e) => signOut(e, d) }, d.current ? 'Sign out here' : 'Sign out'))))))),
-    others ? h('div', { class: 'row wrap' }, h('button', { class: 'btn danger', type: 'button', onclick: signOutOthers }, 'Sign out everywhere else')) : null);
+  const { rows, more } = deviceRows('my-devices', devs, (d) => h('tr', null,
+    h('td', { class: 'nowrap' }, h('b', null, d.client), d.current ? [' ', h('span', { class: 'chip this-device' }, 'This device')] : null),
+    h('td', { class: 'mono' }, d.ip), h('td', { class: 'nowrap', 'data-label': 'Signed in', title: fmtDate(d.created) }, fmtDateShort(d.created)), h('td', { class: 'nowrap', 'data-label': 'Last seen' }, timeAgo(d.lastSeen)),
+    // One device at a time is routine, so it isn't red; signing out
+    // everywhere else, in the heading, is.
+    h('td', null, h('div', { class: 'row wrap tbl-actions' }, h('button', { class: 'btn sm', dataset: { focusKey: `my-device-${d.prefix}` },
+      'aria-label': d.current ? 'Sign out here (this device)' : `Sign out ${d.client} (${d.ip})`, onclick: (e) => signOut(e, d) }, d.current ? 'Sign out here' : 'Sign out')))));
+  return h('div', { class: 'form-section' },
+    h('div', { class: 'row wrap section-head' }, h('h2', { class: 'grow' }, 'Your devices', h('span', { class: 'muted section-count' }, ` · ${devs.length}`)),
+      others ? h('button', { class: 'btn sm danger', type: 'button', dataset: { focusKey: 'sign-out-others' }, onclick: signOutOthers }, 'Sign out everywhere else') : null),
+    h('p', { class: 'muted', style: { margin: 0 } }, 'Devices unused for 90 days are signed out, and ones only used on the day they signed in after 30. Changing your password also signs out every other device.'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'tbl stack' }, h('tr', null, h('th', null, 'Client'), h('th', null, 'IP'), h('th', null, 'Signed in'), h('th', null, 'Last seen'), actionsTh()), rows)),
+    more);
 }

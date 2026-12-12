@@ -118,3 +118,99 @@ func TestDatabasePermissions(t *testing.T) {
 		}
 	}
 }
+
+// Sessions expire after 90 days unused, or 30 for one never used after the
+// day it signed in. Expired ones are refused, left off the devices list and
+// pruned; live ones, the requesting one included, are kept.
+func TestSessionExpiryAndPrune(t *testing.T) {
+	st := testStore(t)
+	u, err := st.CreateInitialAdmin("admin", "test-password-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := int64(86400)
+	n := now()
+	cases := []struct {
+		name          string
+		created, seen int64 // days ago
+		live          bool
+	}{
+		{"fresh", 0, 0, true},
+		{"regular, idle 89 days", 200, 89, true},
+		{"regular, idle 91 days", 200, 91, false},
+		{"one-day, idle 29 days", 29, 29, true},
+		{"one-day, idle 31 days", 31, 31, false},
+		{"used the next day, idle 60 days", 62, 60, true},
+	}
+	toks := make([]string, len(cases))
+	for i, c := range cases {
+		tok, err := st.CreateToken(u.ID, c.name, "127.0.0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		toks[i] = tok
+		// Within the day of signing in: seen a few hours after created.
+		created, seen := n-c.created*day, n-c.seen*day
+		if c.created == c.seen {
+			seen = created + 3600
+			if c.seen == 0 {
+				created, seen = n-3600, n
+			}
+		}
+		if _, err := st.DB().Exec(`UPDATE tokens SET created_at=?, last_seen=? WHERE token=?`, created, seen, hashToken(tok)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := st.UserTokens(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, d := range list {
+		listed[d.Client] = true
+	}
+	live := 0
+	for _, c := range cases {
+		if listed[c.name] != c.live {
+			t.Errorf("%s: listed = %v, want %v", c.name, listed[c.name], c.live)
+		}
+		if c.live {
+			live++
+		}
+	}
+	pruned, err := st.PruneSessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(len(cases) - live); pruned != want {
+		t.Fatalf("pruned %d sessions, want %d", pruned, want)
+	}
+	var left int
+	st.DB().QueryRow(`SELECT COUNT(*) FROM tokens`).Scan(&left)
+	if left != live {
+		t.Fatalf("%d sessions left, want %d", left, live)
+	}
+	for i, c := range cases {
+		_, err := st.TokenUser(toks[i])
+		if (err == nil) != c.live {
+			t.Errorf("%s: TokenUser err = %v, want live %v", c.name, err, c.live)
+		}
+	}
+	if n, _ := st.PruneSessions(); n != 0 {
+		t.Fatalf("second prune removed %d", n)
+	}
+}
+
+// TokenUser refuses an expired session before the hourly prune gets to it.
+func TestExpiredSessionRefusedBeforePrune(t *testing.T) {
+	st := testStore(t)
+	u, _ := st.CreateInitialAdmin("admin", "test-password-123")
+	tok, _ := st.CreateToken(u.ID, "Old phone", "127.0.0.1")
+	st.DB().Exec(`UPDATE tokens SET created_at=?, last_seen=? WHERE token=?`, now()-40*86400, now()-40*86400+60, hashToken(tok))
+	if _, err := st.TokenUser(tok); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("TokenUser = %v, want ErrNotFound", err)
+	}
+	if keys, _, _ := st.DeviceKeys(DeviceID(tok)); len(keys) != 0 {
+		t.Fatalf("device keys of an expired session = %v", keys)
+	}
+}

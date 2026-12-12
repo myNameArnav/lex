@@ -1103,6 +1103,9 @@ select:disabled { opacity: .5; cursor: default; }
 .check-chips input { width: auto; margin: 0; accent-color: var(--accent); }
 .form-section > .err:empty { min-height: 0; margin-top: -16px; }
 .chip.this-device { padding: 1px 8px; font-size: 11.5px; color: var(--text2); vertical-align: 1px; }
+.section-head { align-items: center; gap: 10px; }
+.section-count { font-weight: 500; }
+.devices-more { padding-top: 4px; }
 /* Settings on tablets and phones: the section nav is a one-line strip; on
    phones the Users/Devices tables (.tbl.stack) become one block per row. */
 @media (max-width: 900px) {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"unicode"
@@ -325,24 +326,56 @@ func (s *Store) DeviceKeys(deviceID string) (keys []string, users []int64, err e
 	if !validDeviceID(deviceID) {
 		return nil, nil, errBadDeviceID
 	}
-	rows, err := s.db.Query(`SELECT token,user_id,last_seen FROM tokens WHERE substr(token,1,?)=?`, DeviceIDLen, deviceID)
+	rows, err := s.db.Query(`SELECT token,user_id,created_at,last_seen FROM tokens WHERE substr(token,1,?)=?`, DeviceIDLen, deviceID)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var k string
-		var uid, seen int64
-		if err := rows.Scan(&k, &uid, &seen); err != nil {
+		var uid, created, seen int64
+		if err := rows.Scan(&k, &uid, &created, &seen); err != nil {
 			return nil, nil, err
 		}
-		// Sessions expire after 90 days idle, as TokenUser has it.
-		if now()-seen > 90*86400 {
+		if sessionExpired(created, seen, now()) {
 			continue
 		}
 		keys, users = append(keys, k), append(users, uid)
 	}
 	return keys, users, rows.Err()
+}
+
+// Sessions expire when unused for a while: 90 days for a device in regular
+// use, 30 for one that was never used again after the day it signed in (a
+// one-off sign-in, or a script's).
+const (
+	sessionIdle       = 90 * 86400
+	sessionIdleOneDay = 30 * 86400
+)
+
+// sessionExpired says whether a session created at created and last used at
+// seen has expired by t.
+func sessionExpired(created, seen, t int64) bool {
+	if seen-created < 86400 {
+		return t-seen > sessionIdleOneDay
+	}
+	return t-seen > sessionIdle
+}
+
+// expiredSQL matches the rows of tokens that sessionExpired says have
+// expired by the time bound to ?.
+var expiredSQL = fmt.Sprintf(`(? - last_seen > %d OR (last_seen - created_at < 86400 AND ? - last_seen > %d))`, sessionIdle, sessionIdleOneDay)
+
+// PruneSessions deletes expired sessions and returns how many went. They
+// are refused when used anyway; this keeps them off the devices lists and
+// out of the database.
+func (s *Store) PruneSessions() (int64, error) {
+	t := now()
+	res, err := s.db.Exec(`DELETE FROM tokens WHERE `+expiredSQL, t, t)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (s *Store) CreateToken(userID int64, client, ip string) (string, error) {
@@ -359,16 +392,15 @@ func (s *Store) TokenUser(token string) (*User, error) {
 		return nil, ErrNotFound
 	}
 	h := hashToken(token)
-	var uid, seen int64
-	err := s.db.QueryRow(`SELECT user_id,last_seen FROM tokens WHERE token=?`, h).Scan(&uid, &seen)
+	var uid, created, seen int64
+	err := s.db.QueryRow(`SELECT user_id,created_at,last_seen FROM tokens WHERE token=?`, h).Scan(&uid, &created, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	// Tokens expire after 90 days of inactivity.
-	if now()-seen > 90*86400 {
+	if sessionExpired(created, seen, now()) {
 		s.db.Exec(`DELETE FROM tokens WHERE token=?`, h)
 		return nil, ErrNotFound
 	}
@@ -413,10 +445,14 @@ func (s *Store) tokens(userID int64) ([]TokenInfo, error) {
 	}
 	defer rows.Close()
 	var out []TokenInfo
+	n := now()
 	for rows.Next() {
 		var t TokenInfo
 		if err := rows.Scan(&t.Prefix, &t.UserID, &t.UserName, &t.Created, &t.LastSeen, &t.Client, &t.IP); err != nil {
 			return nil, err
+		}
+		if sessionExpired(t.Created, t.LastSeen, n) {
+			continue // refused when used; pruned within the hour
 		}
 		out = append(out, t)
 	}
