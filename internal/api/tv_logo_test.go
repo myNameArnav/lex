@@ -116,6 +116,9 @@ func TestLogoAddresses(t *testing.T) {
 		{"192.168.1.20", true, true},
 		{"fd00::1", false, false},
 		{"224.0.0.1", true, false},
+		{"100.101.102.103", false, false}, // Tailscale / carrier NAT
+		{"100.101.102.103", true, true},
+		{"100.128.0.1", false, true}, // just outside 100.64.0.0/10
 	} {
 		if got := logoIPAllowed(net.ParseIP(c.ip), c.private); got != c.want {
 			t.Errorf("logoIPAllowed(%s, private=%v) = %v", c.ip, c.private, got)
