@@ -312,7 +312,7 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
 /* Icon wrappers collapse to the svg box so icons sit on the button's centre line. */
 .btn > span, .menu button > span { display: inline-flex; }
 
-input[type=text], input[type=password], input[type=number], input[type=search], select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=search], input[type=time], select, textarea {
   background: var(--bg2); border: 1px solid var(--line-strong); border-radius: 8px; height: 38px; padding: 0 12px;
   min-width: 0; transition: border-color .15s;
 }
@@ -347,7 +347,7 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 .spinner.sm { width: 16px; height: 16px; border-width: 2px; flex: none; }
 @media (pointer: coarse) {
   /* iOS zooms into any focused control under 16px. */
-  input[type=text], input[type=password], input[type=number], input[type=search], select, textarea { font-size: 16px; }
+  input[type=text], input[type=password], input[type=number], input[type=search], input[type=time], select, textarea { font-size: 16px; }
   /* Touch targets. The ≤600px two-row top bar still fits: 6 + 40 + 4 + 40 + 6 < 100. */
   .btn.sm { height: 40px; padding: 0 14px; }
   .btn.icon.sm { width: 40px; }
