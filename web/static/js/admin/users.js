@@ -3,7 +3,7 @@
 import { h, modal, confirmDialog, fmtDate, fmtDateShort, timeAgo, run } from '../ui.js';
 import { api } from '../api.js';
 import { state, refreshSoft, setLeaveGuard, focusAfterRoute } from '../app.js';
-import { PW_RULE, PW_MSG, pwLength } from './account.js';
+import { PW_RULE, PW_MSG, pwLength, deviceRows } from './account.js';
 import { field, toggleRow, formActions, formErrors, submitInline, actionsTh } from './forms.js';
 
 /** @typedef {import('../../../types/api.gen').User} User */
@@ -148,11 +148,12 @@ export async function devicesSection() {
     if (next) focusAfterRoute(`device-${next.prefix}`);
     refreshSoft();
   };
-  return h('div', { class: 'form' }, h('div', { class: 'form-section' }, h('h2', null, 'Signed-in devices'),
-    h('div', { class: 'table-wrap' }, h('table', { class: 'tbl stack' }, h('tr', null, h('th', null, 'User'), h('th', null, 'Client'), h('th', null, 'IP'), h('th', null, 'Signed in'), h('th', null, 'Last seen'), actionsTh()),
-      devs.map((d) => h('tr', null, h('td', null, h('b', null, d.userName)),
-        h('td', { class: 'nowrap' }, d.client, d.current ? [' ', h('span', { class: 'chip this-device' }, 'This device')] : null),
-        h('td', { class: 'mono' }, d.ip), h('td', { class: 'nowrap', 'data-label': 'Signed in', title: fmtDate(d.created) }, fmtDateShort(d.created)), h('td', { class: 'nowrap', 'data-label': 'Last seen' }, timeAgo(d.lastSeen)),
-        h('td', null, h('div', { class: 'row wrap tbl-actions' }, h('button', { class: 'btn sm danger', dataset: { focusKey: `device-${d.prefix}` },
-          'aria-label': d.current ? 'Sign out here (this device)' : `Sign out ${d.userName} on ${d.client} (${d.ip})`, onclick: (e) => signOut(e, d) }, d.current ? 'Sign out here' : 'Sign out')))))))));
+  const { rows, more } = deviceRows('all-devices', devs, (d) => h('tr', null, h('td', null, h('b', null, d.userName)),
+    h('td', { class: 'nowrap' }, d.client, d.current ? [' ', h('span', { class: 'chip this-device' }, 'This device')] : null),
+    h('td', { class: 'mono' }, d.ip), h('td', { class: 'nowrap', 'data-label': 'Signed in', title: fmtDate(d.created) }, fmtDateShort(d.created)), h('td', { class: 'nowrap', 'data-label': 'Last seen' }, timeAgo(d.lastSeen)),
+    h('td', null, h('div', { class: 'row wrap tbl-actions' }, h('button', { class: 'btn sm', dataset: { focusKey: `device-${d.prefix}` },
+      'aria-label': d.current ? 'Sign out here (this device)' : `Sign out ${d.userName} on ${d.client} (${d.ip})`, onclick: (e) => signOut(e, d) }, d.current ? 'Sign out here' : 'Sign out')))));
+  return h('div', { class: 'form' }, h('div', { class: 'form-section' }, h('h2', null, 'Signed-in devices', h('span', { class: 'muted section-count' }, ` · ${devs.length}`)),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'tbl stack' }, h('tr', null, h('th', null, 'User'), h('th', null, 'Client'), h('th', null, 'IP'), h('th', null, 'Signed in'), h('th', null, 'Last seen'), actionsTh()), rows)),
+    more));
 }

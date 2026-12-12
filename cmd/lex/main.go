@@ -295,14 +295,20 @@ func main() {
 		}
 	}()
 
-	// Playback history older than the retention setting goes once at
-	// startup and then hourly (history_started keeps the delete cheap).
+	// Playback history older than the retention setting, and expired
+	// sign-in sessions, go once at startup and then hourly
+	// (history_started keeps the history delete cheap).
 	go func() {
 		prune := func() {
 			if n, err := st.PruneHistory(st.Config().HistoryRetentionDays); err != nil {
 				log.Warnf("prune history: %v", err)
 			} else if n > 0 {
 				log.Infof("pruned %d plays older than %d days from history", n, st.Config().HistoryRetentionDays)
+			}
+			if n, err := st.PruneSessions(); err != nil {
+				log.Warnf("prune sessions: %v", err)
+			} else if n > 0 {
+				log.Infof("signed out %d unused sessions", n)
 			}
 		}
 		prune()
