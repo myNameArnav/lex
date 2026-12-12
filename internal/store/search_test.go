@@ -192,3 +192,69 @@ func TestListProjections(t *testing.T) {
 		t.Fatalf("Children = %+v", all)
 	}
 }
+
+// Search returns, per kind, what the three ListItems calls it replaced
+// returned, and NoTotal lists the same page.
+func TestSearchMatchesListItems(t *testing.T) {
+	st := testStore(t)
+	searchFixture(t, st)
+	for _, q := range []string{
+		`INSERT INTO items(id,library_id,kind,show_id,parent_id,title,sort_title,premiere,added_at,updated_at) VALUES
+			(20,1,'show',0,NULL,'Jeff Talks','jeff talks','',0,0),
+			(21,1,'season',20,20,'Season 1','season 1','',0,0),
+			(22,1,'episode',20,21,'Jeff Returns','jeff returns','2020-02-01',0,0),
+			(23,1,'episode',20,21,'A Day With Jeff','a day with jeff','2020-01-01',0,0),
+			(24,1,'episode',20,21,'Starlight','starlight','2019-01-01',0,0)`,
+	} {
+		if _, err := st.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(items []*Item) []int64 {
+		var out []int64
+		for _, it := range items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	for _, term := range []string{"jeff", "star", "pider", "talks", "nothing at all", "o", "%"} {
+		for _, limit := range []int{40, 1} {
+			res, err := st.Search(0, term, limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string][]int64{
+				"movie":   listIDs(t, st, 0, ListQuery{Kind: "movie", Search: term, Limit: limit}),
+				"show":    listIDs(t, st, 0, ListQuery{Kind: "show", Search: term, Limit: limit}),
+				"episode": listIDs(t, st, 0, ListQuery{Kind: "episode", Search: term, Sort: "premiere", Limit: limit}),
+			}
+			got := map[string][]int64{"movie": ids(res.Movies), "show": ids(res.Shows), "episode": ids(res.Episodes)}
+			for k := range want {
+				if !slices.Equal(got[k], want[k]) {
+					t.Errorf("Search(%q, %d) %ss = %v, ListItems = %v", term, limit, k, got[k], want[k])
+				}
+			}
+		}
+	}
+	for _, q := range []ListQuery{{Search: "jeff"}, {Search: "pider"}, {Sort: "latest", Desc: true, Limit: 3}} {
+		with := listIDs(t, st, 0, q)
+		q.NoTotal = true
+		items, total, err := st.ListItems(0, q)
+		if err != nil || total != 0 || !slices.Equal(ids(items), with) {
+			t.Errorf("NoTotal %+v: %v total %d err %v, want %v", q, ids(items), total, err, with)
+		}
+	}
+}
+
+func TestLibraryPaths(t *testing.T) {
+	st := testStore(t)
+	if _, err := st.CreateLibrary("Movies", "movies", []string{"/a", "/b"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateLibrary("Shows", "shows", []string{"/c"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.LibraryPaths(); err != nil || !slices.Equal(got, []string{"/a", "/b", "/c"}) {
+		t.Errorf("LibraryPaths = %v, %v", got, err)
+	}
+}

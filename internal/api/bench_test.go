@@ -181,6 +181,8 @@ func BenchmarkLibraryEndpoints(b *testing.B) {
 		{"search-common", "/api/search?q=star"},
 		{"search-two-words", "/api/search?q=dark+river"},
 		{"search-rare", "/api/search?q=empire+ghost+house"},
+		{"search-nomatch", "/api/search?q=zebra"},
+		{"libraries", "/api/libraries"},
 		{"detail-episode", fmt.Sprintf("/api/items/%d", ep)},
 		{"detail-show", fmt.Sprintf("/api/items/%d", show)},
 		{"season-children", fmt.Sprintf("/api/items/%d/children", season)},

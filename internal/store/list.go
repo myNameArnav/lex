@@ -17,6 +17,9 @@ type ListQuery struct {
 	Limit     int
 	Offset    int
 	Seed      int64 // sort=random: a non-zero seed gives a stable order across pages
+	// NoTotal skips counting the matches (ListItems returns 0 for the
+	// total), for rows that show one page and no count.
+	NoTotal bool
 }
 
 // listConds is the WHERE conditions (and their arguments) for q's kind,
@@ -80,19 +83,34 @@ func (s *Store) ListItems(uid int64, q ListQuery) ([]*Item, int, error) {
 		}
 	}
 	where := "WHERE " + strings.Join(conds, " AND ")
-	var total int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM items i LEFT JOIN user_data ud ON ud.item_id=i.id AND ud.user_id=:uid `+where, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	if total == 0 && fts != "" {
+	toLike := func() {
 		fts = ""
 		conds[searchAt] = likeCond
 		args = append(args, sql.Named("q", likePattern(q.Search)))
 		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+	var total int
+	if !q.NoTotal {
 		if err := s.db.QueryRow(`SELECT COUNT(*) FROM items i LEFT JOIN user_data ud ON ud.item_id=i.id AND ud.user_id=:uid `+where, args...).Scan(&total); err != nil {
 			return nil, 0, err
 		}
+		if total == 0 && fts != "" {
+			toLike()
+			if err := s.db.QueryRow(`SELECT COUNT(*) FROM items i LEFT JOIN user_data ud ON ud.item_id=i.id AND ud.user_id=:uid `+where, args...).Scan(&total); err != nil {
+				return nil, 0, err
+			}
+		}
 	}
+	items, err := s.listPage(q, where, fts, args)
+	if err == nil && q.NoTotal && len(items) == 0 && fts != "" && q.Offset == 0 {
+		toLike()
+		items, err = s.listPage(q, where, fts, args)
+	}
+	return items, total, err
+}
+
+// listPage runs ListItems' select for q's sort and page.
+func (s *Store) listPage(q ListQuery, where, fts string, args []any) ([]*Item, error) {
 	dir := "ASC"
 	if q.Desc {
 		dir = "DESC"
@@ -128,8 +146,7 @@ func (s *Store) ListItems(uid int64, q ListQuery) ([]*Item, int, error) {
 		q.Limit = 500
 	}
 	where += fmt.Sprintf(" ORDER BY %s LIMIT %d OFFSET %d", order, q.Limit, q.Offset)
-	items, err := s.queryItemsUD(udSelectCols(cardCols, where), args...)
-	return items, total, err
+	return s.queryItemsUD(udSelectCols(cardCols, where), args...)
 }
 
 // LetterCounts counts the titles a title-sorted ListItems with q's kind,

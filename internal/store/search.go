@@ -105,3 +105,78 @@ func ftsQuery(term string) string {
 
 // ftsTitleQuery limits an ftsQuery to the title columns.
 func ftsTitleQuery(q string) string { return "{title original_title} : (" + q + ")" }
+
+// SearchResults is what a search finds, by kind: movies and shows by title
+// (matching titles first), episodes by air date.
+type SearchResults struct {
+	Movies, Shows, Episodes []*Item
+}
+
+// Search finds up to limit movies, shows and episodes each that user uid
+// may see, ordered as ListItems would list each kind. It matches the index
+// once for all three kinds; the kinds that finds nothing of are matched by
+// substring, again in one query (ListItems' fallback). No counts are made.
+func (s *Store) Search(uid int64, term string, limit int) (SearchResults, error) {
+	var res SearchResults
+	if strings.TrimSpace(term) == "" {
+		return res, nil
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	args := []any{sql.Named("uid", uid), sql.Named("lim", limit)}
+	fts := ftsQuery(term)
+	match, titleFirst := likeCond, ""
+	if fts != "" {
+		match, titleFirst = ftsCond, ftsTitleFirst
+		args = append(args, sql.Named("fts", fts), sql.Named("ftstitle", ftsTitleQuery(fts)))
+	} else {
+		args = append(args, sql.Named("q", likePattern(term)))
+	}
+	run := func(match, titleFirst, kinds string) ([]*Item, error) {
+		// Rank within each kind as ListItems would order it, keep the first
+		// limit of each, and return them kind by kind in that order.
+		order := `CASE WHEN i.kind='episode' THEN i.premiere END, i.sort_title`
+		if titleFirst != "" {
+			order = titleFirst + ", " + order
+		}
+		ranked := `WITH r AS (SELECT i.id, ROW_NUMBER() OVER (PARTITION BY i.kind ORDER BY ` + order + `) n
+			FROM items i WHERE ` + match + ` AND ` + libAccess + ` AND i.kind IN (` + kinds + `)
+				AND (i.kind='episode' OR i.parent_id IS NULL))
+		`
+		// Within a kind, the same order as the ranking.
+		where := `WHERE i.id IN (SELECT id FROM r WHERE n<=:lim) ORDER BY ` + order
+		return s.queryItemsUD(ranked+udSelectCols(cardCols, where), args...)
+	}
+	split := func(items []*Item) {
+		for _, it := range items {
+			switch it.Kind {
+			case "movie":
+				res.Movies = append(res.Movies, it)
+			case "show":
+				res.Shows = append(res.Shows, it)
+			case "episode":
+				res.Episodes = append(res.Episodes, it)
+			}
+		}
+	}
+	items, err := run(match, titleFirst, `'movie','show','episode'`)
+	if err != nil || fts == "" {
+		split(items)
+		return res, err
+	}
+	split(items)
+	// Kinds the index found nothing of: substring match, in one query.
+	var missing []string
+	for kind, got := range map[string][]*Item{"movie": res.Movies, "show": res.Shows, "episode": res.Episodes} {
+		if len(got) == 0 {
+			missing = append(missing, "'"+kind+"'")
+		}
+	}
+	if len(missing) > 0 {
+		args = append(args, sql.Named("q", likePattern(term)))
+		items, err = run(likeCond, "", strings.Join(missing, ","))
+		split(items)
+	}
+	return res, err
+}
