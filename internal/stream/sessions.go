@@ -300,18 +300,73 @@ func (m *Manager) AddBytes(s *Session, n int) {
 	m.mu.Unlock()
 }
 
-// DiskBound reports whether an open stream of another file than fileID is
-// mostly waiting on the disk (DiskWait), so background disk work (the
-// media cache copying fileID) can wait for it.
-func (m *Manager) DiskBound(fileID int64) bool {
+// DiskBound reports whether playback of a file other than fileID is
+// reading the disk, so background disk work (the media cache copying
+// fileID) should wait for it: a direct stream mostly waiting on the disk
+// (DiskWait), or a remux, transcode or HLS stream whose ffmpeg reads a
+// file that onDisk reports is read from the slow disk (not yet cached).
+// Those streams aren't timed, and an ffmpeg reading ahead competes with
+// the copy for the same drive as much as a waiting direct stream does.
+func (m *Manager) DiskBound(fileID int64, onDisk func(fileID int64) bool) bool {
+	var ffmpegReads []int64
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	now := time.Now()
 	for _, s := range m.m {
-		if s.active > 0 && s.DiskWait >= 0.5 && s.FileID != fileID {
+		if s.FileID == fileID || s.Live {
+			continue
+		}
+		if s.active > 0 && s.DiskWait >= 0.5 {
+			m.mu.Unlock()
+			return true
+		}
+		if !s.Paused && m.readsViaFFmpeg(s, now) {
+			ffmpegReads = append(ffmpegReads, s.FileID)
+		}
+	}
+	m.mu.Unlock()
+	if onDisk == nil {
+		return false
+	}
+	for _, id := range ffmpegReads {
+		if onDisk(id) {
 			return true
 		}
 	}
 	return false
+}
+
+// readsViaFFmpeg reports whether ffmpeg reads s's file (m.mu held): a
+// remux or transcode job still running, or an HLS stream fetched lately.
+func (m *Manager) readsViaFFmpeg(s *Session, now time.Time) bool {
+	if s.job != nil {
+		select {
+		case <-s.job.Done():
+		default:
+			return true
+		}
+	}
+	return s.HLS && now.Unix()-s.LastSeen <= 30
+}
+
+// Playing reports whether a session plays fileID and, for one whose reads
+// the server doesn't see (ffmpeg reading the file for a remux, transcode
+// or HLS stream), where it plays in seconds; pos is -1 otherwise.
+func (m *Manager) Playing(fileID int64) (pos float64, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pos = -1
+	var seen int64
+	now := time.Now()
+	for _, s := range m.m {
+		if s.FileID != fileID || s.Live {
+			continue
+		}
+		ok = true
+		if s.LastSeen >= seen && m.readsViaFFmpeg(s, now) {
+			pos, seen = s.Position, s.LastSeen
+		}
+	}
+	return pos, ok
 }
 
 // Health is how fast the server is sending the session's stream (bytes/s)

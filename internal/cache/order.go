@@ -2,7 +2,9 @@ package cache
 
 import (
 	"cmp"
+	"os"
 	"slices"
+	"time"
 
 	"lex/internal/store"
 )
@@ -123,11 +125,75 @@ func (c *Cache) Reading(f *store.File, off, length int64) {
 	if job == nil || job.FileID != f.ID || job.Size != f.Size || job.state == nil {
 		return
 	}
+	if c.moveLocked(job, off) {
+		c.log.Infof("cache: copy of %s moves to %d MB, where playback reads", job.Name, off>>20)
+	}
+}
+
+// moveLocked moves the copy to off unless that part is copied, behind the
+// copy or about to be reached anyway (c.mu held).
+func (c *Cache) moveLocked(job *Job, off int64) bool {
 	s := job.state
 	if s.covered(off) > 0 || off < s.cursor || off-s.cursor < jumpNear || off >= job.Size {
-		return
+		return false
 	}
 	s.jump = off / chunk * chunk
 	s.moves++
-	c.log.Infof("cache: copy of %s moves to %d MB, where playback reads", job.Name, off>>20)
+	return true
+}
+
+// followEvery is how often a copy checks whether its file is being played.
+const followEvery = 5 * time.Second
+
+// follow reports whether job's file is being played and, if a remux,
+// transcode or HLS stream plays it (ffmpeg reads the original, unseen by
+// Reading), moves the copy to that stream's position, estimated from the
+// file's average bitrate: the copy then reads the same part of the drive
+// as ffmpeg instead of seeking away from it.
+func (c *Cache) follow(job *Job) bool {
+	if c.Playing == nil {
+		return false
+	}
+	pos, ok := c.Playing(job.FileID)
+	if !ok || pos < 0 || job.dur <= 0 {
+		return ok
+	}
+	off := int64(pos / job.dur * float64(job.Size))
+	c.mu.Lock()
+	moved := job.state != nil && c.moveLocked(job, off)
+	c.mu.Unlock()
+	if moved {
+		c.log.Infof("cache: copy of %s moves to %d MB, where playback is (%.0fs)", job.Name, off>>20, pos)
+	}
+	return true
+}
+
+// dropEvery is how much a copy writes between page cache drops.
+const dropEvery = 16 << 20
+
+// pageDropper collects the ranges a copy has written and, every dropEvery
+// bytes, drops them from the page cache (dropPages). Used by the copy's
+// goroutine only.
+type pageDropper struct {
+	src, dst *os.File
+	spans    []span
+	n        int64
+}
+
+func (d *pageDropper) add(start, end int64) {
+	if l := len(d.spans); l > 0 && d.spans[l-1].end == start {
+		d.spans[l-1].end = end
+	} else {
+		d.spans = append(d.spans, span{start, end})
+	}
+	if d.n += end - start; d.n >= dropEvery {
+		d.flush()
+	}
+}
+
+func (d *pageDropper) flush() {
+	for _, sp := range d.spans {
+		dropPages(d.src, d.dst, sp.start, sp.end-sp.start)
+	}
+	d.spans, d.n = d.spans[:0], 0
 }

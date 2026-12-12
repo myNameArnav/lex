@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -109,7 +110,7 @@ func TestFailedExtractionIsNotCached(t *testing.T) {
 		{Index: 3, Type: "subtitle", Codec: "ass", TextSub: true},
 	}}}
 	s := NewSubs(t.TempDir(), fakeFFmpeg(t, "1"), "ffprobe", logx.New(10, false))
-	if err := s.extractAll(f); err == nil {
+	if err := s.extractAll(context.Background(), f, nil); err == nil {
 		t.Fatal("failed extraction reported success")
 	}
 	ents, _ := os.ReadDir(s.dir)
@@ -118,7 +119,7 @@ func TestFailedExtractionIsNotCached(t *testing.T) {
 	}
 
 	s.ffmpeg = fakeFFmpeg(t, "0")
-	if err := s.extractAll(f); err != nil {
+	if err := s.extractAll(context.Background(), f, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(s.cachePath(f, 2)) || !exists(s.cachePathExt(f, 3, "ass")) {

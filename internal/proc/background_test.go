@@ -50,3 +50,17 @@ func TestAcquireDiskOneAtATime(t *testing.T) {
 	}
 	r2()
 }
+
+// A background job stops soon after yield asks it to.
+func TestRunBackgroundYields(t *testing.T) {
+	defer func(d time.Duration) { YieldEvery = d }(YieldEvery)
+	YieldEvery = 50 * time.Millisecond
+	start := time.Now()
+	err := RunBackground(exec.Command("sh", "-c", `while :; do echo progress=continue >&3; sleep 0.05; done`), time.Minute, func() bool { return time.Since(start) > 200*time.Millisecond })
+	if !errors.Is(err, ErrYielded) {
+		t.Fatalf("err = %v, want ErrYielded", err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("took %s to stop", d)
+	}
+}

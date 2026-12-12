@@ -1,8 +1,11 @@
 package intro
 
 import (
+	"context"
 	"math/rand"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"lex/internal/store"
 )
@@ -167,5 +170,43 @@ func TestPass(t *testing.T) {
 		if c[0] == 2 {
 			t.Fatalf("episode 2 compared again: %v", compared)
 		}
+	}
+}
+
+// While something plays, only files read from the SSD cache are
+// fingerprinted; others wait for playback to end.
+func TestPlaybackGate(t *testing.T) {
+	defer func(d time.Duration) { pollEvery = d }(pollEvery)
+	pollEvery = 10 * time.Millisecond
+	var busy atomic.Bool
+	busy.Store(true)
+	d := &Detector{Busy: busy.Load, Resolve: func(f *store.File) string {
+		if f.ID == 2 {
+			return "/ssd/2.mkv"
+		}
+		return f.Path
+	}}
+	hdd, ssd := &store.File{ID: 1, Path: "/hdd/1.mkv"}, &store.File{ID: 2, Path: "/hdd/2.mkv"}
+	if d.canRun(hdd) || !d.canRun(ssd) {
+		t.Fatalf("busy: canRun(hdd)=%v canRun(ssd)=%v", d.canRun(hdd), d.canRun(ssd))
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		busy.Store(false)
+	}()
+	if !d.waitTurn(context.Background(), hdd) {
+		t.Fatal("waitTurn gave up")
+	}
+	if busy.Load() {
+		t.Fatal("waitTurn returned while playback was on")
+	}
+	if d.Status().Paused {
+		t.Fatal("still paused after playback ended")
+	}
+	busy.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if d.waitTurn(ctx, hdd) {
+		t.Fatal("waitTurn ran during playback")
 	}
 }

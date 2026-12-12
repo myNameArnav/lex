@@ -3,10 +3,8 @@ package stream
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"fmt"
 	"strings"
-	"time"
 	"unicode"
 
 	"lex/internal/store"
@@ -165,62 +163,4 @@ func (s *Subs) Extracted(f *store.File, idx int) bool {
 		return true
 	}
 	return exists(s.cachePathExt(f, idx, "ass"))
-}
-
-// Index extracts the embedded text subtitles of files one at a time in the
-// background (for searching a whole show). While something is playing it
-// only reads files from the SSD cache, like trickplay, so the hard drive
-// stays free for playback.
-func (s *Subs) Index(files []*store.File) {
-	s.mu.Lock()
-	if s.indexQ == nil {
-		s.indexQ = map[int64]*store.File{}
-	}
-	for _, f := range files {
-		if _, ok := s.indexQ[f.ID]; !ok {
-			s.indexQ[f.ID] = f
-			s.indexOrder = append(s.indexOrder, f.ID)
-		}
-	}
-	start := !s.indexing && len(s.indexQ) > 0
-	s.indexing = s.indexing || start
-	s.mu.Unlock()
-	if start {
-		go s.indexLoop()
-	}
-}
-
-// Indexing reports whether f is waiting for (or in) background extraction.
-func (s *Subs) Indexing(fileID int64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.indexQ[fileID]
-	return ok
-}
-
-func (s *Subs) indexLoop() {
-	for {
-		s.mu.Lock()
-		var f *store.File
-		for len(s.indexOrder) > 0 && f == nil {
-			f = s.indexQ[s.indexOrder[0]]
-			s.indexOrder = s.indexOrder[1:]
-		}
-		if f == nil {
-			s.indexing = false
-			s.indexQ = nil
-			s.mu.Unlock()
-			return
-		}
-		s.mu.Unlock()
-		for s.Busy != nil && s.Busy() && (s.Resolve == nil || s.Resolve(f) == f.Path) {
-			time.Sleep(15 * time.Second)
-		}
-		if err := s.run(context.Background(), fmt.Sprintf("emb-%d", f.ID), func() error { return s.extractAll(f) }); err != nil {
-			s.log.Errorf("subtitle index %d: %v", f.ID, err)
-		}
-		s.mu.Lock()
-		delete(s.indexQ, f.ID)
-		s.mu.Unlock()
-	}
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -33,8 +34,8 @@ type Subs struct {
 	flight  map[string]*extraction
 	// Resolve maps a file to the path to read (e.g. an SSD cache copy).
 	Resolve func(*store.File) string
-	// Busy reports playback in progress; background indexing (Index) then
-	// leaves the hard drive alone.
+	// Busy reports playback in progress; background extraction (Prefetch,
+	// Index) then leaves the hard drive alone (see subs_background.go).
 	Busy func() bool
 
 	indexQ     map[int64]*store.File // guarded by mu
@@ -45,6 +46,9 @@ type Subs struct {
 type extraction struct {
 	done chan struct{}
 	err  error
+	// cancel stops a background extraction (nil for one a viewer asked
+	// for), so a viewer's request can take over at full priority.
+	cancel context.CancelFunc
 }
 
 func NewSubs(dir, ffmpeg, ffprobe string, log *logx.Logger) *Subs {
@@ -351,8 +355,10 @@ func sidecarKey(path string, st os.FileInfo) string {
 	return hex.EncodeToString(h[:6])
 }
 
-// Prefetch starts extracting embedded text subtitles in the background so
-// they're ready when the viewer turns them on.
+// Prefetch extracts embedded text subtitles in the background (ahead of
+// any queued indexing) so they're ready when the viewer turns them on. Like
+// all background extraction it leaves the hard drive to playback (see
+// subs_background.go); a track turned on meanwhile is extracted at once.
 func (s *Subs) Prefetch(f *store.File) {
 	if f.Info == nil {
 		return
@@ -363,10 +369,9 @@ func (s *Subs) Prefetch(f *store.File) {
 			need = true
 		}
 	}
-	if !need {
-		return
+	if need {
+		s.enqueue([]*store.File{f}, true)
 	}
-	go s.run(context.Background(), fmt.Sprintf("emb-%d", f.ID), func() error { return s.extractAll(f) })
 }
 
 // run de-duplicates concurrent work under key and waits for it (or ctx).
@@ -386,17 +391,49 @@ func (s *Subs) start(key string, fn func() error) *extraction {
 	defer s.mu.Unlock()
 	e, ok := s.flight[key]
 	if !ok {
-		e = &extraction{done: make(chan struct{})}
-		s.flight[key] = e
-		go func() {
-			e.err = fn()
-			s.mu.Lock()
-			delete(s.flight, key)
-			s.mu.Unlock()
-			close(e.done)
-		}()
+		e = s.startLocked(key, fn, nil)
 	}
 	return e
+}
+
+// startLocked runs fn under key (s.mu held; nothing runs under key yet).
+// cancel is set for background work.
+func (s *Subs) startLocked(key string, fn func() error, cancel context.CancelFunc) *extraction {
+	e := &extraction{done: make(chan struct{}), cancel: cancel}
+	s.flight[key] = e
+	go func() {
+		e.err = fn()
+		s.mu.Lock()
+		delete(s.flight, key)
+		s.mu.Unlock()
+		close(e.done)
+	}()
+	return e
+}
+
+func embKey(f *store.File) string { return fmt.Sprintf("emb-%d", f.ID) }
+
+// extractNow extracts f's embedded text tracks for a viewer who asked for
+// one: at once and at normal priority. A background extraction of the
+// same file is stopped and redone here, rather than waited for at the
+// lowest priority or behind playback.
+func (s *Subs) extractNow(f *store.File) *extraction {
+	key := embKey(f)
+	for {
+		s.mu.Lock()
+		e, ok := s.flight[key]
+		if !ok {
+			e = s.startLocked(key, func() error { return s.extractAll(context.Background(), f, nil) }, nil)
+		}
+		if e.cancel == nil {
+			s.mu.Unlock()
+			return e
+		}
+		cancel := e.cancel
+		s.mu.Unlock()
+		cancel()
+		<-e.done
+	}
 }
 
 // embeddedPath is where extraction writes an embedded text track: the raw
@@ -444,7 +481,7 @@ func (s *Subs) Serve(ctx context.Context, f *store.File, idx int, format string,
 	if exists(src) {
 		return finish()
 	}
-	e := s.start(fmt.Sprintf("emb-%d", f.ID), func() error { return s.extractAll(f) })
+	e := s.extractNow(f)
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
@@ -514,7 +551,11 @@ func cutAt(b []byte, sep string) []byte {
 	return nil
 }
 
-func (s *Subs) extractAll(f *store.File) error {
+// extractAll extracts every embedded text track of f not extracted yet,
+// in one read of the file. With yield set it runs as background work:
+// lowest CPU and I/O priority, and stopped (proc.ErrYielded) as soon as
+// yield reports that playback needs the disk. Cancelling ctx stops it too.
+func (s *Subs) extractAll(ctx context.Context, f *store.File, yield func() bool) error {
 	src := f.Path
 	if s.Resolve != nil {
 		src = s.Resolve(f)
@@ -550,16 +591,18 @@ func (s *Subs) extractAll(f *store.File) error {
 		return nil
 	}
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.ffmpeg, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return err
+	var err error
+	if yield != nil {
+		err = proc.RunYielding(cmd, yield)
+	} else if err = cmd.Start(); err == nil {
+		proc.Nice(cmd.Process.Pid, 5)
+		err = cmd.Wait()
 	}
-	proc.Nice(cmd.Process.Pid, 5)
-	err := cmd.Wait()
 	// A failed or timed-out run leaves truncated tracks; caching those would
 	// make them look complete forever.
 	for _, o := range outs {
@@ -568,6 +611,12 @@ func (s *Subs) extractAll(f *store.File) error {
 		} else {
 			os.Remove(o.tmp)
 		}
+	}
+	if errors.Is(err, proc.ErrYielded) {
+		return err
+	}
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return context.Canceled
 	}
 	if err != nil {
 		return fmt.Errorf("subtitle extraction failed: %v %s", err, strings.TrimSpace(stderr.String()))

@@ -124,6 +124,7 @@ func main() {
 	tricks.Resolve = mediaCache.Peek
 	tricks.Busy = func() bool { return sessions.Active() > 0 }
 	subs.Busy = tricks.Busy
+	intros.Busy = tricks.Busy
 	tricks.HWDecode = func() bool { return st.Config().HWDecode && ff.HEVCHWDecode }
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}
@@ -147,7 +148,12 @@ func main() {
 	// whatever that missed.
 	scanner.OnFileChanged = srv.FileChanged
 	mediaCache.OnCached = srv.FileCached
-	mediaCache.Contended = sessions.DiskBound
+	// The copy waits while another file plays from the hard drive, and
+	// follows the position of a remux or HLS stream of the file it copies.
+	mediaCache.Contended = func(fileID int64) bool {
+		return sessions.DiskBound(fileID, func(id int64) bool { return !mediaCache.IsCached(id) })
+	}
+	mediaCache.Playing = sessions.Playing
 	mediaCache.RequireSeparateDisk = true
 	scanner.OnDone = func() {
 		srv.SweepDerived()
