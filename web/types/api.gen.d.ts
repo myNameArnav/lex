@@ -513,6 +513,7 @@ export interface Progress {
   updated: number;
   cpu: number;
   throttled: boolean;
+  suspended?: boolean;
   exited: boolean;
   error?: string;
 }

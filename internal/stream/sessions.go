@@ -92,6 +92,7 @@ type Session struct {
 	wasPlayed bool // the item's watched state before this session marked it
 	lastPos   float64
 	lastBeat  time.Time
+	beats     int         // heartbeats received
 	active    int         // open HTTP responses
 	jobMu     *sync.Mutex // serialises seeks/replacements for this session
 	ended     chan struct{}
@@ -419,6 +420,7 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	}
 	stuck, resumed := s.watchProgress(now, pos, paused)
 	s.lastPos, s.lastBeat = pos, now
+	s.beats++
 	s.Position, s.Paused, s.Client_, s.LastSeen = pos, paused, cs, now.Unix()
 	user, title, method, client := s.UserName, s.Title, s.Method, s.Client
 	m.mu.Unlock()
@@ -837,6 +839,7 @@ func (m *Manager) loop() {
 				saves = append(saves, estSave{s, pos})
 			}
 		}
+		m.paceJobsLocked(now)
 		m.mu.Unlock()
 		for _, e := range saves {
 			m.savePosition(e.s, e.pos)
