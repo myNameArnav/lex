@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 // Load shortcuts.js against stub modules and capture its keydown handler.
-async function fixture({ shortcuts = true, playerOpen = false, playing = false, liveTv = false } = {}) {
+async function fixture({ shortcuts = true, playerOpen = false, playing = false, liveTv = false, kind = 'vod' } = {}) {
   const calls = { search: 0, go: [], modals: [], paused: 0, resumed: 0, clicks: 0 };
   let keydown = null;
   const document = {
@@ -23,6 +23,7 @@ async function fixture({ shortcuts = true, playerOpen = false, playing = false, 
     },
     './player-loader.js': {
       isPlayerOpen: () => playerOpen,
+      playerKind: () => (playerOpen ? kind : null),
       pauseForOverlay: () => { if (!playing) return () => {}; calls.paused++; return () => { calls.resumed++; }; },
     },
     './prefs.js': { prefs: { get: (k) => (k === 'shortcuts' ? shortcuts : undefined) } },
@@ -94,6 +95,22 @@ test('the in-player sheet lists only player keys and pauses playback', async () 
   assert.equal(calls.resumed, 0);
   calls.modals.at(-1).close();
   assert.equal(calls.resumed, 1);
+});
+
+test('on Live TV the sheet leaves out the keys that only work on a file', async () => {
+  for (const kind of ['live', 'stream']) {
+    const { press, sheet } = await fixture({ playerOpen: true, kind });
+    press('?');
+    const rows = sheet().rows[0];
+    for (const vodOnly of ['Skip back', 'Skip forward', 'Jump to 0% – 90%', 'Start / near the end', 'Skip intro / credits', 'Next episode']) assert.ok(!rows.includes(vodOnly), `${kind}: ${vodOnly}`);
+    assert.ok(rows.includes('Next channel') && rows.includes('Channel up / down') && rows.includes('Channel list'), rows.join(', '));
+    // An internet channel has no tracks to choose.
+    assert.equal(rows.includes('Subtitles'), kind === 'live');
+  }
+  const vod = await fixture({ playerOpen: true });
+  vod.press('?');
+  const rows = vod.sheet().rows[0];
+  assert.ok(rows.includes('Next episode') && rows.includes('Next / previous chapter') && !rows.includes('Channel list'), rows.join(', '));
 });
 
 test('g then t opens Live TV only while it is turned on', async () => {

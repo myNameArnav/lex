@@ -1156,6 +1156,8 @@ select:disabled { opacity: .5; cursor: default; }
 .p-time { font-variant-numeric: tabular-nums; font-size: 13.5px; margin: 0 10px; white-space: nowrap; color: rgba(255,255,255,.9); }
 .p-end { font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; cursor: pointer; }
 @media (hover: hover) { .p-end:hover { background: rgba(255,255,255,.12); } }
+/* Touch: a full-height target without moving the text around it. */
+@media (pointer: coarse) { .p-end { padding: 13px 6px; margin: -13px -6px; } }
 .p-ends { font-size: 12.5px; white-space: nowrap; color: rgba(255,255,255,.6); }
 .p-chap { font: inherit; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 28ch; margin-left: 8px; padding: 2px 6px; border: 0; border-radius: 4px; background: none; color: rgba(255,255,255,.85); cursor: pointer; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
 .p-chap:empty { display: none; }
@@ -1198,9 +1200,19 @@ select:disabled { opacity: .5; cursor: default; }
 .p-error > div { max-width: 520px; text-align: center; padding: 20px; display: grid; gap: 14px; justify-items: center; }
 .p-error .row { justify-content: center; }
 /* Subtitles would overlap the message and its buttons. */
+.p-error .p-err-details { position: relative; font-size: 13px; }
+.p-error .p-err-details summary { list-style: none; cursor: pointer; color: rgba(255,255,255,.6); padding: 4px 8px; border-radius: 6px; }
+.p-error .p-err-details summary::-webkit-details-marker { display: none; }
+@media (hover: hover) { .p-error .p-err-details summary:hover { color: #fff; background: rgba(255,255,255,.08); } }
+/* The raw text opens as a popover under Details, so the dialog doesn't move. */
+.p-error .p-err-details p { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 40px)); margin: 0; padding: 10px 12px; text-align: left; background: rgb(24,25,30); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,.55); color: rgba(255,255,255,.75); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.p-error .p-err-details p::before { content: ''; position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; margin-left: -5px; background: rgb(24,25,30); border: solid rgba(255,255,255,.12); border-width: 1px 0 0 1px; transform: rotate(45deg); }
 .player:has(.p-error) .p-subs, .player:has(.p-error) canvas.JASSUB, .player:has(.p-error) .p-pgs { visibility: hidden; }
 .p-menu { position: absolute; right: max(20px, var(--sar)); bottom: calc(90px + var(--sab)); width: 320px; max-height: min(70vh, calc(100% - 120px - var(--sab))); overflow: auto; overscroll-behavior: contain; background: rgba(24,25,30,.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.55); padding: 0 6px 6px; /* no top padding: scrolled rows can't show above the sticky header */ z-index: 4; font-size: 14px; animation: pm-in .14s ease-out; }
 @keyframes pm-in { from { opacity: 0; transform: translateY(6px) scale(.98) } to { opacity: 1; transform: none } }
+/* Closing: a quick fade out (menus.js removes it when this ends). */
+.p-menu.closing { animation: pm-out .1s ease-in forwards; pointer-events: none; }
+@keyframes pm-out { to { opacity: 0; transform: translateY(4px) scale(.98) } }
 .p-menu .pm-title { padding: 16px 12px 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.6); }
 .p-menu .pm-sep { height: 1px; margin: 6px 8px; background: rgba(255,255,255,.08); }
 .p-menu .pm-row, .p-menu .pm-opt { display: flex; width: 100%; min-height: 42px; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; background: none; border: none; color: #fff; border-radius: 9px; cursor: pointer; text-align: left; font: inherit; }
@@ -1287,8 +1299,7 @@ select:disabled { opacity: .5; cursor: default; }
 .sub-tags .tag.warn { background: rgba(255,140,66,.16); color: var(--warn); }
 .sub-err { padding: 4px 2px; color: var(--bad-ink); }
 .sub-err a { color: inherit; font-weight: 600; text-decoration: underline; }
-.p-stats { position: absolute; top: calc(76px + var(--sat)); left: max(20px, var(--sal)); width: 400px; max-width: calc(100% - 40px); max-height: calc(100% - 190px); overflow: auto; background: rgba(0,0,0,.78); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 8px 12px 10px; font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; z-index: 3; pointer-events: auto; transition: background .3s; }
-.player.hide-ui .p-stats { background: rgba(0,0,0,.6); }
+.p-stats { position: absolute; top: calc(76px + var(--sat)); left: max(20px, var(--sal)); width: 400px; max-width: calc(100% - 40px); max-height: calc(100% - 190px); overflow: auto; background: rgba(24,25,30,.9); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; padding: 8px 12px 10px; font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; z-index: 3; pointer-events: auto; }
 .ps-head { display: flex; align-items: center; gap: 4px; margin: 0 -4px; }
 .ps-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; white-space: nowrap; background: none; border: none; color: #fff; font: inherit; text-align: left; padding: 4px; border-radius: 6px; cursor: pointer; }
 @media (hover: hover) { .ps-toggle:hover, .ps-btn:hover { background: rgba(255,255,255,.1); } }
@@ -1338,13 +1349,13 @@ select:disabled { opacity: .5; cursor: default; }
 .ps-sec-h .s.warn { color: var(--warn); } .ps-sec-h .s.bad { color: var(--bad-ink); }
 .ps-sec-h .s { flex: 1; min-width: 0; color: rgba(255,255,255,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .ps-sec-b table { margin: 2px 0 6px 18px; width: calc(100% - 18px); }
-.upnext { position: absolute; right: max(24px, var(--sar)); bottom: calc(110px + var(--sab)); width: 340px; background: rgba(20,21,26,.96); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); z-index: 4; }
+.upnext { position: absolute; right: max(24px, var(--sar)); bottom: calc(110px + var(--sab)); width: 340px; background: rgba(20,21,26,.96); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); z-index: 4; transition: bottom .3s ease; }
 .upnext img { width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #111; }
 .upnext .b { padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
 .upnext .row { flex-wrap: wrap; gap: 8px; }
 .player.hide-ui .upnext { bottom: calc(40px + var(--sab)); }
 .upnext.end-card { display: block; }
-.skip-intro { position: absolute; right: max(24px, var(--sar)); bottom: calc(118px + var(--sab)); z-index: 4; background: rgba(245,245,245,.95); color: #111; border-color: transparent; height: 44px; padding: 0 18px; font-size: 15px; box-shadow: var(--shadow); }
+.skip-intro { position: absolute; right: max(24px, var(--sar)); bottom: calc(118px + var(--sab)); z-index: 4; background: rgba(245,245,245,.95); color: #111; border-color: transparent; height: 44px; padding: 0 18px; font-size: 15px; box-shadow: var(--shadow); transition: bottom .3s ease, background .15s, border-color .15s, transform .05s; }
 .skip-intro:hover { background: #fff; }
 .skip-intro span { width: 18px; display: inline-flex; }
 .player.hide-ui .skip-intro { bottom: calc(40px + var(--sab)); }
@@ -1538,13 +1549,20 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .player.p-tv .seek { cursor: default; }
 .player.p-tv .seek .knob { display: none; }
 .player.p-tv .p-transport > button:not(:first-child), .player.p-tv .p-ends { display: none; }
-.player.p-tv .p-end { pointer-events: none; }
+.player.p-tv .p-end { cursor: auto; }
+@media (hover: hover) { .player.p-tv .p-end:hover { background: none; } }
+/* Tuning in: nothing about the program or its tracks is known yet. */
+.player.p-tuning .p-time, .player.p-tuning .p-cc, .player.p-tuning .p-method { visibility: hidden; }
 .player.p-tv .p-time.no-end > [aria-hidden], .player.p-tv .p-time.no-end .p-end { display: none; }
 .player.p-stream .p-cc { display: none; }
 .player .p-chans { flex: none; border: 1px solid rgba(255,255,255,.25); border-radius: 4px; padding: 3px 9px; font: inherit; font-size: 12px; font-weight: 700; background: rgba(0,0,0,.3); color: #fff; cursor: pointer; }
 .player .p-chans[aria-expanded="true"] { background: rgba(255,255,255,.18); }
 .p-menu .pm-chan-n { flex: none; min-width: 2em; font-weight: 800; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.6); }
 .player .p-live.behind { background: rgba(255,255,255,.18); letter-spacing: 0; }
+/* Touch: the Live TV buttons get a full-size target. */
+@media (pointer: coarse) { .player :is(.p-live, .p-chans) { min-height: 44px; border-radius: 8px; } }
+/* Phones: the title keeps the program and channel; Next at is left out. */
+@media (max-width: 520px) { .player .p-title .p-next { display: none; } }
 
 /* ---------- Pocket: the phone view that plays in a player app (views/pocket.js) ---------- */
 .pocket-mode body { background: var(--bg); }
