@@ -62,6 +62,12 @@ export function fmtLeft(t, d) {
   return `−${fmtTime(Math.max(0, Math.floor(d || 0) - Math.floor(t || 0)))}`;
 }
 
+// timeLeft: what's left of a started title, as cards and Pocket show it
+// ("1h 12m left"); '' when it hasn't been started.
+export function timeLeft(position, duration) {
+  return position > 0 && duration ? `${fmtDuration(Math.max(60, duration - position))} left` : '';
+}
+
 export function fmtDuration(sec) {
   if (!sec) return '';
   const m = Math.round(sec / 60);
@@ -436,7 +442,7 @@ export function staleBanner(target) {
     if (!failing.size) { el.replaceChildren(); return; }
     const times = [...failing.values()];
     const since = times.includes(null) ? null : Math.min(...times);
-    el.replaceChildren(h('p', { class: 'stale-banner small' }, since
+    el.replaceChildren(h('p', { class: 'stale-banner small warn-ic' }, h('span', { 'aria-hidden': 'true', html: icons.alertTriangle, style: { display: 'contents' } }), since
       ? `Can’t reach the server. Showing data from ${new Date(since).toLocaleTimeString()}. Retrying…`
       : 'Can’t reach the server. Retrying…'));
   };
@@ -630,5 +636,9 @@ export const icons = {
   archive: svg('<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>'),
   bookmark: svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>'),
   bookmarkFill: svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" fill="currentColor"/>'),
+  alertTriangle: svg('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>'),
+  sortAsc: svg('<path d="m3 8 4-4 4 4M7 4v16M11 12h4M11 16h7M11 20h10"/>'),
+  sortDesc: svg('<path d="m3 16 4 4 4-4M7 20V4M11 4h10M11 8h7M11 12h4"/>'),
+  download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>'),
   shuffle: svg('<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>'),
 };

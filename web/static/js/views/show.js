@@ -43,7 +43,7 @@ function heroActions(d) {
 function seasonTabLabel(tab, s) {
   const n = s.unplayedCount || 0;
   tab.setAttribute('aria-label', `${s.title}${n ? `, ${n} unwatched episode${n === 1 ? '' : 's'}` : ''}`);
-  tab.replaceChildren(s.title, n ? h('span', { class: 'dim', 'aria-hidden': 'true', style: { marginLeft: '6px', fontWeight: 600 } }, n) : '');
+  tab.replaceChildren(s.title, n ? h('span', { class: 'dim', 'aria-hidden': 'true', style: { marginLeft: '8px', fontWeight: 600 } }, `${n} unwatched`) : '');
 }
 
 export async function showView(ctx, d) {

@@ -3,7 +3,7 @@
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName } from '../ui.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft } from '../ui.js';
 import { api, img } from '../api.js';
 import { detectPlatform, playIntent } from '../play-links.js';
 
@@ -19,6 +19,15 @@ const platform = detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
 function setPreferred(on) { try { localStorage.setItem(MODE_KEY, on ? '1' : '0'); } catch {} }
 
 let root, main, ctxToken = 0;
+// Each Pocket history entry keeps its position (state.pk: 0 for the page
+// Pocket opened on, the one before plus one for the rest), so Back steps back
+// only to a Pocket page and never out of lex.
+const depth = () => (typeof history.state?.pk === 'number' ? history.state.pk : 0);
+let lastDepth = 0;
+function markDepth() {
+  if (typeof history.state?.pk !== 'number') try { history.replaceState({ ...history.state, pk: lastDepth + 1 }, ''); } catch {}
+  lastDepth = depth();
+}
 
 /** @param {HTMLElement} app @param {{ serverName: string }} state */
 export function start(app, state) {
@@ -32,7 +41,7 @@ export function start(app, state) {
     t = setTimeout(() => {
       const q = search.value.trim();
       const url = q ? `#/pocket/search?q=${encodeURIComponent(q)}` : '#/pocket';
-      if (location.hash.startsWith('#/pocket/search')) history.replaceState(null, '', url); else history.pushState(null, '', url);
+      if (location.hash.startsWith('#/pocket/search')) history.replaceState(history.state, '', url); else { history.pushState({ pk: depth() + 1 }, '', url); lastDepth = depth(); }
       render();
     }, 300);
   });
@@ -46,10 +55,12 @@ export function start(app, state) {
   root.append(top, main);
   window.onhashchange = () => {
     if (!location.hash.startsWith('#/pocket')) { location.reload(); return; }
+    markDepth();
     if (!location.hash.startsWith('#/pocket/search')) search.value = '';
     render();
   };
   window.onpopstate = null;
+  try { history.replaceState({ ...history.state, pk: 0 }, ''); } catch {}
   const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q');
   if (q) search.value = q;
   render();
@@ -95,10 +106,10 @@ function row(/** @type {Item} */ it, { wide = false } = {}) {
   const pct = ud && ud.position > 0 && dur ? Math.min(100, (ud.position / dur) * 100) : 0;
   const title = it.kind === 'episode' && it.showTitle ? it.showTitle : it.title;
   const sub = it.kind === 'episode'
-    ? `S${it.season}·E${it.episode} ${it.title}`
+    ? `${fmtEpisode(it)} · ${it.title}`
     : it.kind === 'show' ? [it.year, it.childCount ? `${it.childCount} episode${it.childCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
     : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
-  const left = pct ? `${fmtTime(Math.max(0, dur - ud.position))} left` : '';
+  const left = pct ? timeLeft(ud.position, dur) : '';
   const thumb = h('img', { class: wide ? 'pk-thumb wide' : 'pk-thumb', src: img(it, wide ? 'thumb' : 'poster', wide ? 240 : 120), alt: '', loading: 'lazy', onerror: (e) => { e.target.style.visibility = 'hidden'; } });
   return h('a', { class: 'pk-row', href: `#/pocket/item/${it.id}` },
     h('div', { class: 'pk-thumb-wrap' + (wide ? ' wide' : '') }, thumb, pct ? h('div', { class: 'pk-bar' }, h('i', { style: { width: pct + '%' } })) : null),
@@ -118,14 +129,14 @@ async function homeView() {
   const [home, libs] = await Promise.all([api('/api/home'), api('/api/libraries')]);
   const byId = new Map(home.rows.map((r) => [r.id, r]));
   const out = h('div', null);
-  out.append(h('nav', { class: 'pk-chips', 'aria-label': 'Libraries' }, ...libs.map((l) => h('a', { class: 'pk-chip', href: `#/pocket/lib/${l.id}` }, l.name))));
+  out.append(h('h1', { class: 'sr-only' }, 'Home'), h('nav', { class: 'pk-chips', 'aria-label': 'Libraries' }, ...libs.map((l) => h('a', { class: 'pk-chip', href: `#/pocket/lib/${l.id}` }, l.name))));
   const cont = [...(byId.get('continue')?.items || []), ...(byId.get('nextup')?.items || [])].filter(Boolean);
   out.append(...[
     section('Continue watching', cont.slice(0, 12), { wide: true }),
     section('Watchlist', (byId.get('watchlist')?.items || []).filter(Boolean).slice(0, 10)),
     ...home.rows.filter((r) => r.id.startsWith('lib-')).map((r) => section(r.title.replace('Recently Added in ', 'New in '), r.items.filter(Boolean).slice(0, 8))),
   ].filter(Boolean));
-  if (out.childElementCount === 1) out.append(emptyState({ title: 'Nothing here yet', text: 'Add a library in the full app.' }));
+  if (out.childElementCount === 2) out.append(emptyState({ level: 'h2', title: 'Nothing here yet', text: 'Add a library in the full app.' }));
   return out;
 }
 
@@ -152,7 +163,9 @@ async function searchView(q) {
 }
 
 function backLink(href) {
-  return h('a', { class: 'pk-back', href, 'aria-label': 'Back', onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }, html: icons.back });
+  return h('a', { class: 'pk-back', href, 'aria-label': 'Back', onclick: (e) => {
+    if (depth() > 0) { e.preventDefault(); history.back(); }
+  }, html: icons.back });
 }
 
 // ---------- a show or season ----------
@@ -177,7 +190,7 @@ async function showView(d) {
   const load = async (s) => {
     cur = s;
     /** @type {HTMLElement[]} */ ([...tabs.children]).forEach((b) => { b.classList.toggle('on', +b.dataset.id === s.id); b.setAttribute('aria-selected', String(+b.dataset.id === s.id)); });
-    history.replaceState(null, '', `#/pocket/item/${show.id}?season=${s.id}`);
+    history.replaceState(history.state, '', `#/pocket/item/${show.id}?season=${s.id}`);
     eps.replaceChildren(spinner());
     const children = (await api(`/api/items/${s.id}/children`)).filter(Boolean);
     eps.replaceChildren(...children.map((e) => {
@@ -219,7 +232,7 @@ async function playView(d) {
   const it = d.item;
   const files = (d.files || []).filter(Boolean);
   const title = it.kind === 'episode' && d.show ? d.show.title : it.title;
-  const sub = it.kind === 'episode' ? `S${it.season}·E${it.episode} · ${it.title}` : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
+  const sub = it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
   const back = it.kind === 'episode' && d.show ? `#/pocket/item/${d.show.id}?season=${it.parentId}` : '#/pocket';
   const head = h('div', { class: 'pk-hero' },
     h('img', { class: 'pk-hero-img', src: img(it, it.kind === 'episode' ? 'thumb' : 'backdrop', 640), alt: '', onerror: (e) => { e.target.remove(); } }),

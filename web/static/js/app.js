@@ -216,7 +216,8 @@ export async function loadLibraries() {
 }
 
 // ---------- shell ----------
-const narrow = matchMedia('(max-width: 520px)');
+// Up to tablet width the box is too narrow for the long placeholder.
+const narrow = matchMedia('(max-width: 900px)');
 // Shows q in the header's search box (the search page keeps the two in step).
 export function setSearchBox(q) { if (searchInput && searchInput.value.trim() !== q) searchInput.value = q; }
 const searchPlaceholder = () => { if (searchInput) searchInput.placeholder = narrow.matches ? 'Search' : 'Search movies & shows'; };
@@ -334,6 +335,12 @@ function leaveSearch() {
   else location.hash = '#/';
 }
 
+// Browsers that can install lex as an app say so (beforeinstallprompt); the
+// account menu then offers "Install app" in place of the browser's own banner.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { installPrompt = null; });
+
 function userMenu(anchor) {
   /** @type {import('./ui.js').PopupItem[]} */
   const items = [
@@ -343,6 +350,7 @@ function userMenu(anchor) {
     { label: 'Settings', icon: 'gear', onClick: () => { location.hash = '#/settings'; } },
   ];
   if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
+  if (installPrompt) items.push({ label: 'Install app', icon: 'download', onClick: async () => { const p = installPrompt; installPrompt = null; await p.prompt(); } });
   items.push({ label: 'Phone view', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
   // Phones have no keyboard; iPads with one (or a trackpad) keep the entry.
   if (matchMedia('(any-pointer: fine)').matches) items.push({ label: 'Keyboard shortcuts', icon: 'keyboard', onClick: showShortcuts });

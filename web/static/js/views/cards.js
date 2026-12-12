@@ -1,7 +1,7 @@
 // Poster and landscape cards, their ⋯ menus, and the scrolling shelves
 // they sit in. Shared by every page that lists titles.
 
-import { h, icons, fmtDuration, lazyImg, popupMenu, run, fmtEpisode, motionOK } from '../ui.js';
+import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft } from '../ui.js';
 import { api, img } from '../api.js';
 import { focusAfterRoute, play, refreshSoft } from '../app.js';
 
@@ -38,7 +38,7 @@ export function posterCard(it, { sub } = {}) {
   const watched = parent ? !it.unplayedCount && it.childCount > 0 : !!ud.played;
   if (parent && it.unplayedCount > 0) art.appendChild(h('div', { class: 'badge', 'aria-hidden': 'true', title: `${it.unplayedCount} unwatched episode${it.unplayedCount === 1 ? '' : 's'}` }, it.unplayedCount));
   else if (watched) art.appendChild(h('div', { class: 'badge check', 'aria-hidden': 'true', title: 'Watched', html: icons.check }));
-  const left = ud.position > 0 && it.duration ? `${fmtDuration(it.duration - ud.position)} left` : '';
+  const left = timeLeft(ud.position, it.duration);
   if (left) art.appendChild(progressBar(ud.position, it.duration));
   const line = sub ?? subtitleFor(it);
   const label = [it.title, line, parent && it.unplayedCount > 0 ? `${it.unplayedCount} unwatched` : watched ? 'watched' : '', ud.watchlist ? 'on your watchlist' : '', ud.favorite ? 'a favorite' : '', left].filter(Boolean).join(', ');
@@ -60,7 +60,7 @@ async function setWatchlist(it, on) {
 // setFavorite marks a title as a favorite or not, like setWatchlist.
 /** @param {Item} it */
 async function setFavorite(it, on) {
-  const ok = await run(null, () => api(`/api/items/${it.id}/favorite`, { method: 'POST', body: { favorite: on } }), on ? 'Added to favorites' : 'Removed from favorites');
+  const ok = await run(null, () => api(`/api/items/${it.id}/favorite`, { method: 'POST', body: { favorite: on } }), on ? 'Added to Favorites' : 'Removed from Favorites');
   if (ok) (it.userData ||= /** @type {UserData} */ ({})).favorite = on;
   return !!ok;
 }
@@ -76,8 +76,8 @@ function posterMenuButton(it) {
     ? { label: 'Remove from Watchlist', icon: 'bookmarkFill', onClick: async () => { if (await setWatchlist(it, false)) refreshSoft(); } }
     : { label: 'Add to Watchlist', icon: 'bookmark', onClick: async () => { if (await setWatchlist(it, true)) refreshSoft(); } },
   ud.favorite
-    ? { label: 'Remove from favorites', icon: 'heartFill', onClick: async () => { if (await setFavorite(it, false)) refreshSoft(); } }
-    : { label: 'Add to favorites', icon: 'heart', onClick: async () => { if (await setFavorite(it, true)) refreshSoft(); } }];
+    ? { label: 'Remove from Favorites', icon: 'heartFill', onClick: async () => { if (await setFavorite(it, false)) refreshSoft(); } }
+    : { label: 'Add to Favorites', icon: 'heart', onClick: async () => { if (await setFavorite(it, true)) refreshSoft(); } }];
   if (it.kind === 'movie') {
     items.push(ud.played
       ? { label: 'Mark unwatched', icon: 'check', onClick: async () => { if (await run(null, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: false } }), 'Marked unwatched')) refreshSoft(); } }
@@ -93,7 +93,7 @@ export function landCard(it, { playOnClick = true } = {}) {
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   const title = it.kind === 'episode' ? (it.showTitle || it.title) : it.title;
-  const sub = it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : [it.year, ud.position && it.duration ? `${fmtDuration(it.duration - ud.position)} left` : ''].filter(Boolean).join(' · ');
+  const sub = it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : [it.year, timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ');
   const kids = [placeholder(it), lazyImg(img(it, 'thumb', 480), ''), h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
     ud.position > 0 && it.duration ? progressBar(ud.position, it.duration) : null];
   // The card's own click handler covers taps beside the art, so the button
