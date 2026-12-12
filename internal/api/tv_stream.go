@@ -346,7 +346,7 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 			// MPEG-TS carries AAC with ADTS headers, which MP4 can't hold.
 			args = append(args, "-c:a", "copy", "-bsf:a", "aac_adtstoasc")
 		} else {
-			args = append(args, "-c:a", "aac", "-ac", "2", "-b:a", "160k")
+			args = append(args, "-c:a", "aac", "-aac_coder", "fast", "-ac", "2", "-b:a", "160k")
 		}
 	}
 	// delay_moov: the header waits for the first packets, so it carries

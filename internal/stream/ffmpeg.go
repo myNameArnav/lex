@@ -326,7 +326,10 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 			if f := VoiceDownmix(audio); p.Voice && ch == 2 && f != "" {
 				args = append(args, "-af", f)
 			}
-			args = append(args, "-c:a", "aac", "-ac", strconv.Itoa(ch), "-b:a", fmt.Sprintf("%dk", AudioBitrate(cfg, ch)))
+			// The fast coder takes about half the CPU of the default
+			// (twoloop) on a Pi 4 at no audible cost at these bitrates, and
+			// shortens the wait for the first fragment after a seek.
+			args = append(args, "-c:a", "aac", "-aac_coder", "fast", "-ac", strconv.Itoa(ch), "-b:a", fmt.Sprintf("%dk", AudioBitrate(cfg, ch)))
 			if audio.SampleRate > 48000 {
 				args = append(args, "-ar", "48000")
 			}
