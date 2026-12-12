@@ -276,12 +276,16 @@ func TestEmbeddedIndexPreloadsTheShellNotThePlayer(t *testing.T) {
 		if !strings.HasPrefix(p, "/js/") {
 			continue
 		}
-		for _, m := range staticImportRe.FindAllSubmatch(a.body, -1) {
+		body, err := s.assetBytes(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range staticImportRe.FindAllSubmatch(body, -1) {
 			if strings.HasPrefix(string(m[1]), "/") {
 				t.Errorf("%s imports %s by absolute path", p, m[1])
 			}
 		}
-		if regexp.MustCompile(`import\(\s*['"]/`).Match(a.body) {
+		if regexp.MustCompile(`import\(\s*['"]/`).Match(body) {
 			t.Errorf("%s has a dynamic import by absolute path", p)
 		}
 	}

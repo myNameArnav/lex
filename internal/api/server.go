@@ -73,11 +73,21 @@ type Server struct {
 	backupErr        string     // why the last scheduled backup failed ("" if it didn't)
 }
 
+// asset is one UI file. Files served as they are in the embedded UI keep
+// no copy of their bytes on the heap (body is nil; they're read from src in
+// s.Web); only the pages rewritten at startup keep theirs. The gzip copy is
+// made on first use, or by warmGzip shortly after startup, rather than
+// holding up startup.
 type asset struct {
-	body  []byte
-	gz    []byte
+	body  []byte // nil: read src from s.Web
+	src   string // path in s.Web, for files served unchanged
+	size  int
 	etag  string
 	ctype string
+
+	gzip   bool // worth compressing (text, wasm)
+	gzOnce sync.Once
+	gz     []byte // nil: not compressed, or no smaller
 }
 
 type failWindow struct {
@@ -102,6 +112,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	if err := s.loadStatic(); err != nil {
 		return nil, err
 	}
+	go s.warmGzip(s.static)
 	mux := http.NewServeMux()
 
 	// Public
@@ -266,15 +277,58 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			}
 		}()
 		// API responses may get gzip; gzipWriter only compresses text-like
-		// content types, so images and media pass through untouched.
-		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/api/files/") &&
-			strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		// content types, so images and media pass through untouched. Of
+		// the file routes only subtitles and fonts qualify (big files among
+		// them come from a cached gzip copy: serveCompressible).
+		if strings.HasPrefix(r.URL.Path, "/api/") && (!strings.HasPrefix(r.URL.Path, "/api/files/") || compressibleFileRoute(r.URL.Path)) &&
+			acceptsGzip(r) {
 			gw := &gzipWriter{ResponseWriter: w}
 			defer gw.Close()
 			w = gw
 		}
+		if slowExempt(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		start := time.Now()
 		next.ServeHTTP(w, r)
+		if d := time.Since(start); d > slowRequest {
+			// The path only: queries can carry tokens.
+			s.Log.Warnf("slow request: %s %s took %s", r.Method, r.URL.Path, d.Round(time.Millisecond))
+		}
 	})
+}
+
+// compressibleFileRoute: /api/files/{id}/subs/{idx} and the fonts.
+func compressibleFileRoute(p string) bool {
+	rest := strings.TrimPrefix(p, "/api/files/")
+	_, sub, _ := strings.Cut(rest, "/")
+	return strings.HasPrefix(sub, "subs/") || sub == "fonts" || strings.HasPrefix(sub, "fonts/")
+}
+
+// slowRequest is how long a request may take before it's logged as slow.
+const slowRequest = time.Second
+
+// slowExempt lists the routes that are long by design: media and Live TV
+// streams, subtitle extraction and search, uploads and downloads.
+func slowExempt(p string) bool {
+	if rest, ok := strings.CutPrefix(p, "/api/files/"); ok {
+		_, sub, _ := strings.Cut(rest, "/")
+		return sub != "fonts" && sub != "trickplay" && sub != "thumb" && sub != "link"
+	}
+	if rest, ok := strings.CutPrefix(p, "/api/tv/"); ok {
+		return strings.Contains(rest, "/stream")
+	}
+	switch {
+	case strings.HasPrefix(p, "/api/admin/backups/"), p == "/api/admin/backups", p == "/api/admin/tv/files",
+		p == "/api/admin/tv/preview", p == "/api/admin/tv/streams/probe", p == "/api/admin/tv/sources",
+		strings.HasPrefix(p, "/api/admin/files/"), strings.HasPrefix(p, "/api/admin/compat"),
+		strings.HasPrefix(p, "/api/admin/arr/"), p == "/api/admin/metadata/search", p == "/api/admin/report",
+		strings.HasSuffix(p, "/refresh"), strings.HasSuffix(p, "/match"), strings.HasSuffix(p, "/compat"),
+		strings.HasSuffix(p, "/lines"), p == "/api/webhook/scan":
+		return true
+	}
+	return false
 }
 
 var gzPool = sync.Pool{New: func() any { w, _ := gzip.NewWriterLevel(io.Discard, 5); return w }}
@@ -310,7 +364,7 @@ func compressible(contentType string) bool {
 	ct = strings.ToLower(strings.TrimSpace(ct))
 	switch {
 	case strings.HasPrefix(ct, "text/"), strings.HasSuffix(ct, "json"), strings.HasSuffix(ct, "+xml"),
-		ct == "application/javascript", ct == "application/xml",
+		ct == "application/javascript", ct == "application/xml", ct == "font/ttf", ct == "font/otf",
 		ct == "application/vnd.apple.mpegurl", ct == "application/x-mpegurl":
 		return true
 	}
@@ -329,6 +383,9 @@ func (g *gzipWriter) Write(b []byte) (int, error) {
 	}
 	return g.gz.Write(b)
 }
+
+// Unwrap lets http.ResponseController reach the connection (deadlines).
+func (g *gzipWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }
 
 func (g *gzipWriter) Close() {
 	if g.gz != nil {
@@ -521,7 +578,9 @@ func (s *Server) loadStatic() error {
 		if err != nil {
 			return err
 		}
-		s.static["/"+p] = newAsset(p, b)
+		a := newAsset(p, b)
+		a.src = p
+		s.static["/"+p] = a
 		return nil
 	})
 	if err != nil {
@@ -530,7 +589,64 @@ func (s *Server) loadStatic() error {
 	s.buildID = s.computeBuildID()
 	s.preloadModules()
 	s.versionPages()
-	return s.stampServiceWorker()
+	if err := s.stampServiceWorker(); err != nil {
+		return err
+	}
+	// Drop the copies read above: those files are served from s.Web.
+	for _, a := range s.static {
+		if a.src != "" {
+			a.body = nil
+		}
+	}
+	return nil
+}
+
+// assetBytes returns an asset's content.
+func (s *Server) assetBytes(a *asset) ([]byte, error) {
+	if a.body != nil || a.src == "" {
+		return a.body, nil
+	}
+	return fs.ReadFile(s.Web, a.src)
+}
+
+// gzipLevel compresses the UI. BestCompression took 1.6 s of the Pi's
+// 2.4 s startup for about 2 KB less than the default.
+const gzipLevel = gzip.DefaultCompression
+
+// assetGzip returns the asset's gzip copy, making it on first use. nil
+// means send it as it is.
+func (s *Server) assetGzip(a *asset) []byte {
+	if !a.gzip {
+		return nil
+	}
+	a.gzOnce.Do(func() {
+		b, err := s.assetBytes(a)
+		if err != nil {
+			return
+		}
+		var buf bytes.Buffer
+		gz, _ := gzip.NewWriterLevel(&buf, gzipLevel)
+		gz.Write(b)
+		gz.Close()
+		if buf.Len() < len(b) {
+			a.gz = bytes.Clone(buf.Bytes())
+		}
+	})
+	return a.gz
+}
+
+// warmGzip compresses the UI in the background after startup, one file at a
+// time, so the first visitors rarely wait for it.
+func (s *Server) warmGzip(static map[string]*asset) {
+	list := make([]*asset, 0, len(static))
+	for _, a := range static {
+		list = append(list, a)
+	}
+	// The shell first, the big wasm bundles last.
+	slices.SortFunc(list, func(a, b *asset) int { return a.size - b.size })
+	for _, a := range list {
+		s.assetGzip(a)
+	}
 }
 
 // Long-lived caching (#66). Every file is also served under
@@ -642,7 +758,7 @@ func (s *Server) preloadModules() {
 
 func newAsset(p string, b []byte) *asset {
 	sum := sha1.Sum(b)
-	a := &asset{body: b, etag: `"` + hex.EncodeToString(sum[:8]) + `"`, ctype: mime.TypeByExtension(path.Ext(p))}
+	a := &asset{body: b, size: len(b), etag: `"` + hex.EncodeToString(sum[:8]) + `"`, ctype: mime.TypeByExtension(path.Ext(p))}
 	if path.Ext(p) == ".woff2" { // not in Go's built-in table; system mime.types may lack it
 		a.ctype = "font/woff2"
 	}
@@ -651,13 +767,7 @@ func newAsset(p string, b []byte) *asset {
 	}
 	if strings.HasPrefix(a.ctype, "text/") || strings.Contains(a.ctype, "javascript") || strings.Contains(a.ctype, "json") || strings.Contains(a.ctype, "svg") ||
 		a.ctype == "application/wasm" {
-		var buf bytes.Buffer
-		gz, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-		gz.Write(b)
-		gz.Close()
-		if buf.Len() < len(b) {
-			a.gz = buf.Bytes()
-		}
+		a.gzip = true
 	}
 	return a
 }
@@ -766,14 +876,28 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	body := a.body
-	if a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		h.Set("Content-Encoding", "gzip")
-		body = a.gz
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if gz := s.assetGzip(a); gz != nil {
+			h.Set("Content-Encoding", "gzip")
+			h.Set("Content-Length", strconv.Itoa(len(gz)))
+			if r.Method != "HEAD" {
+				w.Write(gz)
+			}
+			return
+		}
 	}
-	h.Set("Content-Length", strconv.Itoa(len(body)))
+	h.Set("Content-Length", strconv.Itoa(a.size))
 	if r.Method == "HEAD" {
 		return
 	}
-	w.Write(body)
+	if a.body != nil || a.src == "" {
+		w.Write(a.body)
+		return
+	}
+	f, err := s.Web.Open(a.src)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	io.Copy(w, f)
 }

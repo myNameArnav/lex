@@ -71,6 +71,9 @@ func (s *Server) SweepDerived() {
 	if s.Trick != nil {
 		n += s.Trick.Sweep(files, cutoff)
 	}
+	if s.DataDir != "" {
+		n += s.sweepGzip(cutoff)
+	}
 	if s.Images != nil {
 		n += s.Images.SweepThumbs(items, cutoff)
 		n += s.Images.SweepExtraThumbs(files, cutoff)

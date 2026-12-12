@@ -700,7 +700,7 @@ func (s *Server) subtitle(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Cache-Control", "private, max-age=86400")
 	}
-	http.ServeFile(w, r, p)
+	s.serveCompressible(w, r, p)
 }
 
 // serveSup sends an embedded PGS track for the player to draw: what has

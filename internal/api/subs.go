@@ -311,7 +311,7 @@ func (s *Server) font(w http.ResponseWriter, r *http.Request) {
 	for _, n := range names {
 		if n == name {
 			w.Header().Set("Cache-Control", "private, max-age=2592000")
-			http.ServeFile(w, r, filepath.Join(dir, n))
+			s.serveCompressible(w, r, filepath.Join(dir, n))
 			return
 		}
 	}
