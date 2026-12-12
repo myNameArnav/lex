@@ -30,6 +30,9 @@ const SECTIONS = [
   ]],
   ['Titles', [
     [['p'], 'Play or resume the title you are viewing'],
+    [['←', '→'], 'In a row or grid of titles: the previous / next title (Tab moves on to the next row)', 'or'],
+    [['↑', '↓'], 'In a grid of titles: the row above / below', 'or'],
+    [['Shift', 'F10'], 'A title’s menu (or the Menu key)', '+'],
   ]],
   ['Player', playerKeys()],
 ];

@@ -434,18 +434,25 @@ func TestRestrictedUserListsHideOtherLibraries(t *testing.T) {
 		t.Fatalf("admin letters for the private library: %v", adminCounts)
 	}
 
-	var search map[string][]*store.Item
+	var search searchResult
 	f.getJSON(t, f.kid, "/api/search?q=e", &search)
-	for k, v := range search {
+	for k, v := range map[string][]*store.Item{"movies": search.Movies, "shows": search.Shows, "episodes": search.Episodes} {
 		noPrivate(t, "search "+k, itemIDs(v))
 	}
-	f.getJSON(t, f.kid, "/api/search?q=secret", &search)
-	if n := len(search["movies"]) + len(search["shows"]) + len(search["episodes"]); n != 0 {
-		t.Fatalf("search for a private title: %v", search)
+	for _, p := range search.People {
+		if p.Image != nil {
+			noPrivate(t, "search people "+p.Name, []int64{p.Image.ItemID})
+		}
 	}
+	search = searchResult{}
+	f.getJSON(t, f.kid, "/api/search?q=secret", &search)
+	if n := len(search.Movies) + len(search.Shows) + len(search.Episodes); n != 0 || search.Totals != (searchTotals{}) {
+		t.Fatalf("search for a private title: %+v", search)
+	}
+	search = searchResult{}
 	f.getJSON(t, f.admin, "/api/search?q=secret", &search)
-	if len(search["movies"]) != 1 || len(search["shows"]) != 1 || len(search["episodes"]) != 2 {
-		t.Fatalf("admin search: %v", search)
+	if len(search.Movies) != 1 || len(search.Shows) != 1 || len(search.Episodes) != 2 || search.Totals != (searchTotals{1, 1, 2}) {
+		t.Fatalf("admin search: %+v", search)
 	}
 
 	// The kid's own activity in Family still shows up.

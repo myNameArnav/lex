@@ -3,7 +3,7 @@
 import { h, lazyImg, emptyState } from '../ui.js';
 import { api, castImg } from '../api.js';
 import { notFound } from '../app.js';
-import { posterCard } from './cards.js';
+import { posterCard, rove } from './cards.js';
 
 export const WATCHLIST_HINT = 'Open a movie or show and select the bookmark, or use the More menu beside a poster’s title, to save it for later.';
 
@@ -19,7 +19,7 @@ function titlesPage({ kind, title, count, head, items, sub, empty }) {
     count !== false ? h('span', { class: 'count' }, [kind, `${n} title${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ')) : null);
   return h('div', { class: 'page' },
     h('div', { class: 'browse-head' }, head || null, text),
-    n ? h('div', { class: 'grid' }, items.map((it) => posterCard(it, { sub: sub?.(it) }))) : emptyState({ level: 'h2', ...empty }));
+    n ? rove(h('div', { class: 'grid' }, items.map((it) => posterCard(it, { sub: sub?.(it) }))), { grid: true, label: title }) : emptyState({ level: 'h2', ...empty }));
 }
 
 export async function watchlistView(ctx) {
