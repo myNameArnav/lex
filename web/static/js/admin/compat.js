@@ -4,7 +4,7 @@
 import { h, clear, icons } from '../ui.js';
 import { api } from '../api.js';
 import { QUALITIES } from '../prefs.js';
-import { compatRequest, TIERS, TIER_ORDER, causeLabel } from '../caps.js';
+import { compatRequest, TIERS, TIER_ORDER, causeLabel, oneCausePerKey } from '../caps.js';
 import { titlesModal } from './dashboard.js';
 
 // compatPanel shows, on the Library dashboard, how the library plays in
@@ -55,18 +55,10 @@ function compatSummary(sum, req) {
   // reasons it can't be repackaged count; "conversion is off" becomes a link.
   const group = (t) => {
     const converts = t === 'transcode' || t === 'unplayable';
-    const all = sum.causes.filter((c) => c.tier === t && (!converts || c.stage === 'stream'));
+    // Audio is never why a file won't play: the server can always convert it.
+    const all = sum.causes.filter((c) => c.tier === t && (!converts || c.stage === 'stream') && !(t === 'unplayable' && c.kind === 'audio'));
     const off = all.find((c) => c.kind === 'setting' && c.key === 'transcode');
-    // A file the browser can't play directly and the server converts the
-    // audio of is one cause, not two: keep the row that says what the
-    // server does.
-    const one = new Map();
-    for (const c of all) {
-      if (c === off) continue;
-      const k = `${c.kind}|${c.key}`, had = one.get(k);
-      if (!had || (c.stage === 'stream' && had.stage !== 'stream')) one.set(k, c);
-    }
-    const reasons = [...one.values()].sort((a, b) => Number(a.kind === 'audio') - Number(b.kind === 'audio') || b.files - a.files);
+    const reasons = oneCausePerKey(all.filter((c) => c !== off)).sort((a, b) => Number(a.kind === 'audio') - Number(b.kind === 'audio') || b.files - a.files);
     return h('section', { class: 'compat-group' },
       h('button', { type: 'button', class: 'compat-head', onclick: () => open(t) },
         h('b', null, TIERS[t].label), h('span', { class: 'muted' }, plural(sum.tiers[t], 'file')), h('span', { class: 'chev', 'aria-hidden': 'true', html: icons.chevR })),

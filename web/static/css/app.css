@@ -585,11 +585,17 @@ a.az:focus-visible { outline-offset: 0; }
 .hero-info .kicker { color: var(--accent); font-weight: 700; font-size: 14px; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text2); font-weight: 600; margin-bottom: 10px; align-items: center; }
 /* How the file plays here: the same chip as the rating and resolution, with
-   warning text only when the server has to convert it or can't play it.
-   (Not .compat: that's the Library dashboard's two-column grid.) */
-.facts .play-tier { cursor: help; }
+   warning text only when the server has to convert it or can't play it. It
+   opens the reasons in a popover (.info-text). (Not .compat: that's the
+   Library dashboard's two-column grid.) */
+.facts .play-tier { background: none; color: inherit; font: inherit; font-size: 12px; line-height: inherit; cursor: pointer; transition: border-color .15s; }
+.facts .play-tier:hover, .facts .play-tier.on { border-color: var(--text3); }
 .facts .play-tier[data-tier="transcode"], .facts .play-tier[data-tier="unplayable"] { color: var(--method-transcode); }
-.compat-note { color: var(--text3); margin: 4px 0 0; }
+.tier-pop p, .tier-pop ul { margin: 6px 0 0; }
+.tier-pop > :first-child { margin-top: 0; }
+.tier-pop ul { padding-left: 18px; }
+.tier-pop a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.tier-pop .tier-pop-head { color: var(--text); font-weight: 600; }
 .facts .pill { border: 1px solid var(--chip-line); border-radius: 4px; padding: 0 6px; font-size: 12px; }
 .facts .rating { display: inline-flex; align-items: center; gap: 4px; }
 .facts .star { display: inline-flex; color: var(--accent); }
