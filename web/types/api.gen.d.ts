@@ -174,7 +174,6 @@ export interface Config {
   tvOrder: string[];
   tvHidden: string[];
   tvAutomatic: string[];
-  tvStreams: TVStream[];
   tvSources: TVSource[];
   cacheEnabled: boolean;
   cacheDir: string;

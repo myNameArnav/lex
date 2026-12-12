@@ -47,6 +47,8 @@ var migrations = []func(*sql.Tx) error{
 	// 3: fill in files.vdepth and file_audio (fileFactsSchema) for files
 	// probed before they existed.
 	backfillFileFacts,
+	// 4: Live TV streams move from the config row to tv_streams.
+	moveTVStreams,
 }
 
 // ErrSchemaTooNew means the database was migrated by a newer Lex than this
