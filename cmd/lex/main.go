@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -149,7 +150,16 @@ func main() {
 	mediaCache.OnCached = srv.FileCached
 	mediaCache.Contended = sessions.DiskBound
 	mediaCache.RequireSeparateDisk = true
-	scanner.OnDone = func() {
+	// A scan that found nothing new, changed or removed leaves the derived
+	// files and the background jobs alone (they have nothing new to do);
+	// the first scan after startup always runs them, and the daily sweep
+	// below still runs either way.
+	var firstScanDone atomic.Bool
+	scanner.OnDone = func(changed bool) {
+		if !changed && firstScanDone.Swap(true) {
+			return
+		}
+		firstScanDone.Store(true)
 		srv.SweepDerived()
 		agent.Trigger()
 		intros.Trigger()
@@ -210,11 +220,21 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				iv := st.Config().ScanIntervalMin
-				if iv > 0 && time.Since(last) >= time.Duration(iv)*time.Minute {
-					last = time.Now()
-					scanner.Trigger(0)
+				// Any scan (a webhook's, one started by hand) restarts the wait.
+				if fin := time.Unix(scanner.Status().FinishedAt, 0); fin.After(last) {
+					last = fin
 				}
+				iv := time.Duration(st.Config().ScanIntervalMin) * time.Minute
+				if iv <= 0 || time.Since(last) < iv {
+					continue
+				}
+				// Sonarr/Radarr report their imports through the webhook:
+				// then only scan every WebhookRescan, for files added by hand.
+				if time.Since(last) < api.WebhookRescan && srv.ArrWebhooksConnected(ctx) {
+					continue
+				}
+				last = time.Now()
+				scanner.Trigger(0)
 			}
 		}
 	}()

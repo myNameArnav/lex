@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"lex/internal/store"
 )
@@ -92,5 +93,41 @@ func TestExternalSubIndexCollisions(t *testing.T) {
 	}
 	if c := externalSubIndex("c.srt", used); c != -1 {
 		t.Fatalf("got %d with no free slots", c)
+	}
+}
+
+// The folder listing is reused while the folder's mtime holds, and read
+// again once it moves (a sidecar added, removed or renamed).
+func TestExternalSubsReuseListing(t *testing.T) {
+	dir := t.TempDir()
+	video := filepath.Join(dir, "Film.mkv")
+	os.WriteFile(video, nil, 0o644)
+	os.WriteFile(filepath.Join(dir, "Film.en.srt"), []byte("1"), 0o644)
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(dir, old, old)
+	if n := len(ExternalSubs(video)); n != 1 {
+		t.Fatalf("%d sidecars, want 1", n)
+	}
+	// Changed behind the cache's back with the mtime put back: the kept
+	// listing is used (no read of the folder).
+	os.WriteFile(filepath.Join(dir, "Film.fr.srt"), []byte("1"), 0o644)
+	os.Chtimes(dir, old, old)
+	if n := len(ExternalSubs(video)); n != 1 {
+		t.Fatalf("%d sidecars, want the kept listing's 1", n)
+	}
+	// A real change moves the mtime.
+	later := old.Add(time.Minute)
+	os.Chtimes(dir, later, later)
+	if n := len(ExternalSubs(video)); n != 2 {
+		t.Fatalf("%d sidecars after the change, want 2", n)
+	}
+	// A folder changed just now isn't kept: a second change in the same
+	// mtime tick would be missed.
+	os.Chtimes(dir, time.Now(), time.Now())
+	ExternalSubs(video)
+	os.Remove(filepath.Join(dir, "Film.fr.srt"))
+	os.Chtimes(dir, time.Now(), time.Now())
+	if n := len(ExternalSubs(video)); n != 1 {
+		t.Fatalf("%d sidecars after removing one, want 1", n)
 	}
 }
