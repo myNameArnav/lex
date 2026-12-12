@@ -620,6 +620,11 @@ func (s *Server) moduleGraph(entry string) []string {
 // the page's script imports. The UI is unbundled modules, which a browser
 // otherwise finds one import level per round trip; with the links it asks
 // for them all at once.
+//
+// The player loads on demand, so its modules can't be preloaded with the
+// page. Its graph goes in a <meta name="lex-player-modules"> instead (this
+// build's URLs, space-separated), and player-loader.js adds the links when
+// it starts the download.
 func (s *Server) preloadModules() {
 	index := s.static["/index.html"]
 	if index == nil {
@@ -630,8 +635,19 @@ func (s *Server) preloadModules() {
 		return
 	}
 	var links bytes.Buffer
-	for _, m := range s.moduleGraph(string(index.body[loc[2]:loc[3]])) {
+	entry := string(index.body[loc[2]:loc[3]])
+	graph := s.moduleGraph(entry)
+	for _, m := range graph {
 		links.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(m) + `">` + "\n")
+	}
+	if s.static[playerModule] != nil {
+		var lazy []string
+		for _, m := range append([]string{playerModule}, s.moduleGraph(playerModule)...) {
+			if m != entry && !slices.Contains(graph, m) && isVersionedAsset(m) {
+				lazy = append(lazy, s.versioned(m))
+			}
+		}
+		links.WriteString(`<meta name="lex-player-modules" content="` + html.EscapeString(strings.Join(lazy, " ")) + `">` + "\n")
 	}
 	if links.Len() == 0 {
 		return
@@ -639,6 +655,9 @@ func (s *Server) preloadModules() {
 	body := slices.Concat(index.body[:loc[0]], links.Bytes(), index.body[loc[0]:])
 	s.static["/index.html"] = newAsset("index.html", body)
 }
+
+// playerModule is the player's entry module, loaded on demand.
+const playerModule = "/js/player.js"
 
 func newAsset(p string, b []byte) *asset {
 	sum := sha1.Sum(b)
@@ -665,19 +684,22 @@ func newAsset(p string, b []byte) *asset {
 // swBuildMarker is replaced in sw.js with this build's version and shell list.
 const swBuildMarker = "/*LEX_BUILD*/null"
 
-// shellPaths lists the files the service worker precaches: the HTML shell
-// (as "/"), stylesheet, manifest, icons and the /js modules. The wasm vendor
-// bundles, sw.js itself and anything under /api/ are never cached.
+// offlineRefRe finds the files offline.html loads: it marks them with an
+// ?offline query, which is how the service worker tells them apart from the
+// app's own requests for the same files.
+var offlineRefRe = regexp.MustCompile(`(?:href|src)="([^"?]+)\?offline"`)
+
+// shellPaths lists the files the service worker precaches: the offline page
+// and the files it loads (from this build's prefix). Nothing else is cached:
+// the app's own files are immutable and stay in the browser's HTTP cache.
 func (s *Server) shellPaths() []string {
-	shell := []string{"/"}
-	for p := range s.static {
-		switch {
-		case p == "/index.html", p == "/sw.js", strings.HasPrefix(p, "/vendor/"):
-		case strings.HasPrefix(p, "/js/") && path.Ext(p) == ".js", strings.HasPrefix(p, "/css/"):
-			// What the pages load: from the build prefix.
-			shell = append(shell, s.versioned(p))
-		case strings.HasPrefix(p, "/icons/"), p == "/favicon.svg", p == "/manifest.json", p == "/offline.html":
-			shell = append(shell, p)
+	shell := []string{"/offline.html"}
+	if a := s.static["/offline.html"]; a != nil {
+		for _, m := range offlineRefRe.FindAllSubmatch(a.body, -1) {
+			p := string(m[1])
+			if s.static[strings.TrimPrefix(p, buildPrefix+s.buildID)] != nil && !slices.Contains(shell, p) {
+				shell = append(shell, p)
+			}
 		}
 	}
 	slices.Sort(shell[1:])
@@ -685,7 +707,8 @@ func (s *Server) shellPaths() []string {
 }
 
 // stampServiceWorker writes the build into sw.js: a version derived from the
-// server version and the shell files' hashes, so any UI change installs a
+// server version and the shell files' paths (which carry the build id) and
+// hashes, so any UI change installs a
 // new worker (and cache), and the list of files to precache.
 func (s *Server) stampServiceWorker() error {
 	sw := s.static["/sw.js"]
@@ -699,11 +722,7 @@ func (s *Server) stampServiceWorker() error {
 	h := sha1.New()
 	io.WriteString(h, s.Version)
 	for _, p := range shell {
-		a := s.static[strings.TrimPrefix(p, buildPrefix+s.buildID)]
-		if p == "/" {
-			a = s.static["/index.html"]
-		}
-		if a != nil {
+		if a := s.static[strings.TrimPrefix(p, buildPrefix+s.buildID)]; a != nil {
 			io.WriteString(h, "\x00"+p+"\x00"+a.etag)
 		}
 	}
