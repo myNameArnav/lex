@@ -1,6 +1,6 @@
 // Server upkeep pages: SSD cache, backups, tasks & logs, and About.
 
-import { h, clear, fill, toast, confirmDialog, fmtBytes, fmtDate, timeAgo, run, staleBanner } from '../ui.js';
+import { h, clear, fill, toast, confirmDialog, fmtBytes, fmtDate, fmtClock, timeAgo, run, staleBanner } from '../ui.js';
 import { api } from '../api.js';
 import { refreshSoft } from '../app.js';
 import { meter } from './dashboard.js';
@@ -9,6 +9,26 @@ import { every } from './poll.js';
 
 function taskRow(label, running, text) {
   return h('div', { class: 'task' }, running ? h('div', { class: 'spinner sm' }) : null, h('b', null, label), text);
+}
+
+// Why a background task is held, one reason at a time: quiet hours (shown
+// in the viewer's own time) or playback, which always comes first for the
+// hard drive. Empty when it isn't held.
+function waitReason(task, q) {
+  if (task?.waiting) {
+    const at = q?.nextStart ? `quiet hours (${fmtClock(q.nextStart * 1000)})` : 'quiet hours';
+    return q?.whenIdle && !q.inWindow ? `waiting for playback to end or ${at}` : `waiting for ${at}`;
+  }
+  return task?.paused ? 'waiting for playback to end' : '';
+}
+
+function quietRow(q) {
+  if (!q?.enabled) return '';
+  const range = `${q.start}–${q.end}${q.timezone ? ` ${q.timezone}` : ''}`;
+  const text = q.inWindow ? `on now · ${range}`
+    : q.open ? `${range} · running meanwhile, nobody is watching`
+    : `next at ${fmtClock(q.nextStart * 1000)} · ${range}${q.whenIdle ? ' · or as soon as nobody is watching' : ''}`;
+  return taskRow('Quiet hours', false, text);
 }
 
 export async function cacheSection(ctx) {
@@ -134,9 +154,10 @@ export async function logsSection(ctx) {
     status.replaceChildren(
       taskRow('Library scan', s.running, s.running ? `${s.phase}${s.library ? ' · ' + s.library : ''}${s.phase === 'probing' ? ` · ${s.probeDone}/${s.probeTotal} ${s.current}` : ''}` : `idle · last finished ${timeAgo(s.finishedAt)} (found ${s.found}, +${s.added}, −${s.removed}, changed ${s.changed})`),
       taskRow('Metadata', m.running, m.running ? `${m.done}/${m.total} · ${m.current}` : `idle · last run ${timeAgo(m.lastRun)} (${m.matched} matched, ${m.missing} not found)`),
-      taskRow('Intro & credits detection', t.intro.running, !t.intro.available ? 'unavailable (ffmpeg without chromaprint)' : t.intro.running ? `${t.intro.done}/${t.intro.seasons} seasons · ${t.intro.current} · ${t.intro.found} intros, ${t.intro.creditsFound || 0} credits found` : `idle · last run ${timeAgo(t.intro.lastRun)}`),
+      quietRow(t.quiet),
+      taskRow('Intro & credits detection', t.intro.running && !waitReason(t.intro, t.quiet), !t.intro.available ? 'unavailable (ffmpeg without chromaprint)' : t.intro.running && waitReason(t.intro, t.quiet) ? `${waitReason(t.intro, t.quiet)} · ${t.intro.seasons - t.intro.done} season${t.intro.seasons - t.intro.done === 1 ? '' : 's'} to analyze` : t.intro.running ? `${t.intro.done}/${t.intro.seasons} seasons · ${t.intro.current} · ${t.intro.found} intros, ${t.intro.creditsFound || 0} credits found` : `idle · last run ${timeAgo(t.intro.lastRun)}`),
       taskRow('SSD cache', !!t.cache.current, !t.cache.enabled ? 'disabled' : t.cache.current ? `copying ${t.cache.current.name} · ${Math.round((t.cache.current.done / t.cache.current.size) * 100)}% · ${fmtBytes(t.cache.current.speed)}/s${t.cache.queued.length ? ` · ${t.cache.queued.length} queued` : ''}` : `idle · ${t.cache.files} files, ${fmtBytes(t.cache.usedBytes)} of ${fmtBytes(t.cache.maxBytes)}`),
-      t.trickplay ? taskRow('Seek previews', t.trickplay.running, !t.trickplay.enabled ? 'disabled' : t.trickplay.running ? `generating ${t.trickplay.current} · ${t.trickplay.pending} left` : t.trickplay.paused ? `paused while something is playing · ${t.trickplay.pending} left` : t.trickplay.pending ? `${t.trickplay.pending} waiting` : `idle · all done${t.trickplay.failed ? ` (${t.trickplay.failed} failed)` : ''}`) : '',
+      t.trickplay ? taskRow('Seek previews', t.trickplay.running, !t.trickplay.enabled ? 'disabled' : t.trickplay.running ? `generating ${t.trickplay.current} · ${t.trickplay.pending} left` : t.trickplay.pending && waitReason(t.trickplay, t.quiet) ? `${waitReason(t.trickplay, t.quiet)} · ${t.trickplay.pending} left` : t.trickplay.pending ? `${t.trickplay.pending} waiting` : `idle · all done${t.trickplay.failed ? ` (${t.trickplay.failed} failed)` : ''}`) : '',
       h('div', { class: 'task' }, h('b', null, 'ffmpeg jobs'), `${t.remuxJobs} remux · ${t.transcodeJobs} transcode`));
   };
   const today = () => new Date().toDateString();

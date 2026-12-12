@@ -122,6 +122,13 @@ const INDEX = {
     ['Actions', 'refresh metadata retry unmatched rematch', []],
   ],
   analysis: [
+    ['Quiet hours', 'quiet hours schedule night idle background time window', [
+      ['Only during quiet hours', 'quiet hours schedule night background'],
+      ['From', 'quiet hours start time'],
+      ['Until', 'quiet hours end time'],
+      ['Time zone', 'quiet hours timezone'],
+      ['Also run when nobody is watching', 'quiet hours idle playback'],
+    ]],
     ['Seek previews', 'trickplay thumbnails scrubbing', [
       ['Generate seek previews', 'trickplay thumbnails scrubbing hover'],
       ['Interval (seconds)', 'trickplay thumbnails'],

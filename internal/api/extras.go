@@ -78,7 +78,7 @@ func (s *Server) introScan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "this ffmpeg has no chromaprint support")
 		return
 	}
-	s.Intro.Trigger()
+	s.Intro.TriggerNow()
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

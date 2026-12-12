@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"lex/internal/logx"
+	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/sysstats"
@@ -54,6 +55,9 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		if msg := checkBackupDir(c.BackupDir, old.BackupDir); msg != "" {
 			return badConfig(msg)
 		}
+		if msg := checkQuiet(c); msg != "" {
+			return badConfig(msg)
+		}
 		return nil
 	})
 	var bad badConfig
@@ -75,7 +79,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	if c.IntroDetect && !old.IntroDetect || c.CreditsDetect && !old.CreditsDetect {
 		s.Intro.Trigger()
 	}
-	if c.TrickplayEnabled && !old.TrickplayEnabled {
+	if c.TrickplayEnabled && !old.TrickplayEnabled || c.Quiet() != old.Quiet() {
 		s.Trick.Trigger()
 	}
 	// New metadata credentials: retry everything that failed.
@@ -85,6 +89,20 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		s.Agent.Trigger()
 	}
 	writeJSON(w, configView(c))
+}
+
+// checkQuiet says what's wrong with the quiet-hours settings, if anything.
+func checkQuiet(c *store.Config) string {
+	if _, ok := quiet.ParseClock(c.QuietStart); !ok {
+		return "quiet hours: start must be a time like 01:00"
+	}
+	if _, ok := quiet.ParseClock(c.QuietEnd); !ok {
+		return "quiet hours: end must be a time like 07:00"
+	}
+	if !quiet.ValidZone(strings.TrimSpace(c.QuietTimezone)) {
+		return "quiet hours: unknown time zone " + strconv.Quote(c.QuietTimezone)
+	}
+	return ""
 }
 
 // badConfig is a config putConfig won't save; it says why.
@@ -427,7 +445,7 @@ func (s *Server) scan(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
 	remux, tx := s.Sess.ActiveJobs()
-	writeJSON(w, map[string]any{"scan": s.Scanner.Status(), "metadata": s.Agent.Status(), "intro": s.Intro.Status(), "cache": s.Cache.Status(), "trickplay": s.Trick.Status(), "remuxJobs": remux, "transcodeJobs": tx})
+	writeJSON(w, map[string]any{"scan": s.Scanner.Status(), "metadata": s.Agent.Status(), "intro": s.Intro.Status(), "cache": s.Cache.Status(), "trickplay": s.Trick.Status(), "quiet": s.Quiet.Status(), "remuxJobs": remux, "transcodeJobs": tx})
 }
 
 func (s *Server) refreshAllMetadata(w http.ResponseWriter, r *http.Request) {
