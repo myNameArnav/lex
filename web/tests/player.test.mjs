@@ -108,6 +108,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
   deps['./ui.js'].fmtEpisode = it => `S${it.season} E${it.episode}`;
   deps['./ui.js'].fmtProgram = it => it.title;
   deps['./ui.js'].fmtClock = ms => String(ms);
+  deps['./ui.js'].motionOK = () => false;
   // Imports listed in deps are stubbed; the player's own pieces
   // (static/js/player/) load for real, with their imports stubbed the same way.
   const jsRoot = new URL('../static/js/', import.meta.url);

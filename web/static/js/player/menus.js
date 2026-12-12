@@ -9,7 +9,7 @@
 import { state } from '../app.js';
 import { QUALITIES, prefs, qualityOptions } from '../prefs.js';
 import { SUB_STYLE_DEFAULTS, SUB_COLORS, SUB_SIZES, SUB_POSITIONS, SUB_POS, subPosPct, subPosLabel, snapSubPos, subLabel, SUB_FONTS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES } from '../substyle.js';
-import { h, clear, icons, streamLabel, trackName, channelName, METHOD_LABEL, fmtBitrate, fmtTime, fmtBytes } from '../ui.js';
+import { h, clear, icons, motionOK, streamLabel, trackName, channelName, METHOD_LABEL, fmtBitrate, fmtTime, fmtBytes } from '../ui.js';
 import { versionLabel, rememberFile } from '../versions.js';
 import { SPEEDS } from './format.js';
 import { canRemoveSub } from './tracks.js';
@@ -22,7 +22,15 @@ export const menus = {
   closeMenu(restore = true) {
     if (!this.menu) return;
     const hadFocus = this.menu.contains(document.activeElement);
-    this.menu.remove();
+    // A short fade out (app.css: .p-menu.closing), none with reduced motion.
+    const el = this.menu;
+    if (motionOK() && el.isConnected) {
+      el.classList.add('closing');
+      el.inert = true;
+      const done = () => el.remove();
+      el.addEventListener('animationend', done, { once: true });
+      setTimeout(done, 200);
+    } else el.remove();
     this.menu = null; this.menuName = null; this.menuPage = null;
     const opener = this.menuOpener;
     this.menuOpener = null;
