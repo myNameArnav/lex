@@ -204,12 +204,50 @@ async function startApp() {
     route();
   };
   settled = false;
-  route();
+  const first = route();
   // The first view has made its request by now; later ones fetch afresh.
   early.clear();
-  // Then fetch the player in the background, after what's on screen.
-  const warm = () => warmPlayer().catch(() => {});
-  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 3000 }); else setTimeout(warm, 1000);
+  warmPlayerLater(first);
+}
+
+// warmPlayerLater fetches the player in the background once what's on screen
+// has loaded (the page's load event and the first view, then that view's
+// visible images), so it doesn't compete with the posters on a slow link.
+// Pointing at or focusing a play button starts it at once.
+/** @param {Promise<unknown>} firstView */
+function warmPlayerLater(firstView) {
+  let started = false;
+  const warm = () => {
+    if (started) return;
+    started = true;
+    document.removeEventListener('pointerover', onIntent);
+    document.removeEventListener('focusin', onIntent);
+    warmPlayer().catch(() => {});
+  };
+  /** @param {Event} e */
+  const onIntent = (e) => {
+    if (e.target instanceof Element && e.target.closest('.btn.primary, .art')) warm();
+  };
+  document.addEventListener('pointerover', onIntent, { passive: true });
+  document.addEventListener('focusin', onIntent);
+  const visibleImagesDone = () => [...document.querySelectorAll('#main img')].every((/** @type {HTMLImageElement} */ i) => {
+    if (i.complete) return true;
+    const r = i.getBoundingClientRect();
+    return r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth;
+  });
+  const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(warm, { timeout: 3000 }) : setTimeout(warm, 500));
+  const loaded = document.readyState === 'complete' ? Promise.resolve() : new Promise((r) => window.addEventListener('load', r, { once: true }));
+  Promise.allSettled([loaded, firstView]).then(() => {
+    // Images still loading: look again until the visible ones are in (or 8 s
+    // have passed).
+    const until = Date.now() + 8000;
+    const check = () => {
+      if (started) return;
+      if (!visibleImagesDone() && Date.now() < until) { setTimeout(check, 250); return; }
+      idle();
+    };
+    check();
+  });
 }
 
 export async function loadLibraries() {

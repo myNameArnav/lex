@@ -8,7 +8,18 @@ import { toast } from './ui.js';
 let mod = null;
 let loading = null;
 
+// The server lists the player's modules (this build's URLs) in a meta tag;
+// preloading them all fetches the graph in one round trip, not one per
+// import level.
+function preloadGraph() {
+  const meta = document.querySelector('meta[name="lex-player-modules"]');
+  for (const href of (meta?.getAttribute('content') || '').split(' ')) {
+    if (href) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
+  }
+}
+
 export function warmPlayer() {
+  if (!loading) preloadGraph();
   loading ||= import('./player.js').then((m) => (mod = m), (e) => { loading = null; throw e; });
   return loading;
 }

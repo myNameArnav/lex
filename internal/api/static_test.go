@@ -125,7 +125,8 @@ func TestServiceWorker(t *testing.T) {
 	files := func(css string) fstest.MapFS {
 		return fstest.MapFS{
 			"index.html":             &fstest.MapFile{Data: []byte("<!doctype html>shell")},
-			"offline.html":           &fstest.MapFile{Data: []byte("<!doctype html>offline")},
+			"offline.html":           &fstest.MapFile{Data: []byte(`<!doctype html><link rel="stylesheet" href="/css/app.css?offline"><script type="module" src="/js/offline.js?offline"></script><link rel="icon" href="/favicon.svg">`)},
+			"js/offline.js":          &fstest.MapFile{Data: []byte("export {};")},
 			"sw.js":                  &fstest.MapFile{Data: []byte("const BUILD = /*LEX_BUILD*/null || {};")},
 			"css/app.css":            &fstest.MapFile{Data: []byte(css)},
 			"js/app.js":              &fstest.MapFile{Data: []byte("export {};")},
@@ -148,7 +149,8 @@ func TestServiceWorker(t *testing.T) {
 	if !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "worker-src") && !strings.Contains(csp, "worker-src 'self'") {
 		t.Errorf("CSP %q does not allow a same-origin service worker", csp)
 	}
-	// The stylesheet and modules are this build's immutable copies.
+	// Only the offline page and the files it marks with ?offline: the
+	// stylesheet and script, as this build's immutable copies.
 	var prefix string
 	for _, p := range build.Shell {
 		if strings.HasSuffix(p, "/css/app.css") {
@@ -158,7 +160,7 @@ func TestServiceWorker(t *testing.T) {
 	if !strings.HasPrefix(prefix, "/b/") {
 		t.Fatalf("shell %v: css not under /b/<build>/", build.Shell)
 	}
-	want := []string{"/", prefix + "/css/app.css", prefix + "/js/app.js", "/icons/icon-192.png", "/manifest.json", "/offline.html"}
+	want := []string{"/offline.html", prefix + "/css/app.css", prefix + "/js/offline.js"}
 	if strings.Join(build.Shell, ",") != strings.Join(want, ",") {
 		t.Errorf("shell %v, want %v", build.Shell, want)
 	}
@@ -179,8 +181,8 @@ func TestServiceWorker(t *testing.T) {
 	}
 }
 
-// The real embedded sw.js carries the marker, and its shell covers the files
-// the offline page needs.
+// The real embedded sw.js carries the marker, and its shell is exactly the
+// offline page and the files it loads.
 func TestEmbeddedServiceWorker(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -194,14 +196,15 @@ func TestEmbeddedServiceWorker(t *testing.T) {
 	}
 	_, build := swBuild(t, h)
 	v := s.versioned
-	for _, p := range []string{"/", "/offline.html", v("/js/offline.js"), v("/css/app.css"), v("/js/app.js"), "/favicon.svg", "/manifest.json"} {
-		if !slices.Contains(build.Shell, p) {
-			t.Errorf("shell is missing %s", p)
-		}
+	if want := []string{"/offline.html", v("/css/app.css"), v("/js/offline.js")}; !slices.Equal(build.Shell, want) {
+		t.Errorf("shell %v, want %v", build.Shell, want)
 	}
-	for _, p := range build.Shell {
-		if strings.Contains(p, "/vendor/") || strings.HasPrefix(p, "/api/") || p == "/sw.js" {
-			t.Errorf("shell must not include %s", p)
+	// The offline page asks for exactly those files, under the same URLs.
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://lex.test/offline.html", nil))
+	for _, p := range build.Shell[1:] {
+		if !strings.Contains(w.Body.String(), `"`+p+`?offline"`) {
+			t.Errorf("offline.html does not load %s?offline", p)
 		}
 	}
 }
@@ -271,6 +274,31 @@ func TestEmbeddedIndexPreloadsTheShellNotThePlayer(t *testing.T) {
 	}
 	if !strings.Contains(index, `<script type="module" src="`+s.versioned("/js/app.js")+`">`) || !strings.Contains(index, `href="`+s.versioned("/css/app.css")+`"`) {
 		t.Errorf("index.html doesn't load the build's script and stylesheet:\n%s", index)
+	}
+	// The font is preloaded from the URL the stylesheet asks for, and the boot
+	// requests start with the page.
+	for _, l := range []string{`<link rel="preload" href="` + s.versioned("/css/fredoka.woff2") + `" as="font" type="font/woff2" crossorigin fetchpriority="low">`,
+		`<link rel="preload" href="/api/me" as="fetch" crossorigin>`} {
+		if !strings.Contains(index, l) {
+			t.Errorf("index.html is missing %s", l)
+		}
+	}
+	// The player's graph is listed for player-loader.js: the player, its own
+	// modules, nothing the page already preloads.
+	m := regexp.MustCompile(`<meta name="lex-player-modules" content="([^"]+)">`).FindStringSubmatch(index)
+	if m == nil {
+		t.Fatal("index.html has no lex-player-modules meta")
+	}
+	lazy := strings.Fields(m[1])
+	for _, want := range []string{"/js/player.js", "/js/mse.js", "/js/player/menus.js"} {
+		if !slices.Contains(lazy, s.versioned(want)) {
+			t.Errorf("player modules %v: missing %s", lazy, want)
+		}
+	}
+	for _, not := range []string{"/js/app.js", "/js/ui.js", "/js/api.js"} {
+		if slices.Contains(lazy, s.versioned(not)) {
+			t.Errorf("player modules %v include %s, which the page already loads", lazy, not)
+		}
 	}
 	for p, a := range s.static {
 		if !strings.HasPrefix(p, "/js/") {
