@@ -620,10 +620,17 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	if !write(buf[:n]) {
 		return
 	}
+	paced := time.Now()
 	for {
 		n, err := job.Stdout.Read(buf)
 		if n > 0 && !write(buf[:n]) {
 			return
+		}
+		// Pause ffmpeg when it's far ahead of the player (stream/pace.go);
+		// the session tick continues it.
+		if time.Since(paced) > 250*time.Millisecond {
+			paced = time.Now()
+			s.Sess.Pace(sess)
 		}
 		if err != nil {
 			break
