@@ -36,11 +36,15 @@ will play in your browser, and why:
 
 - Movies and TV libraries, with metadata from TMDB, TVmaze or Radarr
 - Skip Intro / Skip Credits, chapters, seek thumbnails, stats for nerds
+- Find a line: search the subtitles and jump to that moment
+- Phone view, with play in mpv or VLC through signed links
 - Styled ASS/SSA and PGS subtitles, plus OpenSubtitles downloads
-- Live TV: library channels and IPTV with a guide
+- Live TV: library channels and IPTV (M3U, XMLTV or a provider's API) with a
+  grid guide
 - Dashboard with live streams, host stats and playback history
 - Multiple users, per-user watch state and library access
-- Pi-friendly: hardware decoding, transcode limits, optional SSD cache
+- Pi-friendly: hardware decoding, transcode limits, optional SSD cache, and
+  background work that yields the hard drive to playback (quiet hours optional)
 
 Details: [features and how playback works](docs/features.md).
 

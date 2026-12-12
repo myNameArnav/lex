@@ -56,4 +56,33 @@ Settings → **Sonarr & Radarr** connects lex's rescan webhook with one
 click (lex adds it through their API, trying its addresses until the app's own
 Test passes). The webhook URL carries its own token; keep it private.
 
+## Disk scheduler for a USB hard drive
+
+lex runs its background disk work (subtitle extraction, trickplay, intro
+fingerprints, SSD cache copies of files nobody is watching) in the Linux **idle
+I/O class**, so a stream reading the same drive goes first. Only the **BFQ**
+I/O scheduler honours that class fully; `mq-deadline`, the usual default for
+USB drives, mostly ignores it, and the background job and the stream then
+share the drive and make it seek.
+
+Check the media drive (the scheduler in brackets is active):
+
+```sh
+cat /sys/block/sdX/queue/scheduler    # none [mq-deadline] kyber bfq
+```
+
+Make BFQ stick with a udev rule. Match the drive's model rather than its
+rotational flag: some USB-to-SSD bridges also report `rotational=1`. Find the
+model with `cat /sys/block/sdX/device/model`.
+
+```
+# /etc/udev/rules.d/60-lex-hdd-bfq.rules
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ATTRS{model}=="Your Model*", ATTR{queue/scheduler}="bfq"
+```
+
+Apply it without a reboot with `sudo udevadm control --reload && sudo udevadm
+trigger -s block -c change`, and check the scheduler file again. BFQ costs a
+little more CPU per request, which matters on NVMe but not on a USB hard drive.
+Leave SSDs on their default.
+
 See [backups](backups.md) for backing up and restoring the database.
