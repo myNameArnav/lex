@@ -31,7 +31,7 @@ export async function librariesSection(ctx) {
   const scanForm = await configForm(({ num, tg }) => [
     h('div', { class: 'form-section' }, h('h2', null, 'Library scanning'),
       h('div', { class: 'form-grid' },
-        field('Rescan every (minutes)', num('scanIntervalMin', { min: 0 }), '0 disables periodic scans. Scans only stat files, so they are cheap.'),
+        field('Rescan every (minutes)', num('scanIntervalMin', { min: 0 }), '0 disables periodic scans. While Sonarr and Radarr call the rescan webhook, Lex scans at most every 6 hours, so the drive can sleep.'),
         field('Probe workers', num('probeWorkers', { min: 1, max: 8 }), 'Parallel ffprobe processes for new files. 1 is best on a Pi.')),
       tg('scanOnStartup', 'Scan on startup')),
   ]);
