@@ -134,3 +134,52 @@ func TestCleanHeaders(t *testing.T) {
 		t.Fatalf("field wins: %+v", st)
 	}
 }
+
+// Playback ffmpeg runs at nice 0 now; settings saved with the old default
+// of 5 move to 0 once, and a 5 chosen after that stays.
+func TestFFmpegNiceMigration(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if n := s.Config().FFmpegNice; n != 0 {
+		t.Fatalf("new install: nice %d", n)
+	}
+	for _, c := range []struct {
+		name, saved string
+		flag        bool
+		want        int
+	}{
+		{"old default moves", `{"ffmpegNice":5}`, false, 0},
+		{"custom value stays", `{"ffmpegNice":12}`, false, 12},
+		{"chosen after the migration stays", `{"ffmpegNice":5}`, true, 5},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := s.db.Exec(`DELETE FROM kv WHERE key=?`, niceMigrated); err != nil {
+				t.Fatal(err)
+			}
+			if c.flag {
+				if err := s.setKV(niceMigrated, "1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.setKV("config", c.saved); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.loadConfig(); err != nil {
+				t.Fatal(err)
+			}
+			if n := s.Config().FFmpegNice; n != c.want {
+				t.Fatalf("nice %d, want %d", n, c.want)
+			}
+			// Persisted, and not applied twice.
+			if err := s.loadConfig(); err != nil {
+				t.Fatal(err)
+			}
+			if n := s.Config().FFmpegNice; n != c.want {
+				t.Fatalf("after reload: nice %d, want %d", n, c.want)
+			}
+		})
+	}
+}

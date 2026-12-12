@@ -317,7 +317,7 @@ func DefaultConfig() Config {
 		X264Preset:         lowPowerPreset(),
 		X264CRF:            23,
 		TranscodeThreads:   0,
-		FFmpegNice:         5,
+		FFmpegNice:         0,
 		AudioChannels:      2,
 		AudioBitrate:       192,
 		ClientAudio:        true,
@@ -599,14 +599,42 @@ func (s *Store) loadConfig() error {
 			return err
 		}
 	}
+	migrated, err := s.migrateNice(&c, raw)
+	if err != nil {
+		return err
+	}
 	c.normalize()
 	s.cfgMu.Lock()
 	s.cfg = c
 	s.cfgMu.Unlock()
-	if raw == "" {
-		return s.setKV("config", jsonString(c))
+	if raw == "" || migrated {
+		if err := s.setKV("config", jsonString(c)); err != nil {
+			return err
+		}
+		// A new install starts at the new default: nothing to migrate later.
+		return s.setKV(niceMigrated, "1")
 	}
 	return nil
+}
+
+const niceMigrated = "migrated.ffmpegNice0"
+
+// migrateNice moves a saved playback nice of 5, the old default, to the new
+// default of 0, once: playback ffmpeg at nice 5 lost the CPU to background
+// jobs on a busy Pi. A 5 chosen after this ran is left alone.
+func (s *Store) migrateNice(c *Config, raw string) (bool, error) {
+	done, err := s.getKV(niceMigrated)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return false, err
+	}
+	if done != "" {
+		return false, nil
+	}
+	if raw != "" && c.FFmpegNice == 5 {
+		c.FFmpegNice = 0
+	}
+	// Mark it done even when nothing changed, so a 5 chosen later stays.
+	return raw != "", nil
 }
 
 func (s *Store) Config() Config {

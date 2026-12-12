@@ -246,6 +246,13 @@ func TestDecideClientRemux(t *testing.T) {
 func TestLimitParams(t *testing.T) {
 	info := &store.MediaInfo{Bitrate: 20_000_000, Streams: []store.Stream{{Type: "video", Codec: "h264", Width: 1920, Height: 1080}}}
 	small := &store.MediaInfo{Bitrate: 2_000_000, Streams: []store.Stream{{Type: "video", Codec: "h264", Width: 640, Height: 480}}}
+	// 8.4 Mbps of video, a 1.5 Mbps DTS track that isn't sent and a copied
+	// 192 kbps AAC: 8.6 Mbps sent, within 10% of 8 Mbps.
+	slightlyOver := &store.MediaInfo{Bitrate: 10_092_000, Streams: []store.Stream{
+		{Index: 0, Type: "video", Codec: "h264", Width: 1920, Height: 1080},
+		{Index: 1, Type: "audio", Codec: "dts", Bitrate: 1_500_000},
+		{Index: 2, Type: "audio", Codec: "aac", Bitrate: 192_000},
+	}}
 	cfg := store.Config{MaxTranscodeHeight: 720, RemoteMaxBitrate: 8000}
 	for _, tc := range []struct {
 		name          string
@@ -262,12 +269,92 @@ func TestLimitParams(t *testing.T) {
 		{"local copy allowed", Params{Height: 720, Bitrate: 20000, VideoCopy: true}, info, false, 720, 20000, true},
 		{"remote bitrate capped, copy refused", Params{Height: 720, Bitrate: 20000, VideoCopy: true}, info, true, 720, 8000, false},
 		{"remote copy under the limit", Params{Height: 480, Bitrate: 4000, VideoCopy: true}, small, true, 480, 4000, true},
+		{"remote copy within the headroom", Params{Height: 720, Bitrate: 8000, VideoCopy: true, Audio: 2, AudioCopy: true}, slightlyOver, true, 720, 8000, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := tc.in
 			LimitParams(&p, cfg, tc.info, tc.remote)
 			if p.Height != tc.wantH || p.Bitrate != tc.wantBr || p.VideoCopy != tc.wantCopy {
 				t.Fatalf("got h=%d br=%d copy=%v", p.Height, p.Bitrate, p.VideoCopy)
+			}
+		})
+	}
+}
+
+// "Original" quality that has to transcode spends what the output height
+// needs, not what the source had at its own height.
+func TestOriginalTranscodeBitrateFollowsOutputHeight(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.MaxTranscodeHeight = 720
+	mpeg4 := func(w, h int, kbps int64) *store.File {
+		f := file("/m/a.avi", store.Stream{Index: 0, Codec: "mpeg4", Width: w, Height: h},
+			store.Stream{Index: 1, Codec: "aac", Channels: 2, Default: true, CodecString: "mp4a.40.2"})
+		f.Info.Bitrate = kbps * 1000
+		return f
+	}
+	for _, c := range []struct {
+		name          string
+		f             *store.File
+		maxH, limit   int
+		wantH, wantBr int
+	}{
+		{"4K at 15 Mbps scaled to 720p", mpeg4(3840, 2160, 15000), 720, 0, 720, 6000},
+		{"1080p at 15 Mbps kept at 1080p", mpeg4(1920, 1080, 15000), 1080, 0, 1080, 12000},
+		{"4K at 30 Mbps at 2160p", mpeg4(3840, 2160, 30000), 2160, 0, 1080, 12000},
+		{"low bitrate source keeps the floor", mpeg4(1920, 1080, 2500), 1080, 0, 720, 4000},
+		{"SD source", mpeg4(720, 480, 5000), 1080, 0, 480, 3000},
+		{"a chosen quality is not capped", mpeg4(3840, 2160, 30000), 720, 10000, 720, 10000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg.MaxTranscodeHeight = c.maxH
+			p, err := Decide(cfg, c.f, PlanRequest{Audio: -1, Subtitle: -1, MaxBitrate: c.limit, Caps: chrome}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Method != "transcode" || p.Height != c.wantH || p.Bitrate != c.wantBr {
+				t.Fatalf("got %s %dp %d kbps, want %dp %d kbps", p.Method, p.Height, p.Bitrate, c.wantH, c.wantBr)
+			}
+		})
+	}
+}
+
+// A bitrate limit compares what is sent: for a remux the video plus the
+// audio it outputs, with 10% headroom.
+func TestBitrateLimitUsesSentStreams(t *testing.T) {
+	cfg := store.DefaultConfig()
+	h264 := store.Stream{Index: 0, Codec: "h264", BitDepth: 8, Width: 1920, Height: 1080, CodecString: "avc1.640028"}
+	eac3 := store.Stream{Index: 1, Codec: "eac3", Channels: 6, Default: true, CodecString: "ec-3", Bitrate: 640_000}
+	commentary := store.Stream{Index: 2, Codec: "eac3", Channels: 6, CodecString: "ec-3", Bitrate: 640_000}
+	mk := func(video, total int64) *store.File {
+		v := h264
+		v.Bitrate = video
+		f := file("/m/a.mkv", v, eac3, commentary)
+		f.Info.Bitrate = total
+		return f
+	}
+	for _, c := range []struct {
+		name  string
+		f     *store.File
+		limit int
+		copy  bool
+	}{
+		// 3700 video + 192 AAC = 3892 kbps, against a 4000 limit; the
+		// file is 4980 with both E-AC-3 tracks.
+		{"video stream bitrate known", mk(3_700_000, 4_980_000), 4000, true},
+		// No per-stream figure for the video: the file's less the two
+		// 640 kbps tracks = 4100 + 192 = 4292, within 10% of 4000.
+		{"video from the file less other tracks", mk(0, 5_380_000), 4000, true},
+		{"well over", mk(6_000_000, 7_280_000), 4000, false},
+		// 4300 + 192 = 4492 > 4400.
+		{"just past the headroom", mk(4_300_000, 5_580_000), 4000, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, err := Decide(cfg, c.f, PlanRequest{Audio: -1, Subtitle: -1, MaxBitrate: c.limit, Caps: chrome}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.VideoCopy != c.copy {
+				t.Fatalf("video copy %v, want %v (%s, %v)", p.VideoCopy, c.copy, p.Method, p.Reasons)
 			}
 		})
 	}

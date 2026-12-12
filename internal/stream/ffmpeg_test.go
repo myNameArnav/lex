@@ -159,3 +159,18 @@ func TestMP4FragmentsStartWithVideoKeyframes(t *testing.T) {
 		})
 	}
 }
+
+// Audio transcodes use the fast AAC coder: the default (twoloop) takes
+// about twice the CPU on a Pi 4.
+func TestAACUsesFastCoder(t *testing.T) {
+	f := file("/m/a.mkv", store.Stream{Index: 0, Codec: "h264", Width: 1920, Height: 1080},
+		store.Stream{Index: 1, Codec: "eac3", Channels: 6, SampleRate: 48000})
+	cmd, err := BuildArgs(store.DefaultConfig(), FFInfo{}, f, Params{VideoCopy: true, Audio: 1, Burn: -1, Channels: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(cmd.Args, " ")
+	if !strings.Contains(args, "-c:a aac -aac_coder fast") {
+		t.Fatalf("args %s", args)
+	}
+}
