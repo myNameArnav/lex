@@ -69,12 +69,13 @@ export async function itemView(ctx, id) {
 
 /** @param {Item} it */
 export function hero(it, posterNode, info, backdropItem = it) {
+  // The hero is the first thing on screen: its art loads at once, first.
   const bgImg = lazyImg(img(backdropItem, 'backdrop', 1280), '', () => {
     // No backdrop: blur the poster instead.
-    const alt = lazyImg(img(it, 'poster', 480), '');
+    const alt = lazyImg(img(it, 'poster', 480), '', undefined, { priority: true });
     alt.classList.add('blur');
     bg.appendChild(alt);
-  });
+  }, { priority: true });
   const bg = h('div', { class: 'hero-bg' }, bgImg);
   return h('section', { class: 'hero' }, bg, h('div', { class: 'hero-inner' }, posterNode, h('div', { class: 'hero-info' }, info)));
 }
@@ -83,7 +84,7 @@ export function hero(it, posterNode, info, backdropItem = it) {
 /** @param {Item} it */
 export function heroPoster(it, kind, land) {
   const box = h('div', { class: `hero-poster ${land ? 'land' : ''}`, style: { position: 'relative' } }, h('div', { class: 'ph', 'aria-hidden': 'true', style: { position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: '16px', textAlign: 'center', color: 'var(--text2)', fontWeight: 700, fontSize: '18px' } }, it.title));
-  const im = lazyImg(img(it, kind, land ? 640 : 480), '');
+  const im = lazyImg(img(it, kind, land ? 640 : 480), '', undefined, { priority: true });
   im.style.position = 'relative';
   box.appendChild(im);
   return box;

@@ -565,8 +565,11 @@ export function spinner() {
   return Object.assign(el, { slow: (text = 'Still loading…') => { note.textContent = text; } });
 }
 
-export function lazyImg(src, alt = '', onFail) {
-  const img = h('img', { alt, loading: 'lazy', decoding: 'async' });
+// lazyImg loads when near the viewport. priority (the page's main artwork):
+// load at once, ahead of the other images.
+/** @param {string} src @param {string} [alt] @param {() => void} [onFail] @param {{ priority?: boolean }} [opts] */
+export function lazyImg(src, alt = '', onFail, { priority = false } = {}) {
+  const img = h('img', { alt, loading: priority ? 'eager' : 'lazy', decoding: 'async', fetchpriority: priority ? 'high' : null });
   img.addEventListener('load', () => img.classList.add('loaded'));
   img.addEventListener('error', () => { img.remove(); onFail && onFail(); });
   img.src = src;

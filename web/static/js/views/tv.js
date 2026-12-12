@@ -291,9 +291,11 @@ async function gridView(ctx) {
   // Start at now, a little after the channel column.
   requestAnimationFrame(() => { if (scroller) scroller.scrollLeft = Math.max(0, x(Date.now() - skew) - 3 * PX_PER_MIN * 10); });
 
-  const tick = setInterval(async () => {
-    if (!ctx.isCurrent() || !wrap.isConnected) { clearInterval(tick); return; }
-    if (isPlayerOpen() || document.querySelector('dialog[open]')) return;
+  // Every 30 s: the now line and bars move, and a new half hour reloads.
+  // Nothing while the tab is hidden; coming back catches up at once.
+  const update = async () => {
+    if (!ctx.isCurrent() || !wrap.isConnected) { stop(); return; }
+    if (document.hidden || isPlayerOpen() || document.querySelector('dialog[open]')) return;
     const now = Date.now() - skew;
     if (now >= from + SLOT) {
       // A new half hour: reload, keeping the time in view and the focus.
@@ -320,6 +322,11 @@ async function gridView(ctx) {
       if (on && !bar && !b.dataset.whole) b.appendChild(bar = h('i', { class: 'tvg-bar', 'aria-hidden': 'true' }));
       if (bar) { if (on) bar.style.width = `${Math.min(100, ((now - s) / (e - s)) * 100)}%`; else bar.remove(); }
     }
-  }, 30000);
+  };
+  const tick = setInterval(update, 30000);
+  const onVisible = () => { if (!document.hidden) update(); };
+  document.addEventListener('visibilitychange', onVisible);
+  const stop = () => { clearInterval(tick); document.removeEventListener('visibilitychange', onVisible); };
+  ctx.onLeave?.(stop);
   return wrap;
 }

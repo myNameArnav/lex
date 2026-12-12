@@ -5,9 +5,9 @@ import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
 import { homeView } from './views/home.js';
-import { libraryView } from './views/library.js';
+import { libraryView, earlyItemsPath } from './views/library.js';
 import { watchlistView, favoritesView, collectionView, personView } from './views/lists.js';
-import { searchView } from './views/search.js';
+import { searchView, searchPath } from './views/search.js';
 import { itemView } from './views/title.js';
 import { tvView } from './views/tv.js';
 // admin.js imports this from here.
@@ -79,9 +79,11 @@ export function takeEarly(path, signal) {
 }
 // earlyViewPath is the request the view at the current hash starts with.
 function earlyViewPath() {
-  const { parts } = parseHash();
+  const { parts, query } = parseHash();
   if (!parts.length) return '/api/home';
   if (parts[0] === 'item' && /^\d+$/.test(parts[1] || '')) return `/api/items/${+parts[1]}`;
+  if (parts[0] === 'library' && /^\d+$/.test(parts[1] || '')) return earlyItemsPath(+parts[1], query);
+  if (parts[0] === 'search' && (query.get('q') || '').trim()) return searchPath(query.get('q') || '');
   return null;
 }
 
@@ -408,6 +410,8 @@ export function focusAfterRoute(key) { pendingFocusKey = key; }
 
 let routeAbort = null;
 let lastHash = '', shownHash = null, lastSection, settled = false, guarding = false, reverting = null;
+// leaveShown runs the cleanups of the view on screen.
+let leaveShown = () => {};
 // Every routed history entry carries its position (state.idx), so a
 // cancelled leave guard can return to the entry it left instead of
 // rewriting the one it moved to.
@@ -427,7 +431,9 @@ export function replaceHash(hash) {
 // scroll saved in the history entry (Back/Forward) or starts at the top, and
 // moves focus to the new page's h1. soft re-renders in place: no spinner,
 // same scroll and shelf positions, focus back on the same data-focus-key.
-// Views get ctx = { token, query, restore, isCurrent() }; restore is the saved
+// Views get ctx = { token, query, restore, isCurrent(), onLeave(fn) }; onLeave
+// registers a cleanup (timers, listeners) run once the view is replaced or
+// abandoned. restore is the saved
 // { y, shelves, loaded } (or null) so a view can load enough to reach it.
 export async function route({ soft = false } = {}) {
   if (!state.me) return;
@@ -491,7 +497,10 @@ export async function route({ soft = false } = {}) {
   const focusKey = pendingFocusKey || (soft ? active?.dataset?.focusKey : back?.key);
   const focusWasInMain = mainEl.contains(active) && active !== mainEl;
   pendingFocusKey = null;
-  const ctx = { token, query, restore, signal: ac.signal, isCurrent: () => token === routeToken };
+  /** @type {(() => void)[]} */
+  const cleanups = [];
+  const ctx = { token, query, restore, signal: ac.signal, isCurrent: () => token === routeToken, onLeave: (/** @type {() => void} */ fn) => { cleanups.push(fn); } };
+  const leave = () => { for (const fn of cleanups.splice(0)) try { fn(); } catch {} };
   // A view can stay up while the next one loads (Settings keeps its side
   // column and dims its page) instead of being swapped for a spinner.
   const shown = mainEl.firstElementChild;
@@ -530,8 +539,10 @@ export async function route({ soft = false } = {}) {
       default: return notFound();
     }
   }
-  if (!ctx.isCurrent()) return;
+  if (!ctx.isCurrent()) { leave(); return; }
   clearTimeout(spin);
+  leaveShown();
+  leaveShown = leave;
   mainEl.replaceChildren(view);
   shownHash = location.hash;
   const h1 = mainEl.querySelector('h1');
@@ -636,13 +647,18 @@ export function refreshSoft() { return route({ soft: true }); }
 // refreshLater soft-refreshes the view after ms (a background re-check), but
 // only once nothing is open over it: a re-render closes the open menu and
 // leaves a dialog's opener detached. onRefresh runs just before.
+// It waits while the tab is hidden, and is dropped with the view.
 export function refreshLater(ctx, ms, onRefresh) {
-  setTimeout(function tick() {
+  let timer = 0;
+  const tick = () => {
     if (!ctx.isCurrent()) return;
-    if (isPlayerOpen() || document.querySelector('dialog[open], .menu.popup')) return setTimeout(tick, 1000);
+    if (document.hidden) { document.addEventListener('visibilitychange', tick, { once: true }); return; }
+    if (isPlayerOpen() || document.querySelector('dialog[open], .menu.popup')) { timer = setTimeout(tick, 1000); return; }
     onRefresh?.();
     refreshSoft();
-  }, ms);
+  };
+  timer = setTimeout(tick, ms);
+  ctx.onLeave?.(() => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); });
 }
 
 boot();
