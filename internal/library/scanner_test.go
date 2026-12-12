@@ -271,3 +271,26 @@ func TestScanSkipsFilesInAnotherLibrary(t *testing.T) {
 		t.Fatalf("OtherLibraryFiles = %v", others)
 	}
 }
+
+// A scan that finds nothing to do tells OnDone so; one that adds a file
+// doesn't.
+func TestOnDoneReportsChanges(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	dir := t.TempDir()
+	mkvideo(t, filepath.Join(dir, "Heat (1995).mkv"))
+	if _, err := st.CreateLibrary("Movies", "movies", []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	s := NewScanner(st, "ffprobe", logx.New(50, false))
+	var got []bool
+	s.OnDone = func(changed bool) { got = append(got, changed) }
+	s.ScanAll(t.Context(), 0)
+	s.ScanAll(t.Context(), 0)
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Fatalf("OnDone changed = %v, want [true false]", got)
+	}
+}

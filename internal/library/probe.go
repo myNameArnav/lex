@@ -360,7 +360,7 @@ func ExternalSubs(videoPath string) []store.Stream {
 	dir := filepath.Dir(videoPath)
 	base := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
 	var cands []string
-	if ents, err := os.ReadDir(dir); err == nil {
+	if ents, err := readDirCached(dir); err == nil {
 		// Other videos in the folder: a sidecar that matches a longer stem
 		// ("Aliens" vs "Alien") belongs to that video, not this one.
 		var others []string
@@ -389,7 +389,7 @@ func ExternalSubs(videoPath string) []store.Stream {
 		for _, e := range ents {
 			if e.IsDir() && strings.EqualFold(e.Name(), "subs") && countVideos(ents) == 1 {
 				sub := filepath.Join(dir, e.Name())
-				if se, err := os.ReadDir(sub); err == nil {
+				if se, err := readDirCached(sub); err == nil {
 					for _, f := range se {
 						if !f.IsDir() && IsSubtitle(f.Name()) {
 							cands = append(cands, filepath.Join(sub, f.Name()))
@@ -461,7 +461,7 @@ func sidecarOf(name, stem string) bool {
 	return false
 }
 
-func countVideos(ents []os.DirEntry) int {
+func countVideos(ents []dirEnt) int {
 	n := 0
 	for _, e := range ents {
 		if !e.IsDir() && IsVideo(e.Name()) {
