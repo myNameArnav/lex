@@ -9,7 +9,7 @@ async function loadAPI(respond) {
     fetch: async (path, opts) => respond(path, opts),
     window: { dispatchEvent: (e) => events.push(e.type) },
     CustomEvent: class { constructor(type) { this.type = type; } },
-    JSON, Error,
+    JSON, Error, AbortController, setTimeout, clearTimeout,
   });
   const source = await readFile(new URL('../static/js/api.js', import.meta.url), 'utf8');
   const module = new vm.SourceTextModule(source, { context });
@@ -35,4 +35,27 @@ test('a failed sign-in is not a session expiry', async () => {
 test('network failures have status 0', async () => {
   const { api } = await loadAPI(() => { throw new TypeError('Failed to fetch'); });
   await assert.rejects(api('/api/home'), (e) => e.status === 0);
+});
+
+// fetch that answers only when its signal aborts (as the browser does).
+const hang = (path, opts) => new Promise((_, reject) => {
+  opts.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+});
+
+test('a request past its timeout fails like a network error, with code timeout', async () => {
+  const { api } = await loadAPI(hang);
+  await assert.rejects(api('/api/me', { timeout: 20 }), (e) => e.status === 0 && e.code === 'timeout');
+});
+
+test('the caller cancelling a request with a timeout is still an AbortError', async () => {
+  const { api } = await loadAPI(hang);
+  const ac = new AbortController();
+  const p = api('/api/me', { timeout: 5000, signal: ac.signal });
+  ac.abort();
+  await assert.rejects(p, (e) => e.name === 'AbortError');
+});
+
+test('an answer in time clears the timeout', async () => {
+  const { api } = await loadAPI(() => reply(200, { ok: 1 }));
+  assert.deepEqual(await api('/api/me', { timeout: 20 }), { ok: 1 });
 });

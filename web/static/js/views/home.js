@@ -5,7 +5,7 @@ import { state, takeEarly, refreshLater } from '../app.js';
 import { shelf } from './cards.js';
 
 export async function homeView(ctx) {
-  const data = await takeEarly('/api/home');
+  const data = await takeEarly('/api/home', ctx.signal);
   const wrap = h('div', { style: { paddingTop: '26px', paddingBottom: '40px' } }, h('h1', { class: 'sr-only' }, 'Home'));
   const admin = state.me.isAdmin;
   if (!data.libraries?.length) {

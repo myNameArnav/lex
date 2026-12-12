@@ -551,7 +551,13 @@ export function popupMenu(anchor, items) {
   return menu;
 }
 
-export function spinner() { return h('div', { class: 'loading', role: 'status', 'aria-label': 'Loading' }, h('div', { class: 'spinner' })); }
+// spinner: a loading state. Its note (empty on screen at first) sits under
+// the spinner without taking room, so slow() can say more without moving it.
+export function spinner() {
+  const note = h('p', { class: 'loading-note' }, h('span', { class: 'sr-only' }, 'Loading'));
+  const el = h('div', { class: 'loading', role: 'status' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), note);
+  return Object.assign(el, { slow: (text = 'Still loading…') => { note.textContent = text; } });
+}
 
 export function lazyImg(src, alt = '', onFail) {
   const img = h('img', { alt, loading: 'lazy', decoding: 'async' });

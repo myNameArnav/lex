@@ -22,25 +22,25 @@ function titlesPage({ kicker, title, count, head, items, sub, empty }) {
     n ? h('div', { class: 'grid' }, items.map((it) => posterCard(it, { sub: sub?.(it) }))) : emptyState({ level: 'h2', ...empty }));
 }
 
-export async function watchlistView() {
-  const r = await api('/api/watchlist');
+export async function watchlistView(ctx) {
+  const r = await api('/api/watchlist', { signal: ctx?.signal });
   return titlesPage({ title: 'Watchlist', items: r.items, empty: { title: 'Your Watchlist is empty', text: WATCHLIST_HINT, actions: [h('a', { class: 'btn primary', href: '#/' }, 'Browse titles')] } });
 }
 
-export async function favoritesView() {
-  const r = await api('/api/favorites');
+export async function favoritesView(ctx) {
+  const r = await api('/api/favorites', { signal: ctx?.signal });
   return titlesPage({ title: 'Favorites', items: r.items, empty: { title: 'No favorites yet', text: FAVORITES_HINT, actions: [h('a', { class: 'btn primary', href: '#/' }, 'Browse titles')] } });
 }
 
 export async function collectionView(ctx, id) {
-  const r = await api(`/api/collections/${id}`);
+  const r = await api(`/api/collections/${id}`, { signal: ctx.signal });
   return titlesPage({ kicker: 'Collection', title: r.collection.name, items: r.items,
     empty: { title: 'Nothing here', text: 'None of this collection’s movies are in your library any more.' } });
 }
 
 export async function personView(ctx, name) {
   if (!name.trim()) return notFound();
-  const r = await api(`/api/person?name=${encodeURIComponent(name)}`);
+  const r = await api(`/api/person?name=${encodeURIComponent(name)}`, { signal: ctx.signal });
   const portrait = h('div', { class: 'ph', 'aria-hidden': 'true' }, r.name.slice(0, 1));
   if (r.image) portrait.replaceChildren(lazyImg(castImg({ id: r.image.itemId, updatedAt: r.image.updatedAt }, r.image.index, 240), '', () => { portrait.textContent = r.name.slice(0, 1); }));
   return titlesPage({ kicker: 'Cast & crew', title: r.name, items: r.items, head: h('div', { class: 'person-portrait' }, portrait),
