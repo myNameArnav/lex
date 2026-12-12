@@ -18,9 +18,30 @@ func TestStrains(t *testing.T) {
 	}
 	mem := ok
 	mem.MemAvail = 50 << 20
+	mem.Now.T = 1000
 	mem.Now.SwapIO = 8e6
+	mem.SwapSince = 960
 	if s := mem.Strains(); len(s) != 1 || s[0].Kind != "memory" || !strings.Contains(s[0].Text, "50 MB free") || !strings.Contains(s[0].Text, "swapping") {
 		t.Fatalf("memory: %v", s)
+	}
+	// Not yet: swapping for only 10 s.
+	brief := mem
+	brief.SwapSince = 990
+	if s := brief.Strains(); s != nil {
+		t.Fatalf("brief swapping: %v", s)
+	}
+	// Other containers swapping while plenty is free (the Pi: 400-830 MB of
+	// 2 GB): not a strain.
+	roomy := mem
+	roomy.MemAvail = 500 << 20
+	if s := roomy.Strains(); s != nil {
+		t.Fatalf("swapping with 25%% free: %v", s)
+	}
+	// Little free but no swapping: not one either.
+	still := mem
+	still.Now.SwapIO, still.SwapSince = 0, 0
+	if s := still.Strains(); s != nil {
+		t.Fatalf("no swapping: %v", s)
 	}
 	cpu := ok
 	cpu.Now.CPU = 99

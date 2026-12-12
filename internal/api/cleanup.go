@@ -77,6 +77,7 @@ func (s *Server) SweepDerived() {
 	if s.Images != nil {
 		n += s.Images.SweepThumbs(items, cutoff)
 		n += s.Images.SweepExtraThumbs(files, cutoff)
+		n += s.sweepResized()
 	}
 	if n > 0 {
 		s.Log.Infof("cleanup: removed %d derived file(s) of removed or replaced media", n)

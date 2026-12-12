@@ -71,6 +71,9 @@ type Server struct {
 	subsAfterCache   map[int64]bool
 	backupMu         sync.Mutex // one backup at a time; guards backupErr
 	backupErr        string     // why the last scheduled backup failed ("" if it didn't)
+	sizesMu          sync.Mutex // guards sizes, sizesBusy
+	sizes            cacheSizes // Settings › About's folder sizes (adminInfo)
+	sizesBusy        bool       // a background refresh of sizes is running
 }
 
 // asset is one UI file. Files served as they are in the embedded UI keep

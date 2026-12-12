@@ -112,6 +112,9 @@ export async function backupsSection() {
   return h('div', { class: 'form' }, form, listBox);
 }
 
+// LOG_LINES is how many lines the server keeps (logx.New in cmd/lex).
+const LOG_LINES = 1000;
+
 // Polled every few seconds. Only the status lines are replaced (Scan now is
 // built once), and new log lines are appended, so focus and a text selection
 // in the log survive the refresh.
@@ -138,27 +141,31 @@ export async function logsSection(ctx) {
   };
   const today = () => new Date().toDateString();
   const stamp = (t) => (new Date(t).toDateString() === today() ? new Date(t).toLocaleTimeString() : new Date(t).toLocaleString());
-  const key = (l) => `${l.t}|${l.level}|${l.msg}`;
   const lineEl = (l) => h('div', { class: l.level }, `${stamp(l.t)} ${l.level.padEnd(5)} ${l.msg}`);
-  let shown = []; // keys of the rendered lines, oldest first
+  const lineText = (l) => `${new Date(l.t).toISOString()} ${l.level.padEnd(5)} ${l.msg}`;
+  // Seq of the newest line shown: after the first load only newer lines
+  // are fetched (?since=).
+  let last = 0;
   let text = [];
   const renderLogs = async () => {
-    const lines = await api('/api/admin/logs');
-    if (!ctx.isCurrent()) return;
     // Don't move lines under a selection the user is making or copying.
     const sel = getSelection();
     if (sel && !sel.isCollapsed && logBox.contains(sel.anchorNode)) return;
-    const keys = lines.map(key);
-    const at = shown.length ? keys.lastIndexOf(shown[shown.length - 1]) : -1;
-    if (at < 0) {
-      logBox.replaceChildren(...lines.map(lineEl));
-    } else {
-      logBox.append(...lines.slice(at + 1).map(lineEl));
-      // The server keeps a fixed number of lines: drop the ones it dropped.
-      while (logBox.childElementCount > lines.length) logBox.firstElementChild.remove();
+    const lines = await api(last ? `/api/admin/logs?since=${last}` : '/api/admin/logs');
+    if (!ctx.isCurrent()) return;
+    // The first load, or a gap: lines dropped between polls, or the server
+    // restarted (then the whole buffer comes back). Either way lines is
+    // everything the server has: show it afresh.
+    if (!last || (lines.length && lines[0].seq !== last + 1)) {
+      logBox.replaceChildren();
+      text = [];
     }
-    shown = keys;
-    text = lines.map((l) => `${new Date(l.t).toISOString()} ${l.level.padEnd(5)} ${l.msg}`);
+    logBox.append(...lines.map(lineEl));
+    text.push(...lines.map(lineText));
+    if (lines.length) last = lines[lines.length - 1].seq;
+    // The server keeps its newest LOG_LINES lines: keep as many.
+    while (logBox.childElementCount > LOG_LINES) logBox.firstElementChild?.remove();
+    if (text.length > LOG_LINES) text = text.slice(-LOG_LINES);
     if (follow) logBox.scrollTop = logBox.scrollHeight;
   };
   const copy = async () => {

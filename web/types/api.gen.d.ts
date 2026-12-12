@@ -403,6 +403,7 @@ export interface LibraryTitle {
 
 // logx.Line
 export interface Line {
+  seq: number;
   t: number;
   level: string;
   msg: string;
@@ -619,6 +620,7 @@ export interface Snapshot {
   arch: string;
   numCpu: number;
   hostname: string;
+  swapSince?: number;
 }
 
 // arr.Status
@@ -1140,7 +1142,7 @@ export type ApiRoutes = [
   ["PUT", `/api/me/prefs`, { ok: boolean; }, any],
   ["POST", `/api/playback/event`, { ok: boolean; logged: boolean; }, { sessionId: string; event: string; detail: string; }],
   ["POST", `/api/playback/plan`, { plan: Plan | null; item: Item | null; file: fileView; title: string; subtitle: string; cached: boolean; segments: Segment[]; }, planReq],
-  ["POST", `/api/playback/progress`, { ok: boolean; serverRate: number; diskWait: number; host?: Strain[]; load?: Record<string, any>; job?: Progress | null; }, { sessionId: string; fileId: number; method: string; position: number; paused: boolean; stats: ClientStats; }],
+  ["POST", `/api/playback/progress`, { ok: boolean; serverRate: number; diskWait: number; job?: Progress | null; host?: Strain[]; load?: Record<string, any>; }, { sessionId: string; fileId: number; method: string; position: number; paused: boolean; stats: ClientStats; }],
   ["POST", `/api/playback/stop`, { ok: boolean; }, { sessionId: string; position: number; }],
   ["GET", `/api/public/info`, { serverName: string; version: string; setupRequired: boolean; }, any],
   ["POST", `/api/webhook/scan`, { ok: boolean; }, any],

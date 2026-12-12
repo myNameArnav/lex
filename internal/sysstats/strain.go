@@ -21,8 +21,12 @@ const (
 	strainIOWait   = 30   // % of CPU time waiting on disk
 	strainDiskBusy = 80   // % of time one device spends doing I/O
 	strainCPU      = 95   // % busy
-	strainMemAvail = 0.05 // share of RAM available
+	strainMemAvail = 0.15 // share of RAM available
 	strainSwapIO   = 4e6  // bytes/s swapped
+	// strainSwapFor is how long the host must have been swapping. Other
+	// containers swapping in bursts while 400-800 MB stayed free set off
+	// 270 warnings a week; brief bursts aren't what stalls playback.
+	strainSwapFor = 30 // seconds
 )
 
 // Strains names what is overloading the host in this snapshot, worst
@@ -56,12 +60,10 @@ func (s Snapshot) StrainsReading(dev string) []Strain {
 	} else if p.IOWait >= strainIOWait {
 		out = append(out, Strain{"disk", fmt.Sprintf("Server disk overloaded (%.0f%% I/O wait).", p.IOWait)})
 	}
-	if s.MemTotal > 0 && (float64(s.MemAvail) < strainMemAvail*float64(s.MemTotal) || p.SwapIO >= strainSwapIO) {
-		t := fmt.Sprintf("Server low on memory (%s free", mb(s.MemAvail))
-		if p.SwapIO >= strainSwapIO {
-			t += fmt.Sprintf(", swapping %s/s", mb(uint64(p.SwapIO)))
-		}
-		out = append(out, Strain{"memory", t + ")."})
+	// Short of memory: little available and swapping steadily for a while.
+	if s.MemTotal > 0 && float64(s.MemAvail) < strainMemAvail*float64(s.MemTotal) &&
+		s.SwapSince > 0 && p.T-s.SwapSince >= strainSwapFor {
+		out = append(out, Strain{"memory", fmt.Sprintf("Server low on memory (%s free, swapping %s/s).", mb(s.MemAvail), mb(uint64(p.SwapIO)))})
 	}
 	if p.CPU >= strainCPU {
 		out = append(out, Strain{"cpu", fmt.Sprintf("Server CPU at %.0f%%.", p.CPU)})
