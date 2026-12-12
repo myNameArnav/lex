@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A live channel plays through the server: it fetches the stream with the
@@ -206,5 +207,52 @@ func TestLiveStreamOpenGOP(t *testing.T) {
 		if v < p[0] {
 			t.Fatalf("a frame before the first keyframe was sent: %v", p)
 		}
+	}
+}
+
+// Probes are kept for hours; when the channel changed since (here: a
+// program that no longer exists), the tune fails on the cached probe and is
+// retried once with a fresh one instead of failing.
+func TestLiveStreamStaleProbeRetries(t *testing.T) {
+	for _, bin := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not installed")
+		}
+	}
+	dir := t.TempDir()
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=4", "-f", "lavfi", "-i", "sine=d=4",
+		"-c:v", "libx264", "-g", "25", "-c:a", "aac", "-f", "mpegts", filepath.Join(dir, "a.ts")).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	origin := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer origin.Close()
+	s, h := securityServer(t)
+	s.FF.Path, s.FF.Probe = "ffmpeg", "ffprobe"
+	viewer := tvLibrary(t, s)
+	admin, _ := s.St.CreateUser("boss", "test-password-123", true)
+	token, _ := s.St.CreateToken(admin.ID, "Test", "127.0.0.1")
+	w := adminRequest(t, h, token, "POST", "/api/admin/tv/streams", `[{"name":"News","url":"`+origin.URL+`/a.ts"}]`)
+	var l tvLineup
+	if err := json.Unmarshal(w.Body.Bytes(), &l); err != nil || w.Code != 200 {
+		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	}
+	ch := l.Channels[1]
+	key := probeKey(*ch.Stream)
+	probeMu.Lock()
+	probeCache[key] = streamProbe{Program: 7, Video: "h264", Audio: "aac", at: time.Now()}
+	probeMu.Unlock()
+
+	r := httptest.NewRequest("GET", "http://lex.test/api/tv/"+ch.ID+"/stream", nil)
+	r.AddCookie(&http.Cookie{Name: "lex_token", Value: viewer})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if body := rec.Body.Bytes(); rec.Code != 200 || len(body) < 1000 || string(body[4:8]) != "ftyp" {
+		t.Fatalf("stale probe: %d %s", rec.Code, rec.Body.String()[:min(200, rec.Body.Len())])
+	}
+	probeMu.Lock()
+	p := probeCache[key]
+	probeMu.Unlock()
+	if p.Program != -1 {
+		t.Fatalf("cache still holds the stale probe: %+v", p)
 	}
 }
