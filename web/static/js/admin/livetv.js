@@ -198,6 +198,11 @@ export async function liveTvSection() {
   });
 
   const list = h('ol', { class: 'tv-lineup', 'aria-label': 'Channels' });
+  const offList = h('ol', { class: 'tv-lineup tv-lineup-off', id: 'tv-lineup-off', 'aria-label': 'Channels that are off' });
+  let showOff = false;
+  const offToggleText = h('span');
+  const offToggle = h('button', { type: 'button', class: 'btn sm ghost tv-off-toggle', 'aria-controls': 'tv-lineup-off', dataset: { focusKey: 'tv-off-toggle' },
+    onclick: () => { showOff = !showOff; draw('tv-off-toggle'); } }, h('span', { class: 'chev', 'aria-hidden': 'true', html: icons.chevR }), offToggleText);
   const empty = h('p', { class: 'muted', style: { margin: 0 } }, 'No channels yet.');
 
   // The filter: words in the name ("HD", or "-HD" to leave those out), the
@@ -232,22 +237,82 @@ export async function liveTvSection() {
       st === 'not' ? h('s', null, label) : label, h('span', { class: 'n' }, n));
     }));
   };
-  // setShown switches every channel the filter shows on or off.
-  const setShown = (on) => {
-    const ids = new Set(shownChannels().map((c) => c.id));
+  // setShown switches every channel the filter shows on or off. Changing
+  // more than a few asks first: one click can take a whole lineup off.
+  const setShown = async (on) => {
+    const changing = shownChannels().filter((c) => !c.off !== on);
+    if (!changing.length) return;
+    if (changing.length > 10 && !await confirmDialog({
+      message: on ? 'They’ll be on the guide for everyone.' : 'They’ll leave the guide for everyone. They keep their numbers, and can be turned on again.',
+      okLabel: `Turn ${on ? 'on' : 'off'} ${changing.length}`, danger: !on, title: `Turn ${on ? 'on' : 'off'} ${plural(changing.length, 'channel')}?`,
+    })) return;
+    const ids = new Set(changing.map((c) => c.id));
     const chs = lineup.channels.map((c) => (ids.has(c.id) ? { ...c, off: !on } : c));
     save({ ...lineup, channels: chs }, { off: chs.filter((c) => c.off).map((c) => c.id) }, `${plural(ids.size, 'channel')} turned ${on ? 'on' : 'off'}`);
   };
 
-  // draw redraws the list, keeping focus on the control that had it (by its
-  // focus key), or on focus (a key) when given.
+  // Rows are built once per channel and kept while nothing they show
+  // changes, so typing in the filter only moves existing rows in and out
+  // (a playlist can bring hundreds of channels).
+  /** @type {Map<string, { sig: string, el: HTMLElement }>} */
+  const rows = new Map();
+  const byId = (id) => lineup.channels.find((c) => c.id === id);
+  /** @param {LineupChannel} ch @param {boolean} canUp @param {boolean} canDown */
+  const row = (ch, canUp, canDown) => {
+    const sig = JSON.stringify([ch.number, ch.name, ch.off, ch.titles, ch.source, ch.stream?.url, ch.custom, canUp, canDown, lineup.channels.length]);
+    const had = rows.get(ch.id);
+    if (had?.sig === sig) return had.el;
+    const key = ch.id;
+    const nothing = !ch.titles && ch.source !== 'stream';
+    // The number moves the channel straight to that place.
+    const num = h('input', { type: 'text', inputmode: 'numeric', class: 'tv-row-num tv-numbox', value: String(ch.number), size: 3, maxlength: 5, autocomplete: 'off',
+      'aria-label': `Channel number of ${ch.name}`, title: `Type a number from 1 to ${lineup.channels.length} to move ${ch.name} there`, dataset: { focusKey: `num-${key}` },
+      onfocus: (e) => e.target.select(),
+      onkeydown: (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+        if (e.key === 'Escape' && e.target.value !== String(byId(key)?.number)) { e.preventDefault(); e.stopPropagation(); e.target.value = String(byId(key)?.number); }
+      },
+      onchange: (e) => {
+        const c = byId(key), n = Number.parseInt(e.target.value, 10);
+        if (!c || !Number.isFinite(n) || n === c.number) { e.target.value = String(c?.number ?? ''); return; }
+        moveTo(key, Math.min(lineup.channels.length, Math.max(1, n)) - 1, `num-${key}`);
+      } });
+    const t = toggle(!ch.off, (on) => setOff(key, !on), `${ch.name} on Live TV`);
+    /** @type {HTMLElement} */ (t.firstChild).dataset.focusKey = `on-${key}`;
+    const el = h('li', { class: `tv-row${ch.off ? ' off' : ''}` },
+      num,
+      h('div', { class: 'tv-row-main' },
+        h('div', { class: 'tv-row-name' }, ch.name),
+        h('div', { class: 'tv-row-sub' }, summary(ch), ch.source === 'stream' ? null : [' · ', nothing ? h('span', { class: 'warn' }, 'nothing to air') : plural(ch.titles, 'title')])),
+      h('div', { class: 'tv-row-actions' },
+        // Up and down step past the channels the list hides.
+        h('button', { type: 'button', class: 'btn icon ghost sm', 'aria-label': `Move ${ch.name} up`, title: 'Move up', disabled: !canUp, dataset: { focusKey: `up-${key}` }, html: icons.up, onclick: () => step(key, -1) }),
+        h('button', { type: 'button', class: 'btn icon ghost sm tv-down', 'aria-label': `Move ${ch.name} down`, title: 'Move down', disabled: !canDown, dataset: { focusKey: `down-${key}` }, html: icons.up, onclick: () => step(key, 1) }),
+        ch.custom || ch.stream ? h('button', { type: 'button', class: 'btn sm', 'aria-label': `Edit ${ch.name}`, dataset: { focusKey: `edit-${key}` }, onclick: () => edit(byId(key)) }, 'Edit')
+          : h('button', { type: 'button', class: 'btn sm tv-row-remove', 'aria-label': `Remove ${ch.name}`, title: 'Remove from the lineup (it can be added again)', dataset: { focusKey: `remove-${key}` }, onclick: () => removeAuto(byId(key)) }, 'Remove'),
+        // A label, so clicking the switch's track toggles it.
+        h('label', { class: 'tv-row-switch', title: ch.off ? 'Off: not on the guide' : 'On the guide' }, t)));
+    rows.set(ch.id, { sig, el });
+    return el;
+  };
+  // The channels each list shows, in order: the ones that are on first, and
+  // the ones that are off below them, folded away until asked for.
+  const groups = () => {
+    const shown = shownChannels();
+    if (showing !== 'all') return { main: shown, offs: [], offCount: 0 };
+    const offs = shown.filter((c) => c.off);
+    return { main: shown.filter((c) => !c.off), offs: showOff ? offs : [], offCount: offs.length };
+  };
+  const fillList = (el, chs) => el.replaceChildren(...chs.map((c, i) => row(c, i > 0, i < chs.length - 1)));
+
+  // draw redraws the lists, keeping focus on the control that had it (by
+  // its focus key), or on focus (a key) when given.
   const draw = (focus) => {
     const had = focus || /** @type {HTMLElement} */ (document.activeElement)?.dataset?.focusKey;
-    const last = lineup.channels.length - 1;
     const shown = shownChannels();
     const f = filtering();
     filterBar.hidden = lineup.channels.length < 2;
-    count.textContent = f ? `Showing ${shown.length} of ${plural(lineup.channels.length, 'channel')}` : plural(lineup.channels.length, 'channel');
+    count.textContent = f ? `Showing ${shown.length} of ${plural(lineup.channels.length, 'channel')}` : `${plural(lineup.channels.length, 'channel')} · ${lineup.channels.filter((c) => !c.off).length} on`;
     const onN = shown.filter((c) => !c.off).length;
     bulkOn.textContent = `Turn on ${f ? shown.length : 'all'}`;
     bulkOff.textContent = `Turn off ${f ? shown.length : 'all'}`;
@@ -255,43 +320,49 @@ export async function liveTvSection() {
     bulkOff.disabled = onN === 0;
     clearBtn.hidden = !f;
     drawChips();
-    list.replaceChildren(...shown.map((ch) => {
-      const i = lineup.channels.indexOf(ch);
-      const key = ch.id;
-      const nothing = !ch.titles && ch.source !== 'stream';
-      return h('li', { class: `tv-row${ch.off ? ' off' : ''}` },
-        h('span', { class: 'tv-row-num', 'aria-hidden': 'true' }, ch.number),
-        h('div', { class: 'tv-row-main' },
-          h('div', { class: 'tv-row-name' }, h('span', { class: 'sr-only' }, `Channel ${ch.number}, `), ch.name),
-          h('div', { class: 'tv-row-sub' }, summary(ch), ch.source === 'stream' ? null : [' · ', nothing ? h('span', { class: 'warn' }, 'nothing to air') : plural(ch.titles, 'title')])),
-        h('div', { class: 'tv-row-actions' },
-          // Moving by one among hidden channels would look like nothing happened.
-          f ? null : h('button', { type: 'button', class: 'btn icon ghost sm', 'aria-label': `Move ${ch.name} up`, title: 'Move up', disabled: i === 0, dataset: { focusKey: `up-${key}` }, html: icons.up, onclick: () => move(i, -1) }),
-          f ? null : h('button', { type: 'button', class: 'btn icon ghost sm tv-down', 'aria-label': `Move ${ch.name} down`, title: 'Move down', disabled: i === last, dataset: { focusKey: `down-${key}` }, html: icons.up, onclick: () => move(i, 1) }),
-          ch.custom || ch.stream ? h('button', { type: 'button', class: 'btn sm', 'aria-label': `Edit ${ch.name}`, dataset: { focusKey: `edit-${key}` }, onclick: () => edit(ch) }, 'Edit')
-            : h('button', { type: 'button', class: 'btn sm tv-row-remove', 'aria-label': `Remove ${ch.name}`, title: 'Remove from the lineup (it can be added again)', dataset: { focusKey: `remove-${key}` }, onclick: () => removeAuto(ch) }, 'Remove'),
-          // A label, so clicking the switch's track toggles it.
-          (() => { const t = toggle(!ch.off, (on) => setOff(ch.id, !on), `${ch.name} on Live TV`); /** @type {HTMLElement} */ (t.firstChild).dataset.focusKey = `on-${key}`; return h('label', { class: 'tv-row-switch', title: ch.off ? 'Off: not on the guide' : 'On the guide' }, t); })()));
-    }));
-    if (f && !shown.length) list.append(h('li', { class: 'tv-row-none muted' }, 'No channels match the filter.'));
-    let el = had && /** @type {HTMLElement | null} */ (filterBar.querySelector(`[data-focus-key="${CSS.escape(had)}"]`) || list.querySelector(`[data-focus-key="${CSS.escape(had)}"]`));
+    const g = groups();
+    fillList(list, g.main);
+    fillList(offList, g.offs);
+    offList.hidden = !g.offs.length;
+    offToggle.hidden = !g.offCount;
+    offToggle.setAttribute('aria-expanded', String(showOff));
+    offToggleText.textContent = showOff ? `Hide ${plural(g.offCount, 'off channel')}` : `Show ${plural(g.offCount, 'off channel')}`;
+    if (!g.main.length && lineup.channels.length) {
+      list.append(h('li', { class: 'tv-row-none muted' }, f && !g.offCount ? 'No channels match the filter.' : showing === 'off' ? 'No channels are off.' : f ? 'None of the matching channels are on.' : 'No channels are on yet.'));
+    }
+    // Drop rows of channels that are gone.
+    for (const id of rows.keys()) if (!byId(id)) rows.delete(id);
+    const find = (k) => /** @type {HTMLElement | null} */ (filterBar.querySelector(`[data-focus-key="${CSS.escape(k)}"]`) || list.querySelector(`[data-focus-key="${CSS.escape(k)}"]`) || offList.querySelector(`[data-focus-key="${CSS.escape(k)}"]`));
+    let el = had && find(had);
     // A move button that just got disabled (top or bottom): its pair.
     if (el?.matches(':disabled')) el = /** @type {HTMLElement | null} */ (el.parentElement.querySelector('button:not(:disabled)'));
-    el?.focus();
+    if (el && el !== document.activeElement) el.focus();
   };
   // save sends a lineup change; the list shows it at once and goes back if
   // it fails.
-  const save = (next, body, okMsg) => {
+  const save = (next, body, okMsg, focus) => {
     const before = lineup;
     lineup = next;
-    draw();
-    run(null, async () => { lineup = await api('/api/admin/tv', { method: 'PUT', body }); draw(); }, okMsg).then((ok) => { if (!ok) { lineup = before; draw(); } });
+    draw(focus);
+    run(null, async () => { lineup = await api('/api/admin/tv', { method: 'PUT', body }); draw(focus); }, okMsg).then((ok) => { if (!ok) { lineup = before; draw(focus); } });
   };
-  const move = (i, by) => {
+  // moveTo puts channel id at place `to` (0-based) of the whole lineup.
+  const moveTo = (id, to, focus) => {
     const chs = [...lineup.channels];
+    const i = chs.findIndex((c) => c.id === id);
+    if (i < 0 || i === to) return;
     const [ch] = chs.splice(i, 1);
-    chs.splice(i + by, 0, ch);
-    save({ ...lineup, channels: chs.map((c, j) => ({ ...c, number: j + 1 })) }, { order: chs.map((c) => c.id) });
+    chs.splice(to, 0, ch);
+    save({ ...lineup, channels: chs.map((c, j) => ({ ...c, number: j + 1 })) }, { order: chs.map((c) => c.id) }, to < i ? `Moved ${ch.name} up to ${to + 1}` : `Moved ${ch.name} down to ${to + 1}`, focus);
+  };
+  // step moves a channel past the one above or below it in its list, so
+  // hidden channels in between don't make a click look like it did nothing.
+  const step = (id, by) => {
+    const g = groups();
+    const chs = g.main.some((c) => c.id === id) ? g.main : g.offs;
+    const k = chs.findIndex((c) => c.id === id);
+    const other = chs[k + by];
+    if (other) moveTo(id, lineup.channels.indexOf(other));
   };
   // Automatic channels (All, a library, a genre) are on the lineup only
   // once added; removing one moves the rest up a number. The admin's own
@@ -328,7 +399,7 @@ export async function liveTvSection() {
   // Playlists (IPTV) to pick live channels from.
   const sources = h('ol', { class: 'tv-lineup', 'aria-label': 'Playlists' });
   const guideNote = h('p', { class: 'help bad', role: 'status' });
-  const noSources = h('p', { class: 'muted', style: { margin: 0 } }, 'No playlists. Add one to pick channels from it, or add a single live channel above.');
+  const noSources = h('p', { class: 'muted', style: { margin: 0 } }, 'No playlists. Add one to pick channels from it, or add a single live channel below.');
   const drawSources = () => {
     const have = new Set(lineup.channels.filter((c) => c.stream).map((c) => c.stream.url));
     const saved = (l) => { lineup = l; draw(); drawSources(); };
@@ -355,14 +426,16 @@ export async function liveTvSection() {
   drawAvailable();
   const [srcTitle, srcHelp] = heading('Playlists', 'IPTV playlists (M3U) to pick live channels from, with their guides (XMLTV). Live channels play through the server, which converts video the browser can’t play.');
 
-  const [channelsTitle, channelsHelp] = heading('Channels', 'Channel numbers follow this order. Turning a channel off takes it off the guide; it keeps its number. Filter by name to turn many on or off at once. Add a channel for everything, a library or a common genre, or your own to pick titles or filter by library, genre and type. Nothing is on Live TV until you add it.');
+  const [channelsTitle, channelsHelp] = heading('Channels', 'Channel numbers follow this order: type a number to move a channel there. Turning a channel off takes it off the guide; it keeps its number, and it’s listed under the channels that are on. Filter by name to turn many on or off at once. Add a channel for everything, a library or a common genre, or your own to pick titles or filter by library, genre and type. Nothing is on Live TV until you add it.');
+  // Playlists come before the channels: with a playlist the channel list
+  // can run to hundreds of rows.
   return h('div', { class: 'form' },
     h('div', { class: 'form-section' },
       heading('Live TV', 'Channels that play the library at random, like broadcast TV. Everyone tuned to a channel sees the same program, and each day’s schedule is fixed at midnight. Live TV saves no resume points or watched marks.'),
       enable),
+    h('div', { class: 'form-section' }, srcTitle, srcHelp,
+      noSources, guideNote, sources, h('div', null, addSource)),
     h('div', { class: 'form-section' },
       channelsTitle, channelsHelp,
-      empty, filterBar, list, available, h('div', { class: 'row wrap' }, add, addStream)),
-    h('div', { class: 'form-section' }, srcTitle, srcHelp,
-      noSources, guideNote, sources, h('div', null, addSource)));
+      empty, filterBar, list, h('div', { class: 'tv-off-bar' }, offToggle), offList, available, h('div', { class: 'row wrap' }, add, addStream)));
 }
