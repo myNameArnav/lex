@@ -259,17 +259,19 @@ export function columnChart(box, opts) {
 }
 
 // barList: labelled horizontal bars (label · bar · value). Items with onClick
-// become buttons with a chevron; wrap lets long labels wrap instead of
-// truncating.
+// become buttons and items with href links, both with a chevron (the other
+// rows of the list keep its column, so the bars line up); wrap lets long
+// labels wrap instead of truncating.
 export function barList(items, fmt, colorFor, { wrap = false } = {}) {
   if (!items.length) return h('div', { class: 'dim small' }, 'No data yet');
   const max = Math.max(1, ...items.map((i) => i.value));
-  return h('div', { class: 'bar-list' }, items.map((it, idx) => h(it.onClick ? 'button' : 'div', {
-    class: `bar-item${it.onClick ? ' link' : ''}${wrap ? ' wrap' : ''}`, type: it.onClick ? 'button' : null,
-    title: `${it.label}${it.note ? ` (${it.note})` : ''}: ${fmt(it.value)}`, onclick: it.onClick || null,
+  const anyLink = items.some((it) => it.onClick || it.href);
+  return h('div', { class: 'bar-list' }, items.map((it, idx) => h(it.href ? 'a' : it.onClick ? 'button' : 'div', {
+    class: `bar-item${it.onClick || it.href ? ' link' : anyLink ? ' link-pad' : ''}${wrap ? ' wrap' : ''}`, type: it.onClick && !it.href ? 'button' : null,
+    href: it.href || null, title: `${it.label}${it.note ? ` (${it.note})` : ''}: ${fmt(it.value)}`, onclick: it.onClick || null,
   },
   h('span', { class: 'ellipsis' }, it.label, it.note ? h('span', { class: 'dim bar-note' }, ` · ${it.note}`) : null),
   h('span', { class: 'track' }, h('i', { style: { width: `${Math.max(1, (it.value / max) * 100)}%`, background: colorFor ? colorFor(it, idx) : SERIES[0] } })),
   h('span', { class: 'muted nowrap' }, fmt(it.value)),
-  it.onClick ? h('span', { class: 'chev', 'aria-hidden': 'true', html: icons.chevR }) : null)));
+  it.onClick || it.href ? h('span', { class: 'chev', 'aria-hidden': 'true', html: icons.chevR }) : anyLink ? h('span') : null)));
 }

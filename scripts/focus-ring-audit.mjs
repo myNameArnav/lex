@@ -133,7 +133,9 @@ for (const it of lineItems) {
     const b = page.locator('button[aria-label^="Find a line"]').first();
     if (!(await b.count())) return;
     await b.click();
-    await page.locator('.lines-q').fill('the');
+    await page.waitForTimeout(500);
+    // A show with no text subtitles says so and makes the box read-only.
+    if (await page.locator('.lines-q').evaluate((i) => !i.readOnly)) await page.locator('.lines-q').fill('the');
     await page.waitForTimeout(2500);
   });
 }

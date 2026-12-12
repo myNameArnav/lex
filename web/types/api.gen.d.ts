@@ -477,7 +477,7 @@ export interface PlaybackStats {
   methods: Bucket[];
   users: Bucket[];
   clients: Bucket[];
-  topItems: Bucket[];
+  topItems: TopItem[];
   reasons: Bucket[];
   bufferByMethod: Bucket[];
   days: DayStat[];
@@ -717,6 +717,14 @@ export interface TokenInfo {
   client: string;
   ip: string;
   current: boolean;
+}
+
+// store.TopItem
+export interface TopItem {
+  key: string;
+  count: number;
+  value: number;
+  id?: number;
 }
 
 // trickplay.Status

@@ -106,15 +106,19 @@ func (s *Server) subtitleCues(ctx context.Context, f *store.File, st *store.Stre
 }
 
 // itemLines answers GET /api/items/{id}/lines?q=&lang=&file=: the subtitle
-// lines of a movie, episode or whole show that contain q.
+// lines of a movie, episode or whole show that contain q. With check=1 and
+// no q it only counts the titles that have no text subtitles.
 func (s *Server) itemLines(w http.ResponseWriter, r *http.Request) {
 	it, ok := s.pathItem(w, r)
 	if !ok {
 		return
 	}
 	q := r.URL.Query()
+	// check=1 with no q only counts the titles with no text subtitles, so
+	// the dialog can say up front when there's nothing to search.
+	check := q.Get("check") == "1" && q.Get("q") == ""
 	m := stream.NewMatcher(q.Get("q"))
-	if m == nil {
+	if m == nil && !check {
 		writeErr(w, 400, "q required")
 		return
 	}
@@ -164,6 +168,9 @@ func (s *Server) itemLines(w http.ResponseWriter, r *http.Request) {
 		st := s.searchSubtitle(t.f, lang)
 		if st == nil {
 			res.NoSubs++
+			continue
+		}
+		if check {
 			continue
 		}
 		if !show {

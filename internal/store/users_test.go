@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func testStore(t *testing.T) *Store {
+func testStore(t testing.TB) *Store {
 	t.Helper()
 	st, err := Open(filepath.Join(t.TempDir(), "data ? #"))
 	if err != nil {

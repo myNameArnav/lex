@@ -48,6 +48,11 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
+// Replaces el's children the way h() adds them: null, undefined and false
+// are skipped and arrays are flattened. The DOM's own append() and
+// replaceChildren() would print "null" for a `cond ? node : null` child.
+export function fill(el, ...children) { clear(el); append(el, children); return el; }
+
 export function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) sec = 0;
   sec = Math.floor(sec);
