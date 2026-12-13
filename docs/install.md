@@ -58,12 +58,9 @@ Test passes). The webhook URL carries its own token; keep it private.
 
 ## Disk scheduler for a USB hard drive
 
-lex runs its background disk work (subtitle extraction, trickplay, intro
-fingerprints, SSD cache copies of files nobody is watching) in the Linux **idle
-I/O class**, so a stream reading the same drive goes first. Only the **BFQ**
-I/O scheduler honours that class fully; `mq-deadline`, the usual default for
-USB drives, mostly ignores it, and the background job and the stream then
-share the drive and make it seek.
+lex runs background disk work in the Linux **idle I/O class**, so a stream
+reading the same drive goes first. Only the **BFQ** scheduler honours that
+class; `mq-deadline`, the usual default for USB drives, mostly ignores it.
 
 Check the media drive (the scheduler in brackets is active):
 
@@ -81,8 +78,7 @@ ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ATTRS{model}=="Your
 ```
 
 Apply it without a reboot with `sudo udevadm control --reload && sudo udevadm
-trigger -s block -c change`, and check the scheduler file again. BFQ costs a
-little more CPU per request, which matters on NVMe but not on a USB hard drive.
-Leave SSDs on their default.
+trigger -s block -c change`, then check the scheduler file again. Leave SSDs on
+their default.
 
 See [backups](backups.md) for backing up and restoring the database.
