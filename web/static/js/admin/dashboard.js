@@ -8,6 +8,7 @@ import { state, refreshSoft, focusAfterRoute, fixMatch } from '../app.js';
 import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../charts.js';
 import { compatPanel } from './compat.js';
 import { every } from './poll.js';
+import { withInk } from '../motion.js';
 
 /** @typedef {import('../../../types/api.gen').Session} Session */
 /** @typedef {import('../../../types/api.gen').PlaybackStats} PlaybackStats */
@@ -23,11 +24,12 @@ export async function dashboardView(ctx, tab) {
   return h('div', { class: 'page' },
     h('h1', { class: 'page-title' }, 'Dashboard'),
     // Links, so they open in a new tab; the next view keeps focus on the tab.
-    h('nav', { class: 'tabs', 'aria-label': 'Dashboard sections', style: { marginTop: '14px' } }, DASH.map(([id, label]) => h('a', {
+    // The underline slides from the tab that was open.
+    withInk(h('nav', { class: 'tabs', 'aria-label': 'Dashboard sections', style: { marginTop: '14px' } }, DASH.map(([id, label]) => h('a', {
       href: `#/dashboard/${id}`, class: id === tab ? 'active' : null, 'aria-current': id === tab ? 'page' : null,
       dataset: { focusKey: `dash-tab-${id}` },
       onclick: (e) => { if (id !== tab && !e.ctrlKey && !e.metaKey && !e.shiftKey) focusAfterRoute(`dash-tab-${id}`); },
-    }, label))),
+    }, label))), 'dashboard', { shape: 'line' }),
     content);
 }
 

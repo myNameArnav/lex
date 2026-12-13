@@ -13,6 +13,15 @@
 }
 
 :root {
+  /* Motion tokens: every duration and easing comes from here. Quick for
+     leaving and small state changes, base for entering, slow for something
+     travelling between two places. */
+  --dur-quick: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 240ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);  /* entering, settling */
+  --ease-in: cubic-bezier(.4, 0, 1, 1);     /* leaving */
+  --ease-move: cubic-bezier(.2, 0, 0, 1);   /* moving from one place to another */
   --font-system: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-body: var(--font-system);
   --font-display: "Fredoka", var(--font-system);
@@ -762,12 +771,12 @@ a.person:focus-visible { outline-offset: 2px; }
 .err { color: var(--bad); font-size: 13px; min-height: 18px; }
 
 /* ---------- modal / toast ---------- */
-.modal-bg { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; color: var(--text); background: rgba(0,0,0,.6); z-index: 300; display: grid; place-items: center; padding: 20px; animation: fade .15s; }
+.modal-bg { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; color: var(--text); background: rgba(0,0,0,.6); z-index: 300; display: grid; place-items: center; padding: 20px; animation: fade var(--dur-base) var(--ease-out); }
 .modal-bg:not([open]) { display: none; }
 /* Sheets dock to the bottom on phones, within a thumb's reach. */
 @media (max-width: 520px) {
   .modal-bg.sheet { place-items: end stretch; padding: 0; }
-  .modal-bg.sheet .modal { max-width: none; max-height: 85dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; padding-bottom: var(--sab); animation: sheet-in .2s cubic-bezier(.2, .8, .2, 1); }
+  .modal-bg.sheet .modal { max-width: none; max-height: 85dvh; border-width: 1px 0 0; border-radius: 14px 14px 0 0; padding-bottom: var(--sab); animation: sheet-in var(--dur-base) var(--ease-out); }
   .modal-bg.sheet .modal-foot .btn { flex: 1; min-height: 44px; }
 }
 @keyframes sheet-in { from { transform: translateY(32px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -1058,3 +1067,61 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* A logo is letterboxed: cover the channel-name placeholder around it. */
 .tv-details .art.logo img.loaded, .card.tv-now .art.logo img.loaded { background: var(--ph); }
 .tv-overview { margin: 0; color: var(--text2); line-height: 1.5; }
+
+/* ---------- motion (motion.js) ----------
+   Transform and opacity only; nothing here changes layout. Under
+   prefers-reduced-motion motion.js runs no view transitions or exits, and the
+   global reduced-motion rule above cuts these animations to nothing. */
+@keyframes m-fade-out { to { opacity: 0 } }
+@keyframes m-rise-in { from { opacity: 0; transform: translateY(8px) } }
+@keyframes m-settle-in { from { opacity: 0; transform: translateY(4px) } }
+
+/* Route changes (view transitions): the old page fades out quickly, the new
+   one fades in rising 8px. The top bar is pinned: it isn't part of the page
+   that changes. */
+.topbar { view-transition-name: topbar; }
+::view-transition-group(topbar), ::view-transition-new(topbar) { animation: none; }
+::view-transition-old(topbar) { display: none; }
+::view-transition-old(root) { animation: m-fade-out var(--dur-quick) var(--ease-in) both; }
+::view-transition-new(root) { animation: m-rise-in var(--dur-slow) var(--ease-out) both; }
+/* Between tabs of one page the heading and tabs stay; the content settles. */
+:root[data-vt-dir=same] #main .page-title { view-transition-name: page-title; }
+:root[data-vt-dir=same] #main > .page > .tabs { view-transition-name: page-tabs; }
+::view-transition-group(page-title), ::view-transition-new(page-title), ::view-transition-group(page-tabs), ::view-transition-new(page-tabs) { animation: none; }
+::view-transition-old(page-title), ::view-transition-old(page-tabs) { display: none; }
+:root[data-vt-dir=same]::view-transition-new(root) { animation-name: m-settle-in; }
+
+/* Poster → hero: the card's artwork travels to the hero poster (and back). */
+::view-transition-group(hero-art) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-move); }
+::view-transition-old(hero-art), ::view-transition-new(hero-art) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-move); height: 100%; object-fit: cover; }
+.hero-poster .motion-stand-in { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 1; }
+
+/* Sliding indicator (motion.js ink): one layer per row, clipped to the
+   active link, so it moves without stretching or shifting anything. */
+:where(.has-ink) { position: relative; }
+.has-ink > .ink { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; }
+.has-ink > :not(.ink) { position: relative; z-index: 1; }
+.nav.has-ink > .ink { background: var(--hover-strong); }
+.nav.has-ink > a.active { background: none; }
+.tabs.has-ink > .ink { background: var(--accent); }
+.tabs.has-ink > .active { border-color: transparent; }
+
+/* Dialogs and sheets come in rising a little and leave the same way. */
+.modal-bg > .modal { animation: m-modal-in var(--dur-base) var(--ease-out); }
+.modal-bg.leaving { animation: m-fade-out var(--dur-quick) var(--ease-in) forwards; pointer-events: none; }
+.modal-bg.leaving > .modal { animation: m-modal-out var(--dur-quick) var(--ease-in) forwards; }
+@keyframes m-modal-in { from { opacity: 0; transform: translateY(6px) scale(.98) } }
+@keyframes m-modal-out { to { opacity: 0; transform: translateY(4px) scale(.98) } }
+@media (max-width: 520px) {
+  .modal-bg.sheet.leaving > .modal { animation: m-sheet-out var(--dur-quick) var(--ease-in) forwards; }
+}
+@keyframes m-sheet-out { to { opacity: 0; transform: translateY(32px) } }
+
+/* Menus grow out of the button that opened them (motion.js sets the origin). */
+.menu.popup { animation: m-menu-in var(--dur-quick) var(--ease-out); }
+.menu.popup.leaving { animation: m-fade-out var(--dur-quick) var(--ease-in) forwards; pointer-events: none; }
+@keyframes m-menu-in { from { opacity: 0; transform: scale(.96) } }
+
+/* Toasts leave the way they came. */
+.toast.leaving { animation: m-toast-out var(--dur-quick) var(--ease-in) forwards; }
+@keyframes m-toast-out { to { opacity: 0; transform: translateY(6px) scale(.98) } }

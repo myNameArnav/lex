@@ -8,6 +8,7 @@ import { cacheSection, backupsSection, logsSection, aboutSection } from './admin
 import { playbackPrefsSection, subtitlePrefsSection, interfacePrefsSection } from './admin/preferences.js';
 import { arrPage, generalSection, networkSection, transcodingSection, metadataSection, analysisSection } from './admin/server.js';
 import { usersSection, devicesSection } from './admin/users.js';
+import { ink } from './motion.js';
 
 // app.js loads this module for both pages.
 export { dashboardView } from './admin/dashboard.js';
@@ -56,6 +57,8 @@ export async function settingsView(ctx, section) {
     const a = nav.querySelector('a.active');
     if (a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft += a.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - a.offsetWidth) / 2;
   });
+  // The highlight slides down the column to the page opened.
+  const place = ink(nav, 'settings-nav', { shape: 'pill' });
   const view = h('div', { class: 'page settings' }, h('h1', { class: 'page-title' }, 'Settings'),
     h('div', { class: 'settings-layout' }, h('aside', { class: 'settings-side' }, search.el, nav), content));
   // While the next settings page loads, this one stays up: the nav marks the
@@ -68,6 +71,7 @@ export async function settingsView(ctx, section) {
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    place();
     content.classList.add('pending');
     content.setAttribute('aria-busy', 'true');
     return true;

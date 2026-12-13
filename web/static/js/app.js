@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
+import { transition, prepareMorph, morphPending, ink } from './motion.js';
 import { homeView } from './views/home.js';
 import { libraryView, earlyItemsPath } from './views/library.js';
 import { myListView, collectionView, personView } from './views/lists.js';
@@ -334,6 +335,7 @@ export function renderNav() {
     if (onMyList) myListBtn.setAttribute('aria-current', 'page'); else myListBtn.removeAttribute('aria-current');
   }
   if (active) centreNavLink(active, 0);
+  ink(navEl, 'topnav'); // the active pill slides
   navFade();
 }
 
@@ -456,7 +458,7 @@ let pendingFocusKey = null;
 export function focusAfterRoute(key) { pendingFocusKey = key; }
 
 let routeAbort = null;
-let lastHash = '', shownHash = null, lastSection, settled = false, guarding = false, reverting = null;
+let lastHash = '', shownHash = null, shownSection = null, lastSection, settled = false, guarding = false, reverting = null;
 // leaveShown runs the cleanups of the view on screen.
 let leaveShown = () => {};
 // Every routed history entry carries its position (state.idx), so a
@@ -553,7 +555,9 @@ export async function route({ soft = false } = {}) {
   const shown = mainEl.firstElementChild;
   const kept = !soft && typeof shown?.pendingRoute === 'function' && shown.pendingRoute(section, id);
   let loading = null;
-  const spin = soft || kept ? 0 : setTimeout(() => { if (ctx.isCurrent()) clear(mainEl).appendChild(loading = spinner()); }, 200);
+  // A poster about to fly into its title page holds the old view a
+  // little longer before giving up on it for the spinner.
+  const spin = soft || kept ? 0 : setTimeout(() => { if (ctx.isCurrent()) clear(mainEl).appendChild(loading = spinner()); }, morphPending() ? 450 : 200);
   const slow = setTimeout(() => { if (ctx.isCurrent()) loading?.slow(); }, SLOW_MS);
   let giveUp = 0;
   const timedOut = new Promise((_, reject) => {
@@ -588,24 +592,41 @@ export async function route({ soft = false } = {}) {
   }
   if (!ctx.isCurrent()) { leave(); return; }
   clearTimeout(spin);
-  leaveShown();
-  leaveShown = leave;
-  mainEl.replaceChildren(view);
-  shownHash = location.hash;
-  const h1 = mainEl.querySelector('h1');
-  document.title = section && h1 ? `${h1.textContent.trim()} · ${state.serverName}` : state.serverName;
-  if (restore) restoreScroll(restore);
-  else window.scrollTo(0, 0);
-  const keyed = focusKey && [...mainEl.querySelectorAll('[data-focus-key]')].filter((el) => el.dataset.focusKey === focusKey)[focusKey === back?.key ? back.n : 0];
-  const busy = isPlayerOpen() || document.querySelector('dialog[open]');
-  if (keyed) keyed.focus({ preventScroll: true });
-  // Announce the new page by focusing its heading, except after typing in the
-  // search box, on first load and on soft refreshes that didn't lose focus.
-  else if (!busy && settled && !searchInput?.contains(document.activeElement) && (!soft || (focusWasInMain && !mainEl.contains(document.activeElement)))) {
-    if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); }
-    else focusMain();
-  }
-  settled = true;
+  // A real navigation with the old view still up swaps inside a view
+  // transition; a soft refresh, first load, or anything over the page (the
+  // player, a dialog) swaps at once.
+  const animate = !soft && settled && !loading && !isPlayerOpen() && !document.querySelector('dialog[open]');
+  const fromHero = animate && !!back?.key?.startsWith('card-') && !!mainEl.querySelector('.hero-poster');
+  const morph = animate ? prepareMorph(fromHero) : null;
+  let unname = null;
+  const show = () => {
+    leaveShown();
+    leaveShown = leave;
+    mainEl.replaceChildren(view);
+    shownHash = location.hash;
+    shownSection = section;
+    const h1 = mainEl.querySelector('h1');
+    document.title = section && h1 ? `${h1.textContent.trim()} · ${state.serverName}` : state.serverName;
+    if (restore) restoreScroll(restore);
+    else window.scrollTo(0, 0);
+    const keyed = focusKey && [...mainEl.querySelectorAll('[data-focus-key]')].filter((el) => el.dataset.focusKey === focusKey)[focusKey === back?.key ? back.n : 0];
+    const busy = isPlayerOpen() || document.querySelector('dialog[open]');
+    if (keyed) keyed.focus({ preventScroll: true });
+    // Announce the new page by focusing its heading, except after typing in the
+    // search box, on first load and on soft refreshes that didn't lose focus.
+    else if (!busy && settled && !searchInput?.contains(document.activeElement) && (!soft || (focusWasInMain && !mainEl.contains(document.activeElement)))) {
+      if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); }
+      else focusMain();
+    }
+    if (morph) unname = morph(mainEl, fromHero && keyed ? keyed : null);
+    settled = true;
+  };
+  // Tabs of one page (Settings pages, My list, Dashboard): the title, tabs and
+  // side column stay put and only the content changes.
+  const group = (s) => (s === 'watchlist' || s === 'favorites' ? 'mylist' : s);
+  const same = shownSection && ['settings', 'dashboard', 'mylist'].includes(group(section)) && group(section) === group(shownSection);
+  if (animate) transition(show, { dir: same ? 'same' : '', onFinish: () => unname?.() });
+  else show();
 }
 
 // main is focusable only while focused: with a permanent tabindex every click

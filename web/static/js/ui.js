@@ -269,6 +269,21 @@ export function reasonLabel(r) {
 
 export const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// leave plays node's exit (the .leaving class: a CSS animation) and then runs
+// done. With motion off, or no exit animation, done runs at once. A timer
+// backs up animationend (a background tab doesn't run animations).
+/** @param {HTMLElement} node @param {() => void} done */
+export function leave(node, done) {
+  if (!motionOK() || !node.isConnected) { done(); return; }
+  node.classList.add('leaving');
+  const names = getComputedStyle(node).animationName;
+  if (!names || names === 'none') { done(); return; }
+  let ran = false;
+  const t = setTimeout(() => fin(), 300);
+  const fin = () => { if (!ran) { ran = true; clearTimeout(t); done(); } };
+  node.addEventListener('animationend', (e) => { if (e.target === node) fin(); });
+}
+
 // ---------- toasts & modals ----------
 
 let toastBox;
@@ -277,7 +292,9 @@ let toastBox;
 // player (aria-modal hides everything outside it from screen readers).
 function toastHost() {
   const fs = document.fullscreenElement;
-  return [...document.querySelectorAll('dialog[open]')].at(-1) || (fs?.isConnected && fs.tagName !== 'VIDEO' ? fs : null) || document.querySelector('.player') || document.body;
+  // A player playing its exit has closed: toasts don't go in it.
+  const player = document.querySelector('.player');
+  return [...document.querySelectorAll('dialog[open]')].at(-1) || (fs?.isConnected && fs.tagName !== 'VIDEO' ? fs : null) || (player && !/\bleaving\b/.test(player.className) ? player : null) || document.body;
 }
 function rehomeToasts() {
   if (toastBox?.childElementCount) { const host = toastHost(); if (toastBox.parentNode !== host) host.appendChild(toastBox); }
@@ -290,7 +307,14 @@ export function releaseToasts(el) {
   if (toastBox && el.contains(toastBox)) rehomeToasts();
 }
 
-function dropToast(t) { t._gone = true; clearTimeout(t._timer); t.remove(); }
+// A toast that times out or is dismissed leaves (fades and drops a
+// little); one pushed out by a newer toast goes at once.
+function dropToast(t, animate = false) {
+  if (t._gone) return;
+  t._gone = true;
+  clearTimeout(t._timer);
+  if (animate) leave(t, () => t.remove()); else t.remove();
+}
 // Over three: the oldest status toast goes first, so an error (which has a
 // Dismiss button) isn't pushed out by later status messages.
 function capToasts() {
@@ -343,8 +367,8 @@ export function toast(msg, kind = '', { key, ms } = {}) {
   if (kind === 'error') t.setAttribute('role', 'alert'); else t.removeAttribute('role');
   const ic = kind === 'ok' ? icons.check : kind === 'error' ? icons.alertCircle : null;
   t.replaceChildren(...[h('span', null, msg), ic && h('span', { class: 'toast-ic', 'aria-hidden': 'true', html: ic })].filter(Boolean)); // the icon shows first (CSS order)
-  if (kind === 'error') t.appendChild(h('button', { class: 'toast-x', type: 'button', 'aria-label': 'Dismiss', html: icons.close, onclick: () => dropToast(t) }));
-  t._timer = setTimeout(() => dropToast(t), dur);
+  if (kind === 'error') t.appendChild(h('button', { class: 'toast-x', type: 'button', 'aria-label': 'Dismiss', html: icons.close, onclick: () => dropToast(t, true) }));
+  t._timer = setTimeout(() => dropToast(t, true), dur);
 }
 
 // Keep keyboard focus in an overlay while allowing native controls to handle
@@ -378,23 +402,34 @@ export function modal({ title, body, actions = [], wide = false, sheet = false, 
   const titleId = `dialog-title-${++modalId}`;
   const bg = h('dialog', { class: `modal-bg${sheet ? ' sheet' : ''}`, 'aria-labelledby': titleId, 'aria-modal': 'true' });
   let closed = false;
-  const close = () => {
+  // Closing from the dialog itself (×, Escape, backdrop, a button)
+  // plays its exit first; a navigation or a native close removes it at once.
+  const close = (e) => {
     if (closed) return;
     closed = true;
     window.removeEventListener('hashchange', close);
-    bg.close();
-    releaseToasts(bg);
-    bg.remove();
-    onClose && onClose();
+    const done = () => {
+      if (bg.open) bg.close();
+      releaseToasts(bg);
+      bg.remove();
+      onClose && onClose();
+    };
+    if (e?.type === 'hashchange' || !bg.open) done(); else leave(bg, done);
   };
   window.addEventListener('hashchange', close);
   bg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
   bg.addEventListener('close', close);
-  bg.addEventListener('keydown', (e) => { if (/** @type {Element} */ (e.target).closest('dialog') === bg) containTab(e, bg); });
+  bg.addEventListener('keydown', (e) => {
+    if (/** @type {Element} */ (e.target).closest('dialog') !== bg) return;
+    // Escape is taken here, before it becomes the browser's close
+    // request (which would hide the dialog at once), so the exit can play.
+    if (e.key === 'Escape' && !e.defaultPrevented && motionOK()) { e.preventDefault(); close(); return; }
+    containTab(e, bg);
+  });
   bg.addEventListener('mousedown', (e) => { if (e.target === bg && dismissible) close(); });
   const foot = actions.length ? h('div', { class: 'modal-foot' }, actions) : null;
   bg.appendChild(h('div', { class: `modal ${wide ? 'wide' : ''}` },
-    h('div', { class: 'modal-head' }, h('h2', { id: titleId }, title), h('button', { class: 'btn icon ghost sm', 'aria-label': 'Close dialog', onclick: close, html: icons.close })),
+    h('div', { class: 'modal-head' }, h('h2', { id: titleId }, title), h('button', { class: 'btn icon ghost sm', 'aria-label': 'Close dialog', onclick: () => close(), html: icons.close })),
     h('div', { class: 'modal-body' }, body),
     foot));
   // A dialog opened over a popup menu (e.g. the ? key) returns focus to its anchor.
@@ -549,6 +584,8 @@ export function popupMenu(anchor, items) {
   if (r.bottom + 6 + mh <= vh - 8) menu.style.top = `${r.bottom + 6}px`;
   else if (r.top - 6 - mh >= 8) menu.style.bottom = `${vh - r.top + 6}px`;
   else menu.style.top = `${Math.max(8, Math.min(r.bottom + 6, vh - mh - 8))}px`;
+  // It grows out of the anchor's corner: top right below it, bottom right above.
+  menu.style.transformOrigin = menu.style.bottom ? '100% 100%' : '100% 0';
   // Right edge on the anchor's, both edges kept 8px inside the screen.
   menu.style.left = `${Math.max(8, Math.min(r.right - mw, vw - 8 - mw))}px`;
 
@@ -574,7 +611,9 @@ export function popupMenu(anchor, items) {
   const close = (restore) => {
     if (activeMenu?.menu !== menu) return;
     activeMenu = null;
-    menu.remove();
+    // A pick or Escape fades it out; switching to another menu or
+    // navigating away removes it at once.
+    if (restore) leave(menu, () => menu.remove()); else menu.remove();
     anchor.setAttribute('aria-expanded', 'false');
     document.removeEventListener('mousedown', onDown, true);
     document.removeEventListener('scroll', onScroll, true);
