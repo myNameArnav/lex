@@ -26,6 +26,15 @@ the GNU Lesser General Public License 2.1 or later; see
 link above, and the script rebuilds the files, which can be replaced with
 your own build.
 
+## deepteams/webp 1.2.9 (compiled into the server)
+
+The WebP encoder for resized artwork,
+[`github.com/deepteams/webp`](https://github.com/deepteams/webp), a pure Go
+port of [libwebp](https://chromium.googlesource.com/webm/libwebp). MIT
+License (Copyright (c) 2025 DeepTeams), with libwebp's BSD 3-Clause License
+(Copyright (c) 2010, Google Inc.) for the ported code; both texts ship with
+the module source.
+
 ## JASSUB 2.5.16 (`web/static/vendor/jassub/`)
 
 Browser subtitle renderer, bundled unmodified from the npm package
