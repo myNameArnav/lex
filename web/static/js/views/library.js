@@ -1,6 +1,6 @@
 // A library's page: the title grid with its sorting, filters, letter rail and paging.
 
-import { h, clear, icons, RAIL_LETTERS, letterOffsets, toast, run, emptyState } from '../ui.js';
+import { h, clear, icons, RAIL_LETTERS, letterOffsets, toast, run, emptyState, modal } from '../ui.js';
 import { api } from '../api.js';
 import { state, loadLibraries, focusAfterRoute, replaceHash, takeEarly } from '../app.js';
 import { posterCard, rove } from './cards.js';
@@ -8,6 +8,15 @@ import { WATCHLIST_HINT, FAVORITES_HINT } from './lists.js';
 
 // The grid loads this many titles at a time.
 const PAGE = 120;
+
+// What the direction button reads for each sort (ascending, descending);
+// Random has no direction. Picking one of DESC_FIRST starts descending.
+const DIR_LABELS = { title: ['A–Z', 'Z–A'], year: ['Oldest', 'Newest'], added: ['Oldest', 'Newest'], latest: ['Oldest', 'Newest'], rating: ['Lowest', 'Highest'], played: ['Least recent', 'Most recent'] };
+const DESC_FIRST = ['added', 'latest', 'rating', 'played', 'year'];
+const STATUSES = [['', 'Any status'], ['unplayed', 'Unwatched'], ['played', 'Watched'], ['inprogress', 'In progress'], ['favorite', 'Favorites'], ['watchlist', 'Watchlist']];
+const KINDS = [['', 'All'], ['movie', 'Movies'], ['show', 'Shows']];
+// Phones show sort and filters behind one button (see filtersSheet).
+const phone = () => matchMedia('(max-width: 520px)').matches;
 
 // itemsPath is the /api/items request for one page of the grid.
 /** @param {number} id @param {{ sort: string, desc: boolean, filter: string, genre: string, kind: string, seed: number }} opts */
@@ -54,8 +63,7 @@ export async function libraryView(ctx, id) {
   // The A–Z rail is for title order; a letter elsewhere is dropped.
   const rail = opts.sort === 'title';
   if (opts.letter && (!rail || !RAIL_LETTERS.includes(opts.letter))) { opts.letter = ''; fixSort = true; }
-  // What the direction button reads for each sort (ascending, descending).
-  const dirLabel = { title: ['A–Z', 'Z–A'], year: ['Oldest', 'Newest'], added: ['Oldest', 'Newest'], latest: ['Oldest', 'Newest'], rating: ['Lowest', 'Highest'], played: ['Least recent', 'Most recent'] }[opts.sort];
+  const dirLabel = DIR_LABELS[opts.sort];
   // Random order is seeded (and the seed kept in the address), so paging and
   // Back show the same shuffle.
   const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
@@ -107,7 +115,7 @@ export async function libraryView(ctx, id) {
     opts.letter = '';
     if (ctx.isCurrent()) replaceHash(hashFor(opts));
   }
-  const sel = (label, key, value, options, on) => h('select', { class: key, 'aria-label': label, dataset: { focusKey: key }, onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
+  const sel = (label, key, value, options, on) => h('select', { class: `${key} tb-full`, 'aria-label': label, dataset: { focusKey: key }, onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
   const count = h('span', { class: 'count' });
   const grid = rove(h('div', { class: 'grid' }), { grid: true, label: lib.name });
   const sentinel = h('div', { style: { height: '40px' } });
@@ -123,8 +131,8 @@ export async function libraryView(ctx, id) {
   } }, h('span', { html: icons.shuffle }), 'Random');
   // Mixed libraries: All / Movies / Shows, as pressed buttons so all three
   // are always in view.
-  const kindSeg = mixed ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies or shows' },
-    [['', 'All'], ['movie', 'Movies'], ['show', 'Shows']].map(([v, l]) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(opts.kind === v),
+  const kindSeg = mixed ? h('div', { class: 'seg tb-full', role: 'group', 'aria-label': 'Movies or shows' },
+    KINDS.map(([v, l]) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(opts.kind === v),
       dataset: { focusKey: `kind-${v || 'all'}` }, onclick: () => { if (opts.kind !== v) setQ({ kind: v }, `kind-${v || 'all'}`); } }, l))) : null;
   // The A–Z rail: links, so each letter is an address Back returns to.
   // Letters with no titles under the current filters are dimmed.
@@ -141,12 +149,57 @@ export async function libraryView(ctx, id) {
           if (opts.letter === L) { e.preventDefault(); window.scrollTo(0, 0); } else focusAfterRoute(`az-${L}`);
         } }, label);
     })) : null;
+  // Phones: sort, direction and filters in one sheet, so the toolbar is a
+  // single row and the first posters show without scrolling. Changes apply
+  // together (each one would otherwise reload the page under the sheet).
+  const active = [opts.filter, opts.genre, opts.kind].filter(Boolean).length;
+  const filtersSheet = () => {
+    const next = { sort: opts.sort, desc: opts.desc, filter: opts.filter, genre: opts.genre, kind: opts.kind };
+    const pressed = (seg, on) => seg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(on(i))));
+    const dirBtns = [false, true].map((d) => h('button', { type: 'button', class: 'seg-btn', onclick: () => { next.desc = d; drawDir(); } }));
+    const dirSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Direction' }, dirBtns);
+    const drawDir = () => {
+      const l = DIR_LABELS[next.sort];
+      dirSeg.hidden = !l;
+      if (l) dirBtns.forEach((b, i) => { b.textContent = l[i]; });
+      pressed(dirSeg, (i) => next.desc === !!i);
+    };
+    drawDir();
+    const pick = (label, value, options, on) => h('label', { class: 'field' }, h('span', null, label),
+      h('select', { onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l))));
+    const kindPick = mixed ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies or shows' },
+      KINDS.map(([v, l]) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(next.kind === v), onclick: () => { next.kind = v; pressed(kindPick, (i) => KINDS[i][0] === v); } }, l))) : null;
+    const apply = (patch = {}) => {
+      const n = { ...next, ...patch };
+      m.close();
+      setQ({ ...n, desc: n.sort === 'random' ? false : n.desc, seed: n.sort !== 'random' ? 0 : opts.sort === 'random' ? opts.seed : newSeed() }, 'filters-btn');
+    };
+    const m = modal({ title: 'Sort & filter', sheet: true,
+      body: h('div', { class: 'filters-sheet' },
+        h('div', { class: 'field' }, h('span', null, 'Sort by'),
+          h('div', { class: 'sort-pick' },
+            h('select', { 'aria-label': 'Sort by', onchange: (e) => { next.sort = e.target.value; next.desc = DESC_FIRST.includes(next.sort); drawDir(); } },
+              sorts.map(([v, l]) => h('option', { value: v, selected: v === next.sort }, l))),
+            dirSeg)),
+        kindPick ? h('div', { class: 'field' }, h('span', null, 'Show'), kindPick) : null,
+        pick('Status', next.filter, STATUSES, (v) => { next.filter = v; }),
+        genres.length ? pick('Genre', next.genre, [['', 'All genres'], ...genres.map((g) => [g, g])], (v) => { next.genre = v; }) : null),
+      actions: [
+        active ? h('button', { class: 'btn', onclick: () => apply({ filter: '', genre: '', kind: '' }) }, 'Reset filters') : null,
+        h('button', { class: 'btn primary', onclick: () => apply() }, 'Show titles')].filter(Boolean) });
+  };
+  const filtersBtn = h('button', { type: 'button', class: 'btn sm filters-btn', 'aria-haspopup': 'dialog', dataset: { focusKey: 'filters-btn' },
+    'aria-label': `Sort and filter: ${sorts.find(([v]) => v === opts.sort)?.[1] || ''}${dirLabel ? ` ${dirLabel[+opts.desc]}` : ''}${active ? `, ${active} filter${active === 1 ? '' : 's'} on` : ''}`,
+    onclick: filtersSheet },
+  h('span', { 'aria-hidden': 'true', html: icons.sliders }), h('span', { class: 'ellipsis' }, 'Sort & filter'),
+  active ? h('span', { class: 'filter-count', 'aria-hidden': 'true' }, String(active)) : null);
   const page = h('div', { class: 'page' },
     h('div', { class: 'row' }, h('h1', { class: 'page-title' }, lib.name), count),
     h('div', { class: 'toolbar' },
-      sel('Sort titles', 'sort-select', opts.sort, sorts, (v) => setQ({ sort: v, desc: ['added', 'latest', 'rating', 'played', 'year'].includes(v), seed: v === 'random' ? newSeed() : 0 }, 'sort-select')),
-      dirLabel ? h('button', { class: 'btn sm', title: 'Reverse order', 'aria-label': `Sort direction: ${dirLabel[+opts.desc]}`, dataset: { focusKey: 'sort-dir' }, onclick: () => setQ({ desc: !opts.desc }, 'sort-dir') }, h('span', { 'aria-hidden': 'true', html: opts.desc ? icons.sortDesc : icons.sortAsc }), dirLabel[+opts.desc]) : null,
-      sel('Filter titles', 'filter-select', opts.filter, [['', 'Any status'], ['unplayed', 'Unwatched'], ['played', 'Watched'], ['inprogress', 'In progress'], ['favorite', 'Favorites'], ['watchlist', 'Watchlist']], (v) => setQ({ filter: v }, 'filter-select')),
+      filtersBtn,
+      sel('Sort titles', 'sort-select', opts.sort, sorts, (v) => setQ({ sort: v, desc: DESC_FIRST.includes(v), seed: v === 'random' ? newSeed() : 0 }, 'sort-select')),
+      dirLabel ? h('button', { class: 'btn sm tb-full', title: 'Reverse order', 'aria-label': `Sort direction: ${dirLabel[+opts.desc]}`, dataset: { focusKey: 'sort-dir' }, onclick: () => setQ({ desc: !opts.desc }, 'sort-dir') }, h('span', { 'aria-hidden': 'true', html: opts.desc ? icons.sortDesc : icons.sortAsc }), dirLabel[+opts.desc]) : null,
+      sel('Filter titles', 'filter-select', opts.filter, STATUSES, (v) => setQ({ filter: v }, 'filter-select')),
       genres.length ? sel('Filter by genre', 'genre-select', opts.genre, [['', 'All genres'], ...genres.map((g) => [g, g])], (v) => setQ({ genre: v }, 'genre-select')) : null,
       kindSeg,
       h('div', { class: 'spacer' }),
@@ -177,7 +230,7 @@ export async function libraryView(ctx, id) {
         grid.replaceWith(emptyState({ level: 'h2',
           title: favs ? 'No favorites yet' : wl ? 'Your Watchlist is empty' : filtered ? 'Nothing here' : scanned ? 'No titles found' : 'Still scanning',
           text: favs ? FAVORITES_HINT : wl ? WATCHLIST_HINT : filtered ? 'No titles match these filters.' : scanned ? 'No titles found in this library.' : 'This library is still being scanned.',
-          actions: filtered ? [h('button', { class: 'btn', onclick: () => setQ({ filter: '', genre: '', kind: '' }, 'filter-select') }, 'Clear filters')] : [] }));
+          actions: filtered ? [h('button', { class: 'btn', onclick: () => setQ({ filter: '', genre: '', kind: '' }, phone() ? 'filters-btn' : 'filter-select') }, 'Clear filters')] : [] }));
       }
     } finally {
       loading = false;

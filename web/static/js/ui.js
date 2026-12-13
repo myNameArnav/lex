@@ -338,13 +338,14 @@ let modalId = 0;
  * @param {any} options.body
  * @param {any[]} [options.actions]
  * @param {boolean} [options.wide]
+ * @param {boolean} [options.sheet] on phones, dock to the bottom of the screen, within a thumb's reach (a centred dialog elsewhere)
  * @param {() => void} [options.onClose]
  * @param {HTMLElement} [options.parent]
  * @param {boolean} [options.dismissible]
  */
-export function modal({ title, body, actions = [], wide = false, onClose, parent = document.body, dismissible = true }) {
+export function modal({ title, body, actions = [], wide = false, sheet = false, onClose, parent = document.body, dismissible = true }) {
   const titleId = `dialog-title-${++modalId}`;
-  const bg = h('dialog', { class: 'modal-bg', 'aria-labelledby': titleId, 'aria-modal': 'true' });
+  const bg = h('dialog', { class: `modal-bg${sheet ? ' sheet' : ''}`, 'aria-labelledby': titleId, 'aria-modal': 'true' });
   let closed = false;
   const close = () => {
     if (closed) return;
