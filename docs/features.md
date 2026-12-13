@@ -16,8 +16,9 @@ falls back to the next one. Every play records why it wasn't a Direct Play
 shown in the player stats, the dashboard and the playback history.
 
 Streams go through Media Source Extensions with no temporary files, and ffmpeg
-pauses when the browser's buffer is full. Browsers without MSE (older iOS, some
-TVs, AirPlay) get HLS.
+pauses when the browser's buffer is full. When a browser can't decode the
+audio, the server converts just the audio and leaves the video alone. Browsers
+without MSE (older iOS, some TVs, AirPlay) get HLS.
 
 The same file can play differently per browser. Below, *Tears of Steel* (HEVC
 10-bit, E-AC-3, MKV) is repackaged by Chrome itself but transcoded on the
@@ -40,6 +41,7 @@ needs a transcode everywhere.
 - Artwork is cached and served by lex.
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
+- Search covers titles and people.
 
 ## Player
 
@@ -48,10 +50,18 @@ needs a transcode everywhere.
   as watched once the credits start.
 - Night mode and voice boost.
 - Keyboard and touch controls.
+- Find a line: search the subtitles and jump to that moment.
 - Audio and subtitle choices remembered per show.
 - Stats for nerds: codecs in/out, reasons, buffer, bandwidth, dropped frames,
   server ffmpeg speed and disk wait. When playback buffers, it says whether the
   network or the server (disk, CPU, memory, throttling) is the cause.
+
+## Phone view
+
+- The default on phones. **Play** hands the original file to mpv, VLC or
+  another player app, which decodes HEVC, DTS, ASS and PGS itself, so the server
+  just sends bytes.
+- The link is signed and stops working when that device is signed out.
 
 ## Subtitles
 
@@ -63,9 +73,10 @@ needs a transcode everywhere.
 ## Live TV
 
 - Channels that play your library at random on a fixed daily schedule.
-- Live IPTV channels: single streams or picked from an M3U playlist, with
-  XMLTV guides.
+- Live IPTV channels: single streams, an M3U playlist or a provider's API,
+  with XMLTV guides.
 - One numbered lineup and a grid guide.
+- Channel logos are proxied, so viewers' addresses never reach the IPTV host.
 
 ## Dashboard
 
@@ -91,3 +102,8 @@ needs a transcode everywhere.
 - Optional SSD cache that copies what you're watching off a slow hard drive.
   The copy starts at the play position, playback switches to it once it's
   ahead, and it pauses while another stream waits on the drive.
+- Background work (subtitle extraction, trickplay, intro fingerprints) runs at
+  idle priority and waits while something plays from the hard drive. Optional
+  **quiet hours** (Settings → Analysis) hold it for a time window. Idle I/O
+  priority needs the BFQ scheduler; see
+  [Disk scheduler](install.md#disk-scheduler-for-a-usb-hard-drive).
