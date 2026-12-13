@@ -3,7 +3,7 @@
 // the download once the first view is up, so pressing Play rarely waits.
 // The sync checks answer for a player that isn't loaded yet: none is open.
 
-import { toast } from './ui.js';
+import { toast, loadStyle } from './ui.js';
 
 let mod = null;
 let loading = null;
@@ -20,7 +20,8 @@ function preloadGraph() {
 
 export function warmPlayer() {
   if (!loading) preloadGraph();
-  loading ||= import('./player.js').then((m) => (mod = m), (e) => { loading = null; throw e; });
+  // The player's stylesheet (#245) loads alongside it, and opening waits for both.
+  loading ||= Promise.all([import('./player.js'), loadStyle('player')]).then(([m]) => (mod = m), (e) => { loading = null; throw e; });
   return loading;
 }
 
