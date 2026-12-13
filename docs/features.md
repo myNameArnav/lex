@@ -38,7 +38,7 @@ needs a transcode everywhere.
 
 - TMDB (free key), TVmaze for shows, or a local Radarr.
 - Artwork is cached and served by lex.
-- Collections, cast pages, genres, per-user Watchlist and Favorites, manual
+- Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
 
 ## Player
