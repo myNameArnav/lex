@@ -53,6 +53,37 @@ export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild);
 // replaceChildren() would print "null" for a `cond ? node : null` child.
 export function fill(el, ...children) { clear(el); append(el, children); return el; }
 
+// The parts that load on demand (Settings and the dashboard, the player,
+// Pocket) keep their styles in their own sheet next to app.css (#245), so a
+// page load only waits for the styles it shows. loadStyle adds the sheet
+// once, from this build's prefix, and resolves when it applies: callers
+// wait for it with the module, so nothing renders unstyled. A failed load
+// is forgotten, and the retry asks for a fresh URL.
+/** @type {Map<string, Promise<void>>} */
+const sheets = new Map();
+let sheetFails = 0;
+/** @param {'admin' | 'player' | 'pocket'} name */
+export function loadStyle(name) {
+  let p = sheets.get(name);
+  if (!p) {
+    const url = new URL(`../css/${name}.css`, import.meta.url);
+    if (sheetFails) url.searchParams.set('retry', String(sheetFails));
+    p = new Promise((resolve, reject) => {
+      const link = h('link', { rel: 'stylesheet', href: url.href });
+      link.onload = () => resolve();
+      link.onerror = () => {
+        link.remove();
+        sheets.delete(name);
+        sheetFails++;
+        reject(new TypeError(`Couldn’t load ${name}.css`));
+      };
+      document.head.append(link);
+    });
+    sheets.set(name, p);
+  }
+  return p;
+}
+
 export function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) sec = 0;
   sec = Math.floor(sec);

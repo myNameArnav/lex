@@ -1,5 +1,5 @@
 import './theme.js'; // first: sets the theme before anything renders
-import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState } from './ui.js';
+import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle } from './ui.js';
 import { api } from './api.js';
 import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
@@ -174,7 +174,7 @@ function renderAuth(setup, notice = '') {
 // page while the hash is under #/pocket; leaving it reloads into the full app.
 const POCKET = '#/pocket';
 async function startPocket() {
-  const m = await import('./views/pocket.js');
+  const [m] = await Promise.all([import('./views/pocket.js'), loadStyle('pocket')]);
   m.start(app, state);
 }
 
@@ -616,12 +616,15 @@ function focusMain() {
   mainEl.focus({ preventScroll: true });
 }
 
-// admin.js is loaded on first use. A failed fetch (server down) reads as a
-// network error so the route offers "Try again"; browsers remember a failed
-// module URL, so the retry asks for a fresh one.
+// admin.js and its stylesheet are loaded on first use. A failed fetch
+// (server down) reads as a network error so the route offers "Try again";
+// browsers remember a failed module URL, so the retry asks for a fresh one.
 let adminModule = null, adminFails = 0;
 function loadAdmin() {
-  adminModule ||= import(adminFails ? `./admin.js?retry=${adminFails}` : './admin.js').catch((e) => {
+  adminModule ||= Promise.all([
+    import(adminFails ? `./admin.js?retry=${adminFails}` : './admin.js'),
+    loadStyle('admin'),
+  ]).then(([m]) => m).catch((e) => {
     adminModule = null;
     adminFails++;
     throw e instanceof TypeError ? Object.assign(new Error('Network error: server unreachable'), { status: 0 }) : e;
