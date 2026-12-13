@@ -390,3 +390,13 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .title-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; color: inherit; text-decoration: none; }
 .title-row:hover { background: var(--bg3); }
 .title-row img { width: 34px; height: 51px; object-fit: cover; border-radius: 4px; background: var(--bg3); flex: none; }
+
+/* ---------- motion ---------- */
+/* Between Settings pages the side column stays put; its highlight slides. */
+:root[data-vt-dir=same] .settings-side { view-transition-name: settings-side; }
+::view-transition-group(settings-side), ::view-transition-new(settings-side) { animation: none; }
+::view-transition-old(settings-side) { display: none; }
+/* (the side column's own rule makes the nav static; the indicator needs it positioned) */
+.settings-side .side-nav.has-ink { position: relative; }
+.side-nav.has-ink > .ink { background: color-mix(in srgb, var(--accent-fill) 12%, transparent); }
+.side-nav.has-ink > a.active { background: none; }

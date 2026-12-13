@@ -4,6 +4,7 @@ import { h, lazyImg, emptyState } from '../ui.js';
 import { api, castImg } from '../api.js';
 import { notFound, focusAfterRoute } from '../app.js';
 import { posterCard, rove } from './cards.js';
+import { withInk } from '../motion.js';
 
 export const WATCHLIST_HINT = 'Open a movie or show and select the bookmark, or use the More menu beside a poster’s title, to save it for later.';
 
@@ -47,11 +48,12 @@ export async function myListView(ctx, tab) {
   return h('div', { class: 'page' },
     h('h1', { class: 'page-title' }, 'My list'),
     // Links, so back and forward step through the tabs; focus stays on the tab.
-    h('nav', { class: 'tabs', 'aria-label': 'My list', style: { marginTop: '14px' } }, LISTS.map((l) => h('a', {
+    // The underline slides from the tab that was open.
+    withInk(h('nav', { class: 'tabs', 'aria-label': 'My list', style: { marginTop: '14px' } }, LISTS.map((l) => h('a', {
       href: `#/${l.id}`, class: l.id === tab ? 'active' : null, 'aria-current': l.id === tab ? 'page' : null,
       dataset: { focusKey: `mylist-tab-${l.id}` },
       onclick: (e) => { if (l.id !== tab && !e.ctrlKey && !e.metaKey && !e.shiftKey) focusAfterRoute(`mylist-tab-${l.id}`); },
-    }, l.label, h('span', { class: 'tab-count' }, String(items[l.id].length))))),
+    }, l.label, h('span', { class: 'tab-count' }, String(items[l.id].length))))), 'mylist', { shape: 'line' }),
     list.length
       ? rove(h('div', { class: 'grid' }, list.map((it) => posterCard(it))), { grid: true, label: cur.label })
       : emptyState({ level: 'h2', ...cur.empty, actions: [h('a', { class: 'btn primary', href: '#/' }, 'Browse titles')] }));

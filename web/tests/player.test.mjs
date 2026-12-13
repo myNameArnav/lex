@@ -101,6 +101,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
   deps['./ui.js'].langName = value => value;
   deps['./ui.js'].toast = (...args) => toasts.push(args);
   deps['./ui.js'].releaseToasts = () => {};
+  deps['./ui.js'].leave = (el, done) => done();
   deps['./ui.js'].confirmDialog = async () => true;
   deps['./ui.js'].run = async (btn, fn) => { await fn(); return true; };
   deps['./ui.js'].METHOD_LABEL = { direct: 'Direct Play', remux: 'Direct Stream', transcode: 'Transcode' };

@@ -279,3 +279,13 @@
 @media (pointer: coarse) { .player :is(.p-live, .p-chans) { min-height: 44px; border-radius: 8px; } }
 /* Phones: the title keeps the program and channel; Next at is left out. */
 @media (max-width: 520px) { .player .p-title .p-next { display: none; } }
+
+/* ---------- motion ---------- */
+/* The player fades in over the page (its controls settle from the edges) and
+   fades out to it, instead of cutting to and from black. */
+.player { animation: fade var(--dur-base) var(--ease-out); }
+.player .p-top { animation: m-from-top var(--dur-slow) var(--ease-out); }
+.player .p-bot { animation: m-from-bottom var(--dur-slow) var(--ease-out); }
+.player.leaving { animation: m-fade-out var(--dur-base) var(--ease-in) forwards; pointer-events: none; }
+@keyframes m-from-top { from { opacity: 0; transform: translateY(-6px) } }
+@keyframes m-from-bottom { from { opacity: 0; transform: translateY(6px) } }

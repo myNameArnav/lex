@@ -5,7 +5,7 @@
 // up-next.js, skip-segments.js, chapters.js, trickplay.js) and plain
 // helpers (tracks.js, format.js, retry.js).
 
-import { h, icons, resLabel, fmtTime, fmtLeft, toast, releaseToasts, clear, containTab, METHOD_LABEL, reasonLabel, fmtEpisode, fmtProgram, fmtClock } from './ui.js';
+import { h, icons, resLabel, fmtTime, fmtLeft, toast, releaseToasts, clear, containTab, METHOD_LABEL, reasonLabel, fmtEpisode, fmtProgram, fmtClock, leave } from './ui.js';
 import { api, img } from './api.js';
 import { state } from './app.js';
 import { detectCaps } from './caps.js';
@@ -1239,8 +1239,10 @@ export class Player {
     this.destroyASS();
     this.fx.close();
     this.destroyPGS();
-    this.root.remove();
-    releaseToasts(this.root);
+    // The player fades out over the page instead of cutting to it.
+    const root = this.root;
+    leave(root, () => root.remove());
+    releaseToasts(root);
     if (this.background?.isConnected) this.background.inert = this.backgroundWasInert;
     if (this.restoreFocus?.isConnected) this.restoreFocus.focus();
     document.body.style.overflow = '';

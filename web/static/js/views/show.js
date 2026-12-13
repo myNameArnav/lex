@@ -7,6 +7,7 @@ import { seasonMenuItems, seasonConfirm } from '../season.js';
 import { replaceHash, play, refreshSoft } from '../app.js';
 import { progressBar } from './cards.js';
 import { linesButton } from './lines.js';
+import { ink, settle } from '../motion.js';
 import { trailerButton, extrasRow, hero, heroPoster, facts, watchedButton, favButton, watchlistButton, genreLinks, moreButton, castRow, retryWhileFetching } from './title.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
@@ -128,12 +129,22 @@ export async function showView(ctx, d) {
       b.classList.toggle('active', selected);
       b.setAttribute('aria-pressed', String(selected));
     }
-    clear(list).appendChild(spinner());
+    ink(tabs, `seasons-${it.id}`, { shape: 'line' });
+    // Switching seasons keeps the last season's episodes up, dimmed,
+    // until the next arrive (a spinner only if that's slow), so the list
+    // doesn't collapse and regrow; the new episodes then settle in.
+    const swapping = list.childElementCount > 0;
+    let spin = 0;
+    if (swapping) { list.classList.add('stale'); spin = setTimeout(() => { list.classList.remove('stale'); clear(list).appendChild(spinner()); }, 400); }
+    else clear(list).appendChild(spinner());
     list.setAttribute('aria-busy', 'true');
     try {
       const eps = await api(`/api/items/${s.id}/children`);
       if (active !== s || !ctx.isCurrent()) return;
+      clearTimeout(spin);
+      list.classList.remove('stale');
       renderEpisodes(s, eps);
+      if (swapping) settle(list);
       replaceHash(`#/item/${it.id}?season=${s.id}`);
     } catch (e) {
       if (active === s && ctx.isCurrent()) clear(list).append(h('p', { class: 'bad', role: 'alert' }, e.message), h('button', { class: 'btn', onclick: () => showSeason(s) }, 'Try again'));
