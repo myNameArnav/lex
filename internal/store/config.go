@@ -97,8 +97,9 @@ type Config struct {
 	TVAutomatic []string `json:"tvAutomatic"`
 	// TVStreams are live channels from the internet (IPTV), "stream-<id>"
 	// in the lineup; TVSources are the playlists (M3U) they can be picked
-	// from, with a guide (XMLTV) for them.
-	TVStreams []TVStream `json:"tvStreams"`
+	// from, with a guide (XMLTV) for them. TVStreams are stored in their
+	// own table (tv_streams), not in the config's JSON.
+	TVStreams []TVStream `json:"-"`
 	TVSources []TVSource `json:"tvSources"`
 
 	// SSD cache for media files living on a slower disk.
@@ -627,7 +628,18 @@ func (s *Store) loadConfig() error {
 	if err != nil {
 		return err
 	}
+	if c.TVStreams, err = loadTVStreams(s.db); err != nil {
+		return err
+	}
+	stored := c.TVStreams
 	c.normalize()
+	if !sameStreams(stored, c.TVStreams) {
+		// A stream normalize dropped or fixed (an edited database): store
+		// what the server will use.
+		if err := syncTVStreams(s.db, c.TVStreams); err != nil {
+			return err
+		}
+	}
 	s.cfgMu.Lock()
 	s.cfg = c
 	s.cfgMu.Unlock()
@@ -690,7 +702,22 @@ func (s *Store) UpdateConfig(edit func(*Config) error) (Config, error) {
 
 func (s *Store) saveConfig(c Config) (Config, error) {
 	c.normalize()
-	if err := s.setKV("config", jsonString(c)); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return c, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO kv(key,value) VALUES('config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, jsonString(c)); err != nil {
+		return c, err
+	}
+	// Most saves leave the streams alone; a Live TV edit writes the rows it
+	// changed.
+	if !sameStreams(s.Config().TVStreams, c.TVStreams) {
+		if err := syncTVStreams(tx, c.TVStreams); err != nil {
+			return c, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return c, err
 	}
 	s.cfgMu.Lock()
