@@ -1,8 +1,8 @@
-// Pages that are a plain grid of titles: Watchlist, Favorites, a collection, a person.
+// Pages that are a plain grid of titles: My list (Watchlist and Favorites), a collection, a person.
 
 import { h, lazyImg, emptyState } from '../ui.js';
 import { api, castImg } from '../api.js';
-import { notFound } from '../app.js';
+import { notFound, focusAfterRoute } from '../app.js';
 import { posterCard, rove } from './cards.js';
 
 export const WATCHLIST_HINT = 'Open a movie or show and select the bookmark, or use the More menu beside a poster’s title, to save it for later.';
@@ -22,14 +22,39 @@ function titlesPage({ kind, title, count, head, items, sub, empty }) {
     n ? rove(h('div', { class: 'grid' }, items.map((it) => posterCard(it, { sub: sub?.(it) }))), { grid: true, label: title }) : emptyState({ level: 'h2', ...empty }));
 }
 
-export async function watchlistView(ctx) {
-  const r = await api('/api/watchlist', { signal: ctx?.signal });
-  return titlesPage({ title: 'Watchlist', items: r.items, empty: { title: 'Your Watchlist is empty', text: WATCHLIST_HINT, actions: [h('a', { class: 'btn primary', href: '#/' }, 'Browse titles')] } });
-}
+// My list: the titles you saved for later (Watchlist) and your Favorites,
+// as two tabs. #/watchlist and #/favorites open a tab; #/mylist opens the
+// one used last on this device. Both lists load together so each tab can
+// show its count.
+const TAB_KEY = 'lex.mylistTab';
+const LISTS = [
+  { id: 'watchlist', label: 'Watchlist', path: '/api/watchlist', empty: { title: 'Your Watchlist is empty', text: WATCHLIST_HINT } },
+  { id: 'favorites', label: 'Favorites', path: '/api/favorites', empty: { title: 'No favorites yet', text: FAVORITES_HINT } },
+];
 
-export async function favoritesView(ctx) {
-  const r = await api('/api/favorites', { signal: ctx?.signal });
-  return titlesPage({ title: 'Favorites', items: r.items, empty: { title: 'No favorites yet', text: FAVORITES_HINT, actions: [h('a', { class: 'btn primary', href: '#/' }, 'Browse titles')] } });
+/** @param {any} ctx @param {string} [tab] watchlist | favorites; none for the last one used */
+export async function myListView(ctx, tab) {
+  if (!LISTS.some((l) => l.id === tab)) {
+    try { tab = localStorage.getItem(TAB_KEY) || ''; } catch { tab = ''; }
+    if (!LISTS.some((l) => l.id === tab)) tab = 'watchlist';
+  } else {
+    try { localStorage.setItem(TAB_KEY, tab); } catch { /* private mode: not remembered */ }
+  }
+  const [wl, fav] = await Promise.all(LISTS.map((l) => api(l.path, { signal: ctx?.signal })));
+  const items = { watchlist: wl.items, favorites: fav.items };
+  const cur = LISTS.find((l) => l.id === tab);
+  const list = items[tab];
+  return h('div', { class: 'page' },
+    h('h1', { class: 'page-title' }, 'My list'),
+    // Links, so back and forward step through the tabs; focus stays on the tab.
+    h('nav', { class: 'tabs', 'aria-label': 'My list', style: { marginTop: '14px' } }, LISTS.map((l) => h('a', {
+      href: `#/${l.id}`, class: l.id === tab ? 'active' : null, 'aria-current': l.id === tab ? 'page' : null,
+      dataset: { focusKey: `mylist-tab-${l.id}` },
+      onclick: (e) => { if (l.id !== tab && !e.ctrlKey && !e.metaKey && !e.shiftKey) focusAfterRoute(`mylist-tab-${l.id}`); },
+    }, l.label, h('span', { class: 'tab-count' }, String(items[l.id].length))))),
+    list.length
+      ? rove(h('div', { class: 'grid' }, list.map((it) => posterCard(it))), { grid: true, label: cur.label })
+      : emptyState({ level: 'h2', ...cur.empty, actions: [h('a', { class: 'btn primary', href: '#/' }, 'Browse titles')] }));
 }
 
 export async function collectionView(ctx, id) {

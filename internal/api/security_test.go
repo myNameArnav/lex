@@ -349,7 +349,7 @@ func TestOversizedImageCannotBeResized(t *testing.T) {
 	if err := os.WriteFile(source, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.resized(source, 320); err == nil || !strings.Contains(err.Error(), "dimensions") {
+	if _, err := s.resized(source, 320, false); err == nil || !strings.Contains(err.Error(), "dimensions") {
 		t.Fatalf("oversized image: %v", err)
 	}
 }

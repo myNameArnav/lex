@@ -2,7 +2,7 @@
 // toggles and selects, form errors and actions, and configForm (a form that
 // edits part of the server config).
 
-import { h, icons, toast, toggle, $, run } from '../ui.js';
+import { h, icons, toast, toggle, $, run, linkPopover } from '../ui.js';
 import { api } from '../api.js';
 import { state, setLeaveGuard, renderNav } from '../app.js';
 
@@ -13,43 +13,12 @@ import { state, setLeaveGuard, renderNav } from '../app.js';
 // for screen readers.
 let infoId = 0;
 
-function placeInfo(btn, text) {
-  const r = btn.getBoundingClientRect();
-  const pad = 12;
-  const w = Math.min(text.offsetWidth, innerWidth - pad * 2);
-  const left = Math.max(pad, Math.min(r.left + r.width / 2 - w / 2, innerWidth - pad - w));
-  const below = r.bottom + 10;
-  const fitsBelow = below + text.offsetHeight <= innerHeight - pad;
-  text.style.left = `${left}px`;
-  text.style.top = `${fitsBelow ? below : Math.max(pad, r.top - 10 - text.offsetHeight)}px`;
-  // The arrow points back at the button that opened it.
-  text.style.setProperty('--arrow-x', `${r.left + r.width / 2 - left}px`);
-  text.dataset.side = fitsBelow ? 'below' : 'above';
-}
-
 export function infoPair(name, help, tag = 'div') {
   const text = h(tag, { class: 'help info-text', id: `info-${++infoId}`, popover: 'auto', role: 'tooltip',
     // A click inside the popover would otherwise reach the label around it and toggle its control.
     onclick: (e) => e.preventDefault() }, help);
-  const btn = h('button', { type: 'button', class: 'info-btn', 'aria-label': `About ${name}`, 'aria-expanded': 'false', 'aria-controls': text.id, html: icons.info,
-    onclick: (e) => {
-      e.preventDefault(); // not the label's click: it would toggle or focus the control
-      text.togglePopover();
-    } });
-  const close = () => text.hidePopover();
-  text.addEventListener('toggle', (e) => {
-    const open = /** @type {ToggleEvent} */ (e).newState === 'open';
-    btn.setAttribute('aria-expanded', String(open));
-    btn.classList.toggle('on', open);
-    if (open) {
-      placeInfo(btn, text);
-      addEventListener('scroll', close, { capture: true, once: true });
-      addEventListener('resize', close, { once: true });
-    } else {
-      removeEventListener('scroll', close, { capture: true });
-      removeEventListener('resize', close);
-    }
-  });
+  const btn = h('button', { type: 'button', class: 'info-btn', 'aria-label': `About ${name}`, html: icons.info });
+  linkPopover(btn, text);
   return [btn, text];
 }
 

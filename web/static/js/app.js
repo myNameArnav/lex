@@ -6,7 +6,7 @@ import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-load
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
 import { homeView } from './views/home.js';
 import { libraryView, earlyItemsPath } from './views/library.js';
-import { watchlistView, favoritesView, collectionView, personView } from './views/lists.js';
+import { myListView, collectionView, personView } from './views/lists.js';
 import { searchView, searchPath } from './views/search.js';
 import { itemView } from './views/title.js';
 import { tvView } from './views/tv.js';
@@ -22,7 +22,7 @@ export { fixMatch } from './views/title.js';
 /** @type {{ me: User | null, caps: Partial<ServerCaps>, serverName: string, libraries: Library[], version: string, subsRemaining?: number | null }} */
 export const state = { me: null, caps: {}, serverName: 'lex', libraries: [], version: '' };
 const app = document.getElementById('app');
-let mainEl = null, navEl = null, searchInput = null;
+let mainEl = null, navEl = null, searchInput = null, myListBtn = null;
 let routeToken = 0;
 // A page still loading after SLOW_MS says so; after GIVE_UP_MS it stops
 // waiting and offers Try again.
@@ -289,6 +289,7 @@ function renderShell() {
     }
   } });
   searchPlaceholder();
+  myListBtn = h('a', { class: 'btn icon ghost mylist-btn', href: '#/mylist', title: 'My list', 'aria-label': 'My list', html: icons.bookmark });
   const avatarBtn = h('button', { class: 'avatar', title: state.me.name, 'aria-label': `Account menu (${state.me.name})`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => userMenu(e.currentTarget) }, state.me.name.slice(0, 1).toUpperCase());
   const top = h('header', { class: 'topbar' },
     h('a', { class: 'logo', href: '#/', 'aria-label': `${state.serverName} home` }, h('img', { src: '/favicon.svg', alt: '', width: 28, height: 28 }), h('span', null, state.serverName)),
@@ -297,6 +298,7 @@ function renderShell() {
     // Taps beside the input (its touch hit area is taller than it) focus it.
     h('div', { class: 'search-box', role: 'search', onclick: (e) => { if (e.target === e.currentTarget) searchInput.focus(); } }, h('span', { html: icons.search }), searchInput, h('kbd', { class: 'search-kbd hide-mobile', title: 'Keyboard shortcuts: press ?' }, `${MOD} K`)),
     state.me.isAdmin ? h('a', { class: 'btn icon ghost hide-mobile', href: '#/dashboard', title: 'Dashboard', html: icons.stats }) : null,
+    myListBtn,
     avatarBtn);
   mainEl = h('main', { id: 'main' });
   // The router owns the hash, so the skip link moves focus itself.
@@ -314,15 +316,22 @@ export function renderNav() {
   const sig = [state.caps.liveTv ? 'tv' : '', ...state.libraries.map((l) => `${l.id}\t${l.name}`)].join('\n');
   if (!navLinks.size || sig !== navSig) {
     navSig = sig;
-    navLinks = new Map(/** @type {[string, HTMLAnchorElement][]} */ ([['home', h('a', { href: '#/' }, 'Home')], ...(state.caps.liveTv ? [['tv', h('a', { href: '#/tv' }, 'Live TV')]] : []), ...state.libraries.map((l) => [l.id, h('a', { href: `#/library/${l.id}` }, l.name)])]));
+    navLinks = new Map(/** @type {[string, HTMLAnchorElement][]} */ ([['home', h('a', { href: '#/' }, 'Home')], ...(state.caps.liveTv ? [['tv', h('a', { href: '#/tv' }, 'Live TV')]] : []), ...state.libraries.map((l) => [l.id, h('a', { href: `#/library/${l.id}` }, l.name)]),
+      // Phones have no room for it in the row: the bookmark beside the avatar stands in.
+      ['mylist', h('a', { href: '#/mylist', class: 'nav-mylist' }, 'My list')]]));
     navEl.replaceChildren(...navLinks.values());
   }
   const cur = location.hash;
+  const onMyList = /^#\/(mylist|watchlist|favorites)(\?|$)/.test(cur);
   let active = null;
   for (const [id, a] of navLinks) {
-    const on = id === 'home' ? cur === '' || cur === '#/' || cur.startsWith('#/?') : id === 'tv' ? cur === '#/tv' : cur === `#/library/${id}` || cur.startsWith(`#/library/${id}?`);
+    const on = id === 'home' ? cur === '' || cur === '#/' || cur.startsWith('#/?') : id === 'tv' ? cur === '#/tv' : id === 'mylist' ? onMyList : cur === `#/library/${id}` || cur.startsWith(`#/library/${id}?`);
     a.classList.toggle('active', on);
     if (on) { a.setAttribute('aria-current', 'page'); active = a; } else a.removeAttribute('aria-current');
+  }
+  if (myListBtn) {
+    myListBtn.classList.toggle('active', onMyList);
+    if (onMyList) myListBtn.setAttribute('aria-current', 'page'); else myListBtn.removeAttribute('aria-current');
   }
   if (active) centreNavLink(active, 0);
   navFade();
@@ -567,8 +576,8 @@ export async function route({ soft = false } = {}) {
       case 'library': return libraryView(ctx, +id);
       case 'item': return itemView(ctx, +id);
       case 'search': return searchView(ctx, query.get('q') || '');
-      case 'watchlist': return watchlistView(ctx);
-      case 'favorites': return favoritesView(ctx);
+      case 'mylist': return myListView(ctx);
+      case 'watchlist': case 'favorites': return myListView(ctx, section);
       case 'collection': return collectionView(ctx, +id);
       case 'person': return personView(ctx, query.get('name') || '');
       case 'tv': return tvView(ctx);

@@ -338,13 +338,14 @@ let modalId = 0;
  * @param {any} options.body
  * @param {any[]} [options.actions]
  * @param {boolean} [options.wide]
+ * @param {boolean} [options.sheet] on phones, dock to the bottom of the screen, within a thumb's reach (a centred dialog elsewhere)
  * @param {() => void} [options.onClose]
  * @param {HTMLElement} [options.parent]
  * @param {boolean} [options.dismissible]
  */
-export function modal({ title, body, actions = [], wide = false, onClose, parent = document.body, dismissible = true }) {
+export function modal({ title, body, actions = [], wide = false, sheet = false, onClose, parent = document.body, dismissible = true }) {
   const titleId = `dialog-title-${++modalId}`;
-  const bg = h('dialog', { class: 'modal-bg', 'aria-labelledby': titleId, 'aria-modal': 'true' });
+  const bg = h('dialog', { class: `modal-bg${sheet ? ' sheet' : ''}`, 'aria-labelledby': titleId, 'aria-modal': 'true' });
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -579,6 +580,49 @@ export function lazyImg(src, alt = '', onFail, { priority = false } = {}) {
   img.addEventListener('error', () => { img.remove(); onFail && onFail(); });
   img.src = src;
   return img;
+}
+
+// linkPopover makes btn open text (an element with popover="auto") as a
+// floating box under it, or above it when there's no room, with an arrow
+// pointing back at btn. Opening it never moves the page; scrolling or
+// resizing closes it. Style the box with .info-text.
+let popId = 0;
+/** @param {HTMLElement} btn @param {HTMLElement} text */
+export function linkPopover(btn, text) {
+  text.id ||= `pop-${++popId}`;
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-controls', text.id);
+  btn.addEventListener('click', (e) => {
+    e.preventDefault(); // inside a label, its click would toggle or focus the control
+    text.togglePopover();
+  });
+  const close = () => text.hidePopover();
+  text.addEventListener('toggle', (e) => {
+    const open = /** @type {ToggleEvent} */ (e).newState === 'open';
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('on', open);
+    if (open) {
+      placePopover(btn, text);
+      addEventListener('scroll', close, { capture: true, once: true });
+      addEventListener('resize', close, { once: true });
+    } else {
+      removeEventListener('scroll', close, { capture: true });
+      removeEventListener('resize', close);
+    }
+  });
+}
+
+function placePopover(btn, text) {
+  const r = btn.getBoundingClientRect();
+  const pad = 12;
+  const w = Math.min(text.offsetWidth, innerWidth - pad * 2);
+  const left = Math.max(pad, Math.min(r.left + r.width / 2 - w / 2, innerWidth - pad - w));
+  const below = r.bottom + 10;
+  const fitsBelow = below + text.offsetHeight <= innerHeight - pad;
+  text.style.left = `${left}px`;
+  text.style.top = `${fitsBelow ? below : Math.max(pad, r.top - 10 - text.offsetHeight)}px`;
+  text.style.setProperty('--arrow-x', `${r.left + r.width / 2 - left}px`);
+  text.dataset.side = fitsBelow ? 'below' : 'above';
 }
 
 export function toggle(checked, onchange, label) {
