@@ -19,7 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"lex/internal/proc"
 	"lex/internal/store"
 	"lex/internal/tv"
 )
@@ -278,12 +277,8 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
-// liveStreams counts the streams being fetched, at most maxLiveStreams.
-var liveStreams = struct {
-	sync.Mutex
-	n int
-}{}
-
+// maxLiveStreams is how many channels may be fetched at once; everyone
+// watching one shares its fetch (restream).
 const maxLiveStreams = 8
 
 // tvStream sends a live channel to the browser as fragmented MP4, for as
@@ -314,80 +309,29 @@ func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool)
 		writeErr(w, 502, "Couldn’t open the stream: "+err.Error())
 		return
 	}
-	cfg := s.St.Config()
-	copyVideo := p.Video == "" || p.Video == "h264"
-	slot := ""
-	if !copyVideo {
-		slot = "live-" + store.RandomToken(6)
-		if s.Sess != nil && s.Sess.Slots != nil {
-			if !s.Sess.Slots.Acquire(slot, cfg.MaxTranscodes) {
-				writeErr(w, 503, "The server is already converting as many videos as it’s allowed to")
-				return
-			}
-			defer s.Sess.Slots.Release(slot)
-		}
-	}
-	liveStreams.Lock()
-	if liveStreams.n >= maxLiveStreams {
-		liveStreams.Unlock()
-		writeErr(w, 503, "Too many live channels are playing")
+	rs, v, started, err := s.joinRestream(ch.ID, st, p)
+	switch {
+	case errors.Is(err, errTooManyLive), errors.Is(err, errNoSlot):
+		writeErr(w, 503, err.Error())
+		return
+	case err != nil:
+		writeErr(w, 500, err.Error())
 		return
 	}
-	liveStreams.n++
-	liveStreams.Unlock()
-	defer func() { liveStreams.Lock(); liveStreams.n--; liveStreams.Unlock() }()
-
-	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, inputArgs(st)...)
-	sel := "0:"
-	if p.Program >= 0 {
-		sel = fmt.Sprintf("0:p:%d:", p.Program)
-	}
-	if p.Video != "" {
-		args = append(args, "-map", sel+"v:0")
-	}
-	if p.Audio != "" {
-		args = append(args, "-map", sel+"a:0")
-	}
-	args = append(args, "-sn", "-dn")
-	if copyVideo {
-		// Joining a live stream starts at a keyframe, but with open GOPs
-		// the B-frames after it may show before it and lean on the GOP
-		// before, which was never sent. Chrome skips them; macOS's decoder
-		// (Firefox, Safari) fails the whole stream. Drop them: only at the
-		// start, so a provider whose timestamps jump back later loses nothing.
-		args = append(args, "-c:v", "copy", "-bsf:v", "noise=drop='lt(pts,startpts)*lt(n,30)'")
-	} else {
-		h := p.Height
-		if cfg.MaxTranscodeHeight > 0 && (h <= 0 || h > cfg.MaxTranscodeHeight) {
-			h = cfg.MaxTranscodeHeight
-		}
-		if h > 0 {
-			args = append(args, "-vf", fmt.Sprintf("scale=-2:'min(%d,ih)',format=yuv420p", h))
-		}
-		if cfg.VideoEncoder == "h264_v4l2m2m" && s.FF.V4L2Device {
-			args = append(args, "-c:v", "h264_v4l2m2m", "-b:v", "4000k", "-g", "50", "-bf", "0", "-num_capture_buffers", "32")
-		} else {
-			args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "5000k", "-bufsize", "10000k", "-g", "50", "-sc_threshold", "0")
-		}
-	}
-	if p.Audio != "" {
-		if p.Audio == "aac" {
-			// MPEG-TS carries AAC with ADTS headers, which MP4 can't hold.
-			args = append(args, "-c:a", "copy", "-bsf:a", "aac_adtstoasc")
-		} else {
-			args = append(args, "-c:a", "aac", "-aac_coder", "fast", "-ac", "2", "-b:a", "160k")
-		}
-	}
-	// delay_moov: the header waits for the first packets, so it carries
-	// the AAC config that aac_adtstoasc only learns from them. Without it
-	// the header has none: Chrome guesses, Firefox plays no sound.
-	args = append(args, "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof+delay_moov", "-frag_duration", "2000000", "pipe:1")
-
+	// Leaving closes v.ch, which ends the copy into ffmpeg below.
+	defer rs.leave(v)
+	// This player's copy: the restream's MPEG-TS in, MP4 out. It starts
+	// while a new channel connects: ffmpeg takes a moment to start too.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.FF.Path, args...)
+	cmd := exec.CommandContext(ctx, s.FF.Path, viewerArgs(p)...)
 	var stderr lockedBuffer
 	cmd.Stderr = &stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -397,16 +341,49 @@ func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool)
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if cfg.FFmpegNice > 0 {
-		proc.Nice(cmd.Process.Pid, cfg.FFmpegNice)
+	go func() {
+		// Until the restream ends, this viewer leaves, or ffmpeg stops
+		// reading; then ffmpeg gets end of input.
+		defer in.Close()
+		defer rs.leave(v)
+		for b := range v.ch {
+			_, err := in.Write(b)
+			rs.took(v, len(b))
+			if err != nil {
+				return
+			}
+		}
+	}()
+	// A channel starting up: wait for its first output, or why it failed.
+	select {
+	case <-rs.ready:
+	case <-r.Context().Done():
+	}
+	if rs.err != nil || r.Context().Err() != nil {
+		cancel()
+		_ = cmd.Wait()
+		if rs.err == nil {
+			return // the player left
+		}
+		if started && p.cached {
+			forgetProbe(st)
+			if !last && r.Context().Err() == nil {
+				return true
+			}
+		}
+		writeErr(w, 502, "The stream stopped: "+rs.err.Error())
+		return
 	}
 	method := "video copied"
-	if !copyVideo {
+	if rs.convert {
 		method = "video converted from " + p.Video
+	}
+	if n := rs.count(); n > 1 {
+		method += fmt.Sprintf(", shared with %d others", n-1)
 	}
 	s.Log.Infof("Live TV: %s watching %s (%s)", userOf(r).Name, st.Name, method)
 	start := time.Now()
-	ls := &liveSend{user: userOf(r).ID, channel: ch.ID, start: start, probe: p, convert: !copyVideo, stderr: &stderr}
+	ls := &liveSend{user: userOf(r).ID, channel: ch.ID, start: start, probe: p, convert: rs.convert, stderr: &stderr, ingest: &rs.stderr}
 	key := liveKey(ls.user, ch.ID, r.URL.Query().Get("t"))
 	liveSends.Lock()
 	liveSends.m[key] = ls
@@ -428,14 +405,11 @@ func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool)
 		cancel()
 		_ = cmd.Wait()
 		msg := strings.TrimSpace(lastLine(stderr.String()))
+		if msg == "" {
+			msg = strings.TrimSpace(lastLine(rs.stderr.String()))
+		}
 		if msg == "" && rerr != nil {
 			msg = rerr.Error()
-		}
-		if p.cached {
-			forgetProbe(st)
-			if !last && r.Context().Err() == nil {
-				return true
-			}
 		}
 		writeErr(w, 502, "The stream stopped: "+msg)
 		return
@@ -461,7 +435,7 @@ func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool)
 	cancel()
 	_ = cmd.Wait()
 	if msg := strings.TrimSpace(lastLine(stderr.String())); msg != "" && !stopped {
-		s.Log.Warnf("Live TV: %s ended: %s", st.Name, msg)
+		s.Log.Warnf("Live TV: %s ended for %s: %s", st.Name, userOf(r).Name, msg)
 	}
 	return false
 }
@@ -474,7 +448,8 @@ type liveSend struct {
 	probe   streamProbe
 	convert bool
 	bytes   atomic.Int64
-	stderr  *lockedBuffer
+	stderr  *lockedBuffer // this player's remux
+	ingest  *lockedBuffer // the channel's fetch, shared
 }
 
 // liveSends are the streams being sent, by liveKey: the player's request
@@ -535,7 +510,9 @@ func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
 		out["bytes"] = ls.bytes.Load()
 		out["seconds"] = time.Since(ls.start).Seconds()
 		out["convert"] = ls.convert
-		if msg := strings.TrimSpace(lastLine(ls.stderr.String())); msg != "" {
+		if msg := strings.TrimSpace(lastLine(ls.ingest.String())); msg != "" {
+			out["warning"] = msg
+		} else if msg := strings.TrimSpace(lastLine(ls.stderr.String())); msg != "" {
 			out["warning"] = msg
 		}
 	} else {
