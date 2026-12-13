@@ -65,9 +65,14 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	}
 
 	head("Settings")
-	for _, kv := range safeConfig(s.St.Config()) {
+	cfg := s.St.Config()
+	// Live TV's lists are left out: stream and playlist URLs and headers
+	// carry provider tokens and cookies the redactor can't recognise.
+	for _, kv := range safeConfig(configView(cfg)) {
 		line("%s", kv)
 	}
+	line("live TV lineup: %d channels of your own, %d automatic, %d streams from %d playlists, %d turned off",
+		len(cfg.TVChannels), len(cfg.TVAutomatic), len(cfg.TVStreams), len(cfg.TVSources), len(cfg.TVHidden))
 
 	head("Playback now")
 	var sessions []stream.Session
