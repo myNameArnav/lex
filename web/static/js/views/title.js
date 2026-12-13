@@ -2,11 +2,11 @@
 // show page: hero, play / watched / favorite / watchlist buttons, cast, the
 // ⋯ menu, versions, playback compatibility, media info, extras and Fix match.
 
-import { h, clear, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate } from '../ui.js';
+import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate } from '../ui.js';
 import { api, img, castImg } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.js';
-import { compatRequest, TIERS, causeLabel, verdictCauses } from '../caps.js';
+import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
@@ -339,7 +339,7 @@ function mediaView(ctx, d, compatReq, compatNow) {
   if (it.tagline) info.push(h('div', { class: 'tagline' }, it.tagline));
   info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));
   retryWhileFetching(ctx, it);
-  if (file) info.push(fileSummary(file), compat.note);
+  if (file) info.push(fileSummary(file), compat.pop);
   if (isEp) {
     // Long titles truncate inside the button rather than widen the page.
     const epLink = (e, dir) => {
@@ -369,29 +369,42 @@ function versionPicker(it, files, file) {
 }
 
 // compatBadge says how the file the Play button plays (the chosen one) plays in
-// this browser: a chip next to the resolution, and the reasons below the
-// file summary when the server has to do the work. Both stay empty until the
-// server answers (req; now is its answer if it is already in), and on error.
+// this browser: a chip next to the resolution that opens the reasons in a
+// popover, with what would fix it when the file won't play. The chip stays
+// hidden until the server answers (req; now is its answer if it is already
+// in), and on error. The popover takes no room, so the answer arriving late
+// never moves the page.
 /** @param {fileView} file @param {Promise<any>} req @param {any} now */
 function compatBadge(file, req, now) {
-  const pill = h('span', { class: 'pill play-tier', hidden: true });
-  const note = h('p', { class: 'small compat-note', hidden: true });
+  const pill = h('button', { type: 'button', class: 'pill play-tier', hidden: true });
+  const pop = h('div', { class: 'info-text tier-pop', popover: 'auto' });
+  linkPopover(pill, pop);
   const show = (r) => {
     const v = r.files.find((f) => f.fileId === file.id);
     if (!v || v.tier === 'unknown') return;
     const tier = TIERS[v.tier];
-    const why = verdictCauses(v.tier, v.causes).map((c) => causeLabel(c, r));
+    const causes = verdictCauses(v.tier, v.causes);
+    const off = causes.some((c) => c.kind === 'setting' && c.key === 'transcode');
+    const codec = causes.some((c) => c.kind === 'video' || c.kind === 'container');
+    const why = oneCausePerKey(causes.filter((c) => !(c.kind === 'setting' && c.key === 'transcode'))).map((c) => causeLabel(c, r));
     pill.textContent = tier.label;
     pill.dataset.tier = v.tier;
-    pill.title = [`In this browser: ${tier.text}`, ...why].join('\n');
-    pill.hidden = false;
-    if (['remux', 'transcode', 'unplayable'].includes(v.tier) && why.length) {
-      note.textContent = `${tier.label} in this browser: ${why.join('; ')}.`;
-      note.hidden = false;
+    pill.setAttribute('aria-label', `${tier.label} in this browser: why`);
+    let fix = null;
+    if (v.tier === 'unplayable' && off) {
+      fix = state.me?.isAdmin
+        ? h('p', null, 'Converting video is turned off on the server. ', h('a', { href: '#/settings/transcoding' }, 'Turn it on'), codec ? ' to play it here, or use another browser.' : ' to play it.')
+        : h('p', null, 'Converting video is turned off on the server. Ask an admin to turn it on', codec ? ', or use another browser.' : '.');
     }
+    fill(pop,
+      h('p', { class: 'tier-pop-head' }, `${tier.label} in this browser`),
+      h('p', null, tier.text),
+      why.length ? h('ul', null, why.map((w) => h('li', null, w))) : null,
+      fix);
+    pill.hidden = false;
   };
   if (now) show(now); else req.then(show).catch(() => {});
-  return { pill, note };
+  return { pill, pop };
 }
 
 /** @param {fileView} f */
