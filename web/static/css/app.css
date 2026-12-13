@@ -491,6 +491,18 @@ main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--poster-w), 1fr)); gap: 26px 18px; }
 .grid .card { width: auto; }
+/* A library's grid can hold thousands of cards: those out of view skip
+   rendering (.cv). Each card's real size is remembered once it has been laid
+   out (auto), and --card-h, a measured card, stands in for those never laid
+   out. .cv is added only after the view is laid out and its scroll restored,
+   so skipping never moves what's in view. Paint containment would clip the
+   focus ring drawn outside a card, hence the clip margin. */
+.grid > .card { contain-intrinsic-block-size: auto var(--card-h, 320px); }
+.grid.cv > .card { content-visibility: auto; overflow-clip-margin: 8px; }
+/* Every card in a grid is the same height, so --card-h is exact for those
+   never laid out: the line under the title keeps its height when empty, and
+   phones (two-line titles, below) reserve both lines. */
+.grid .card .s:empty::before { content: "\200b"; }
 .grid.land { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 24px; }
@@ -567,6 +579,7 @@ a.az:focus-visible { outline-offset: 0; }
   .seg-btn { flex: 1; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 16px 10px; }
   :is(.grid, .shelf-track) .card:not(.land) .t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  .grid .card:not(.land) .t { min-height: 2lh; }
 }
 
 /* Phones: Play across the width, the other text buttons sharing the next

@@ -41,6 +41,45 @@ export function earlyItemsPath(id, q) {
   return itemsPath(id, { sort, desc: q.get('desc') === '1', filter: q.get('filter') || '', genre: q.get('genre') || '', kind: '', seed: 0 });
 }
 
+// skipOffscreen lets the grid's cards out of view skip rendering (.grid.cv
+// in app.css), so a long grid costs about what one screenful does. Card
+// height follows the column width, which CSS can't estimate, so --card-h is
+// measured from a card in view whenever the grid resizes. Call the function
+// it returns when the view is ready: skipping starts two frames later, after
+// the router has shown the view and restored its scroll, so every card the
+// view loaded (all of them when Back restores a scrolled grid) has been laid
+// out once and its real size remembered, and the restored scroll stays where
+// it was. A new width (a rotated phone) makes every remembered size wrong,
+// so skipping pauses for two frames while the cards are laid out again.
+function skipOffscreen(ctx, grid) {
+  let lastH = 0, lastW = 0, on = false, timer = 0;
+  const skipSoon = () => {
+    cancelAnimationFrame(timer);
+    timer = requestAnimationFrame(() => { timer = requestAnimationFrame(() => { if (ctx.isCurrent() && on) grid.classList.add('cv'); }); });
+  };
+  const measure = (/** @type {ResizeObserverEntry[]} */ entries) => {
+    const w = Math.round(entries[0].contentRect.width);
+    if (w !== lastW) {
+      if (lastW && on) { grid.classList.remove('cv'); skipSoon(); }
+      lastW = w;
+    }
+    const cards = grid.children;
+    if (!cards.length) return;
+    // The first card whose bottom is in view (rows go down the page).
+    let lo = 0, hi = cards.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cards[mid].getBoundingClientRect().bottom < 0) lo = mid + 1; else hi = mid;
+    }
+    const hgt = Math.round(cards[lo].getBoundingClientRect().height);
+    if (hgt && hgt !== lastH) grid.style.setProperty('--card-h', `${(lastH = hgt)}px`);
+  };
+  const ro = new ResizeObserver(measure);
+  ro.observe(grid);
+  ctx.onLeave(() => { ro.disconnect(); cancelAnimationFrame(timer); });
+  return () => { on = true; skipSoon(); };
+}
+
 export async function libraryView(ctx, id) {
   const lib = state.libraries.find((l) => l.id === id) || (await loadLibraries(), state.libraries.find((l) => l.id === id));
   if (!lib) return emptyState({ title: 'Library not found', text: 'It may have been removed.', actions: [h('a', { class: 'btn primary', href: '#/' }, 'Go home')] });
@@ -118,6 +157,7 @@ export async function libraryView(ctx, id) {
   const sel = (label, key, value, options, on) => h('select', { class: `${key} tb-full`, 'aria-label': label, dataset: { focusKey: key }, onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
   const count = h('span', { class: 'count' });
   const grid = rove(h('div', { class: 'grid' }), { grid: true, label: lib.name });
+  const startSkipping = skipOffscreen(ctx, grid);
   const sentinel = h('div', { style: { height: '40px' } });
   const random = h('button', { class: 'btn sm', title: 'Open a random title', disabled: true, onclick: async (e) => {
     await run(e.currentTarget, async () => {
@@ -265,5 +305,6 @@ export async function libraryView(ctx, id) {
     const r = azRail.getBoundingClientRect(), c = cur.getBoundingClientRect();
     azRail.scrollLeft += c.left + c.width / 2 - (r.left + r.width / 2);
   });
+  startSkipping();
   return page;
 }
