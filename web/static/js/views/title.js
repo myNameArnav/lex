@@ -11,6 +11,7 @@ import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { addToPlaylist } from './playlists.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -218,6 +219,7 @@ function moreItems(it, d) {
       if (await run(null, () => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue Watching')) refreshSoft();
     } });
   }
+  if (d.files?.length || it.kind === 'show') items.push({ label: 'Add to playlist…', icon: 'listPlus', onClick: () => addToPlaylist(it) });
   if (!state.me.isAdmin) return items;
   if (it.kind === 'movie' || it.kind === 'show') items.push({ label: 'Fix match…', icon: 'edit', onClick: () => fixMatch(it) });
   items.push({ label: 'Refresh metadata', icon: 'refresh', onClick: async () => {

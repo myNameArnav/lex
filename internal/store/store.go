@@ -213,6 +213,23 @@ CREATE TABLE IF NOT EXISTS user_libraries (
 	library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
 	PRIMARY KEY (user_id, library_id)
 );
+
+-- A user's playlists (playlists.go): movies and episodes in an order.
+CREATE TABLE IF NOT EXISTS playlists (
+	id INTEGER PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS playlists_user ON playlists(user_id);
+CREATE TABLE IF NOT EXISTS playlist_items (
+	playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+	item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+	pos INTEGER NOT NULL,
+	PRIMARY KEY (playlist_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS playlist_items_item ON playlist_items(item_id);
 `
 
 func Open(dataDir string) (*Store, error) {

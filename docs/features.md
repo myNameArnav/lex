@@ -41,6 +41,10 @@ needs a transcode everywhere.
 - Artwork is cached and served by lex.
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
+- Playlists (My list › Playlists): your own ordered lists of movies and
+  episodes, from "Add to playlist" in a title's More menu. Play, shuffle,
+  drag or arrow to reorder; Up next follows the playlist. A collection's
+  page has Play all.
 - Search covers titles and people.
 
 ## Player

@@ -1125,3 +1125,26 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Toasts leave the way they came. */
 .toast.leaving { animation: m-toast-out var(--dur-quick) var(--ease-in) forwards; }
 @keyframes m-toast-out { to { opacity: 0; transform: translateY(6px) scale(.98) } }
+/* Playlists (views/playlists.js). */
+.pl-buttons { margin: 14px 0 18px; gap: 10px; }
+.pl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 900px; }
+.pl-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line); }
+.pl-row.dragging { opacity: .5; }
+.pl-row.drop { border-color: var(--accent); }
+.pl-grip { width: 18px; color: var(--text3); cursor: grab; flex: none; display: grid; }
+.pl-grip svg { width: 18px; height: 18px; }
+.pl-pos { width: 2ch; text-align: right; color: var(--text3); font-variant-numeric: tabular-nums; flex: none; }
+.pl-thumb { position: relative; width: 112px; aspect-ratio: 16/9; flex: none; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--bg3); cursor: pointer; }
+.pl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pl-play { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.35); color: #fff; opacity: 0; transition: opacity .2s; }
+.pl-play svg { width: 26px; height: 26px; }
+.pl-thumb:hover .pl-play, .pl-thumb:focus-visible .pl-play { opacity: 1; }
+.pl-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pl-actions { display: flex; gap: 2px; flex: none; }
+.pl-actions .down svg { transform: rotate(180deg); }
+.pl-empty { padding: 12px 0; }
+.pl-pick { display: grid; gap: 6px; min-width: min(360px, 80vw); }
+.pl-pick-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg3); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pl-pick-row:hover { background: var(--hover); }
+.pl-pick-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) { .pl-grip, .pl-pos { display: none; } .pl-thumb { width: 84px; } }

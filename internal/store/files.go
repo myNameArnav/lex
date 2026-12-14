@@ -361,6 +361,8 @@ func carryOver(tx *sql.Tx, fileID, oldItem, newItem int64) error {
 				favorite=MAX(user_data.favorite,excluded.favorite),
 				favorited_at=MAX(user_data.favorited_at,excluded.favorited_at)`, []any{newItem, oldItem}},
 		{`INSERT OR IGNORE INTO segments(item_id,kind,start,end,source) SELECT ?,kind,start,end,source FROM segments WHERE item_id=?`, []any{newItem, oldItem}},
+		// Playlists keep the title in its place (unless it's there already).
+		{`UPDATE OR IGNORE playlist_items SET item_id=? WHERE item_id=?`, []any{newItem, oldItem}},
 		{`UPDATE history SET item_id=? WHERE item_id=? AND (file_id=? OR NOT EXISTS (SELECT 1 FROM files WHERE item_id=?))`, []any{newItem, oldItem, fileID, oldItem}},
 		{`UPDATE items SET title=o.title,sort_title=o.sort_title,original_title=o.original_title,year=o.year,overview=o.overview,tagline=o.tagline,
 				rating=o.rating,content_rating=o.content_rating,genres=o.genres,cast_json=o.cast_json,studios=o.studios,runtime=o.runtime,
