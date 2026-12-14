@@ -49,19 +49,9 @@ func (s *Store) Airables(f AirFilter) ([]Airable, error) {
 		return jsonString(v)
 	}
 	libs, genres := list(f.Libraries, len(f.Libraries)), list(f.Genres, len(f.Genres))
-	rows, err := s.db.Query(q, sql.Named("kind", f.Kind), sql.Named("libs", libs), sql.Named("genres", genres),
+	return queryAll(s.db, func(r scanner) (a Airable, err error) {
+		err = r.Scan(&a.ItemID, &a.LibraryID, &a.ShowID, &a.Season, &a.Duration)
+		return a, err
+	}, q, sql.Named("kind", f.Kind), sql.Named("libs", libs), sql.Named("genres", genres),
 		sql.Named("titles", list(f.Titles, len(f.Titles))), sql.Named("exclude", list(f.Exclude, len(f.Exclude))))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Airable
-	for rows.Next() {
-		var a Airable
-		if err := rows.Scan(&a.ItemID, &a.LibraryID, &a.ShowID, &a.Season, &a.Duration); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }

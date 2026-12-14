@@ -127,20 +127,7 @@ func scanFile(r scanner) (*File, error) {
 }
 
 func (s *Store) queryFiles(q string, args ...any) ([]*File, error) {
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*File
-	for rows.Next() {
-		f, err := scanFile(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+	return queryAll(s.db, scanFile, q, args...)
 }
 
 func (s *Store) File(id int64) (*File, error) {
@@ -183,21 +170,16 @@ func (s *Store) OtherLibraryFiles(libID int64, roots []string) (map[string]strin
 		// Paths under root sort between "root/" and "root0" ('0' follows
 		// '/'), so the files.path index finds them.
 		dir := strings.TrimSuffix(root, "/")
-		rows, err := s.db.Query(`SELECT f.path, l.name FROM files f JOIN libraries l ON l.id=f.library_id
-			WHERE f.library_id<>? AND f.path>? AND f.path<?`, libID, dir+"/", dir+"0")
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		err := queryEach(s.db, `SELECT f.path, l.name FROM files f JOIN libraries l ON l.id=f.library_id
+			WHERE f.library_id<>? AND f.path>? AND f.path<?`, []any{libID, dir + "/", dir + "0"}, func(r *sql.Rows) error {
 			var p, name string
-			if err := rows.Scan(&p, &name); err != nil {
-				rows.Close()
-				return nil, err
+			if err := r.Scan(&p, &name); err != nil {
+				return err
 			}
 			out[p] = name
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
+			return nil
+		})
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -254,38 +236,30 @@ func (s *Store) MarkFileChanged(id, size, mtime int64) error {
 // FileMtimes maps every file id to its mtime (what derived files such as
 // subtitle conversions and seek previews are keyed on).
 func (s *Store) FileMtimes() (map[int64]int64, error) {
-	rows, err := s.db.Query(`SELECT id,mtime FROM files`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[int64]int64{}
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT id,mtime FROM files`, nil, func(r *sql.Rows) error {
 		var id, mtime int64
-		if err := rows.Scan(&id, &mtime); err != nil {
-			return nil, err
+		if err := r.Scan(&id, &mtime); err != nil {
+			return err
 		}
 		out[id] = mtime
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // ItemIDs returns the ids of all items.
 func (s *Store) ItemIDs() (map[int64]bool, error) {
-	rows, err := s.db.Query(`SELECT id FROM items`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[int64]bool{}
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT id FROM items`, nil, func(r *sql.Rows) error {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		if err := r.Scan(&id); err != nil {
+			return err
 		}
 		out[id] = true
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // MoveFile re-points a file at another item (its name or folder now parses
@@ -422,24 +396,14 @@ func (s *Store) AddHistory(h *HistoryEntry) error {
 func (s *Store) History(limit, offset int) ([]HistoryEntry, error) {
 	// history.title is the show for episodes; the episode comes from items,
 	// so older rows get it too.
-	rows, err := s.db.Query(`SELECT h.id,h.user_id,h.user_name,h.item_id,h.title,
+	return queryAll(s.db, func(r scanner) (h HistoryEntry, err error) {
+		err = r.Scan(&h.ID, &h.UserID, &h.UserName, &h.ItemID, &h.Title, &h.Subtitle, &h.FileID, &h.StartedAt, &h.EndedAt, &h.Watched, &h.Method, &h.Reasons,
+			&h.Client, &h.IP, &h.Remote, &h.Bytes, &h.VideoOut, &h.AudioOut, &h.BufferEvents, &h.BufferSeconds)
+		return h, err
+	}, `SELECT h.id,h.user_id,h.user_name,h.item_id,h.title,
 		CASE WHEN i.kind='episode' THEN 'S' || i.season || ' E' || i.episode || CASE WHEN i.episode_end > i.episode THEN '–' || i.episode_end ELSE '' END || ' · ' || i.title ELSE '' END,
 		h.file_id,h.started_at,h.ended_at,h.watched,h.method,h.reasons,h.client,h.ip,h.remote,h.bytes,h.video_out,h.audio_out,h.buffer_events,h.buffer_seconds
 		FROM history h LEFT JOIN items i ON i.id = h.item_id ORDER BY h.started_at DESC, h.id DESC LIMIT ? OFFSET ?`, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []HistoryEntry
-	for rows.Next() {
-		var h HistoryEntry
-		if err := rows.Scan(&h.ID, &h.UserID, &h.UserName, &h.ItemID, &h.Title, &h.Subtitle, &h.FileID, &h.StartedAt, &h.EndedAt, &h.Watched, &h.Method, &h.Reasons,
-			&h.Client, &h.IP, &h.Remote, &h.Bytes, &h.VideoOut, &h.AudioOut, &h.BufferEvents, &h.BufferSeconds); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }
 
 // PruneHistory deletes plays that started more than days days ago and

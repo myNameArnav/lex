@@ -99,13 +99,7 @@ func (s *Store) SetFavorite(uid, itemID int64, fav bool) error {
 		ON CONFLICT(user_id,item_id) DO UPDATE SET favorite=excluded.favorite,
 			favorited_at=CASE WHEN excluded.favorite=0 THEN 0 WHEN user_data.favorite=1 THEN user_data.favorited_at ELSE excluded.favorited_at END`,
 		uid, fav, favoritedAt(fav), itemID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return mustAffect(res, err)
 }
 
 func favoritedAt(fav bool) int64 {

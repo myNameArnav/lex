@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -57,21 +58,18 @@ func migrateSearch(db *sql.DB) error {
 	if version == searchIndexVersion && items == indexed {
 		return nil
 	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, q := range []string{
-		`DELETE FROM items_fts`,
-		`INSERT INTO items_fts(rowid,title,original_title,people,genres) SELECT ` + ftsRow("items") + ` FROM items`,
-		`INSERT INTO kv(key,value) VALUES('search_index','` + searchIndexVersion + `') ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
-	} {
-		if _, err := tx.Exec(q); err != nil {
-			return err
+	return inTx(context.Background(), db, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`DELETE FROM items_fts`,
+			`INSERT INTO items_fts(rowid,title,original_title,people,genres) SELECT ` + ftsRow("items") + ` FROM items`,
+			`INSERT INTO kv(key,value) VALUES('search_index','` + searchIndexVersion + `') ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return err
+			}
 		}
-	}
-	return tx.Commit()
+		return nil
+	})
 }
 
 const (
@@ -161,20 +159,15 @@ func (s *Store) Search(uid int64, term string, limits map[string]int) (SearchRes
 		return s.queryItemsUD(ranked+udSelectCols(cardCols, where), args...)
 	}
 	count := func(match, kinds string) error {
-		rows, err := s.db.Query(`SELECT i.kind, COUNT(*) FROM items i WHERE `+scope(match, kinds)+` GROUP BY i.kind`, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
+		return queryEach(s.db, `SELECT i.kind, COUNT(*) FROM items i WHERE `+scope(match, kinds)+` GROUP BY i.kind`, args, func(r *sql.Rows) error {
 			var kind string
 			var n int
-			if err := rows.Scan(&kind, &n); err != nil {
+			if err := r.Scan(&kind, &n); err != nil {
 				return err
 			}
 			res.Totals[kind] = n
-		}
-		return rows.Err()
+			return nil
+		})
 	}
 	split := func(items []*Item) {
 		for _, it := range items {
@@ -237,25 +230,20 @@ func (s *Store) SearchPeople(uid int64, term string, limit int) ([]PersonHit, er
 	if fts == "" || len(words) == 0 {
 		return nil, nil
 	}
-	rows, err := s.db.Query(`SELECT i.id, i.updated_at, i.cast_json FROM items i
-		WHERE i.parent_id IS NULL AND i.kind IN ('movie','show') AND `+libAccess+`
-		AND i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH :fts)
-		LIMIT 500`, sql.Named("uid", uid), sql.Named("fts", "{people} : ("+fts+")"))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	byName := map[string]*PersonHit{}
 	var order []*PersonHit
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT i.id, i.updated_at, i.cast_json FROM items i
+		WHERE i.parent_id IS NULL AND i.kind IN ('movie','show') AND `+libAccess+`
+		AND i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH :fts)
+		LIMIT 500`, []any{sql.Named("uid", uid), sql.Named("fts", "{people} : ("+fts+")")}, func(r *sql.Rows) error {
 		var id, at int64
 		var castJSON sql.NullString
-		if err := rows.Scan(&id, &at, &castJSON); err != nil {
-			return nil, err
+		if err := r.Scan(&id, &at, &castJSON); err != nil {
+			return err
 		}
 		var cast []Person
 		if json.Unmarshal([]byte(castJSON.String), &cast) != nil {
-			continue
+			return nil
 		}
 		seen := map[string]bool{} // one count per title, whatever the roles
 		for i, p := range cast {
@@ -275,8 +263,9 @@ func (s *Store) SearchPeople(uid int64, term string, limit int) ([]PersonHit, er
 				h.ImageItem, h.ImageAt, h.ImageIndex = id, at, i
 			}
 		}
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	sort.SliceStable(order, func(a, b int) bool {
