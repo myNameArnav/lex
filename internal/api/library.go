@@ -124,7 +124,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	libs, _ := s.St.Libraries()
 	libs = visibleLibraries(libs, u)
 	for _, l := range libs {
-		items, _, err := s.St.ListItems(uid, store.ListQuery{LibraryID: l.ID, Sort: "latest", Desc: true, Limit: 24, NoTotal: true})
+		items, _, err := s.St.ListItems(uid, store.ListQuery{LibraryID: l.ID, Sort: "latest", Desc: true, Limit: 24, NoTotal: true, Readable: true})
 		if err == nil && len(items) > 0 {
 			rows = append(rows, homeRow{ID: "lib-" + strconv.FormatInt(l.ID, 10), Title: "Recently Added in " + l.Name, Kind: "poster", LibraryID: l.ID, Items: items})
 		}
@@ -257,6 +257,10 @@ type fileView struct {
 	Part      int            `json:"part,omitempty"`    // cd1/part 2…: one part of a split film
 	Subtitles []store.Stream `json:"subtitles"`
 	Cached    bool           `json:"cached"`
+	// Unreadable: ffprobe couldn't read the file and it has no media info
+	// (damaged or still downloading), so it can't play. Viewers get this
+	// flag but not the probe error.
+	Unreadable bool `json:"unreadable,omitempty"`
 }
 
 func (s *Server) fileViews(itemID int64, admin bool) []fileView {
@@ -268,7 +272,7 @@ func (s *Server) viewsOf(files []*store.File, admin bool) []fileView {
 	out := []fileView{}
 	for _, f := range files {
 		fv := fileView{File: f, Name: filepath.Base(f.Path), Edition: library.Edition(f.Path), Part: library.Part(f.Path),
-			Subtitles: []store.Stream{}, Cached: s.Cache.IsCached(f.ID)}
+			Subtitles: []store.Stream{}, Cached: s.Cache.IsCached(f.ID), Unreadable: f.Unreadable()}
 		if f.Info != nil {
 			for _, st := range f.Info.Streams {
 				if st.Type == "subtitle" {

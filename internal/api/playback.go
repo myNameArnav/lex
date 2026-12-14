@@ -36,6 +36,10 @@ func displayTitle(it *store.Item, show *store.Item) (string, string) {
 	return it.Title, ""
 }
 
+// unreadableMsg answers Play for a file ffprobe can't read. The player
+// (player/errors.js) matches it to explain it and leave out Try again.
+const unreadableMsg = "file can't be read (damaged or still downloading)"
+
 func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	var req planReq
 	if err := readJSON(r, &req); err != nil {
@@ -76,7 +80,11 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.St.SaveProbe(f.ID, nil, err.Error())
 			s.Log.Errorf("probe file %d: %v", f.ID, err)
-			writeErr(w, 500, "could not analyse file; see admin logs")
+			msg := unreadableMsg
+			if u.IsAdmin {
+				msg += ": " + err.Error()
+			}
+			writeErr(w, 422, msg)
 			return
 		}
 		s.St.SaveProbe(f.ID, info, "")

@@ -110,6 +110,10 @@ type File struct {
 	Extra string `json:"extra,omitempty"`
 }
 
+// Unreadable reports that ffprobe couldn't read the file and it has no media
+// info from an earlier probe: it can't play until a probe succeeds.
+func (f *File) Unreadable() bool { return f.ProbeError != "" && f.Info == nil }
+
 const fileCols = `id,item_id,library_id,path,size,mtime,container,duration,bitrate,width,height,vcodec,acodec,hdr,info,probed_at,probe_error,added_at,extra`
 
 func scanFile(r scanner) (*File, error) {
