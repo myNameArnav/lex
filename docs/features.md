@@ -41,6 +41,11 @@ needs a transcode everywhere.
 - Artwork is cached and served by lex.
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
+- **Edit details** (admins, ⋯ on a movie or show, or Edit in the unmatched
+  titles list): set the title, sort title, year, overview and genres, and
+  upload a poster or backdrop, for home videos and anything no provider knows.
+  Uploads go into Lex's image cache, so read-only media folders are fine.
+  Edited fields survive metadata refreshes and Fix match until you reset them.
 - Search covers titles and people.
 
 ## Player

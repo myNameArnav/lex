@@ -11,6 +11,7 @@ import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { editDetails } from './edit-details.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -219,7 +220,10 @@ function moreItems(it, d) {
     } });
   }
   if (!state.me.isAdmin) return items;
-  if (it.kind === 'movie' || it.kind === 'show') items.push({ label: 'Fix match…', icon: 'edit', onClick: () => fixMatch(it) });
+  if (it.kind === 'movie' || it.kind === 'show') {
+    items.push({ label: 'Fix match…', icon: 'search', onClick: () => fixMatch(it) });
+    items.push({ label: 'Edit details…', icon: 'edit', onClick: () => editDetails(it.id) });
+  }
   items.push({ label: 'Refresh metadata', icon: 'refresh', onClick: async () => {
     const key = `refresh-${it.id}`;
     toast('Refreshing metadata…', '', { key, ms: 130000 });

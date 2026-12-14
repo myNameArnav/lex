@@ -1125,3 +1125,16 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* Toasts leave the way they came. */
 .toast.leaving { animation: m-toast-out var(--dur-quick) var(--ease-in) forwards; }
 @keyframes m-toast-out { to { opacity: 0; transform: translateY(6px) scale(.98) } }
+/* Edit details (views/edit-details.js). */
+.edit-details { display: grid; gap: 14px; }
+.edit-details .field textarea { width: 100%; resize: vertical; line-height: 1.45; }
+.edit-pair { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 14px; }
+.edit-note { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.edit-art { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.edit-art-tile { display: grid; gap: 8px; justify-items: start; }
+.edit-art-label { color: var(--text2); font-size: 13px; font-weight: 600; }
+.edit-art-pic { background: var(--bg3); border-radius: 8px; overflow: hidden; }
+.edit-art-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.edit-art-tile.poster .edit-art-pic { width: 96px; aspect-ratio: 2/3; }
+.edit-art-tile.backdrop .edit-art-pic { width: 192px; aspect-ratio: 16/9; }
+@media (max-width: 480px) { .edit-pair { grid-template-columns: minmax(0, 1fr); } }

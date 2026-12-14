@@ -365,10 +365,10 @@ func carryOver(tx *sql.Tx, fileID, oldItem, newItem int64) error {
 		{`UPDATE items SET title=o.title,sort_title=o.sort_title,original_title=o.original_title,year=o.year,overview=o.overview,tagline=o.tagline,
 				rating=o.rating,content_rating=o.content_rating,genres=o.genres,cast_json=o.cast_json,studios=o.studios,runtime=o.runtime,
 				premiere=o.premiere,poster=o.poster,backdrop=o.backdrop,thumb=o.thumb,provider_ids=o.provider_ids,
-				meta_status=o.meta_status,meta_locked=o.meta_locked,updated_at=?
+				meta_status=o.meta_status,meta_locked=o.meta_locked,locked_fields=o.locked_fields,updated_at=?
 			FROM (SELECT * FROM items WHERE id=?) AS o
-			WHERE items.id=? AND items.kind='movie' AND o.kind='movie' AND items.meta_locked=0
-				AND (o.meta_locked=1 OR (o.meta_status=? AND items.meta_status<>?))`,
+			WHERE items.id=? AND items.kind='movie' AND o.kind='movie' AND items.meta_locked=0 AND items.locked_fields IN ('','{}')
+				AND (o.meta_locked=1 OR o.locked_fields NOT IN ('','{}') OR (o.meta_status=? AND items.meta_status<>?))`,
 			[]any{now(), oldItem, newItem, MetaMatched, MetaMatched}},
 		// Keep the movie where it was in "recently added".
 		{`UPDATE items SET added_at=MIN(added_at,(SELECT added_at FROM items WHERE id=?)) WHERE id=? AND kind='movie'`, []any{oldItem, newItem}},

@@ -221,6 +221,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("POST /api/items/{id}/refresh", a(s.refreshItem))
 	mux.Handle("POST /api/items/{id}/match", a(s.matchItem))
 	mux.Handle("POST /api/items/{id}/unmatch", a(s.unmatchItem))
+	mux.Handle("PUT /api/items/{id}/details", a(s.editDetails))
+	mux.Handle("PUT /api/items/{id}/image/{kind}", a(s.uploadArtwork))
 	mux.Handle("GET /api/admin/fs", a(s.browseFS))
 	mux.Handle("GET /api/admin/users", a(s.listUsers))
 	mux.Handle("POST /api/admin/users", a(s.createUser))

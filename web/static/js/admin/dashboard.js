@@ -9,6 +9,7 @@ import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../char
 import { compatPanel } from './compat.js';
 import { every } from './poll.js';
 import { withInk } from '../motion.js';
+import { editDetails } from '../views/edit-details.js';
 
 /** @typedef {import('../../../types/api.gen').Session} Session */
 /** @typedef {import('../../../types/api.gen').PlaybackStats} PlaybackStats */
@@ -425,7 +426,7 @@ export async function unmatchedModal() {
   const list = h('div', { class: 'title-list' }, spinner());
   const count = h('div', { class: 'small muted' });
   const m = modal({ title: 'Unmatched titles', wide: true, body: [
-    h('p', { class: 'help', style: { marginTop: 0 } }, 'No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match.'), count, list] });
+    h('p', { class: 'help', style: { marginTop: 0 } }, 'No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match. For home videos and titles no provider has, set the details yourself with Edit.'), count, list] });
   const counted = (n) => { count.textContent = `${n} title${n === 1 ? '' : 's'}`; };
   try {
     const rows = await api('/api/admin/stats/library/unmatched');
@@ -434,17 +435,25 @@ export async function unmatchedModal() {
     if (!rows.length) list.append(h('div', { class: 'dim' }, 'Every title has a match.'));
     let left = rows.length;
     for (const r of rows) {
+      const pic = h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' });
+      const yearEl = h('span', { class: 'dim' }, r.year ? ` (${r.year})` : '');
+      const link = h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, h('span', null, r.title), yearEl);
       const row = h('div', { class: 'title-row' },
-        h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' }),
+        pic,
         h('div', { class: 'grow', style: { minWidth: 0 } },
-          h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null),
+          link,
           h('div', { class: 'small dim ellipsis', title: r.path }, `${r.kind === 'show' ? 'Show' : 'Movie'} · ${r.library} · `, h('span', { class: 'mono' }, r.path)),
           h('div', { class: 'small muted' }, META_STATUS[r.metaStatus] || '')),
         h('button', { class: 'btn sm', type: 'button', onclick: () => fixMatch({ id: r.itemId, kind: r.kind, title: r.title, year: r.year }, { onDone: () => {
           row.remove();
           counted(--left);
           if (!left) list.append(h('div', { class: 'dim' }, 'Every title has a match.'));
-        } }) }, 'Fix match'));
+        } }) }, 'Fix match'),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => editDetails(r.itemId, { onDone: (it) => {
+          link.firstChild.textContent = it.title;
+          yearEl.textContent = it.year ? ` (${it.year})` : '';
+          pic.src = img(it, 'poster', 80);
+        } }) }, 'Edit'));
       list.append(row);
     }
   } catch (e) {
