@@ -20,6 +20,7 @@ import { pickAudio, pickSubtitle } from './player/tracks.js';
 import { retryApi } from './player/retry.js';
 import { liveTv } from './player/live-tv.js';
 import { upNext } from './player/up-next.js';
+import { makeQueue, queueNext } from './player/queue.js';
 import { skipSegments } from './player/skip-segments.js';
 import { chapters } from './player/chapters.js';
 import { trickplay } from './player/trickplay.js';
@@ -82,14 +83,16 @@ const remuxFault = (reason, err) => REMUX_FAULT.test(`${reason} ${err?.message |
 const audioFault = (reason, err) => /audio decod|AUDIO_DECODER|AUDIO_RENDERER/i.test(`${reason} ${err?.message || ''}`);
 
 export class Player {
-  // shuffle: episodes to play in this order, from the first. channel: a Live
+  // shuffle: episodes to play in this order, from the first. queue: titles
+  // to play in order from items[pos], under a label (a playlist, a
+  // collection; see player/queue.js). channel: a Live
   // TV channel id to tune into, and channels the list to switch through.
   // extra: the file id of one of the item's local extras (a trailer...) to
   // play instead of the item; it starts from the top and saves no progress.
-  constructor({ itemId, start = null, onClose, reuseHistory = false, shuffle = null, channel = null, channels = [], extra = null }) {
+  constructor({ itemId, start = null, onClose, reuseHistory = false, shuffle = null, queue = null, channel = null, channels = [], extra = null }) {
     this.onClose = onClose;
     this.extra = extra;
-    this.shuffle = shuffle?.length ? { items: shuffle, pos: 0 } : null;
+    this.queue = makeQueue({ queue, shuffle });
     this.live = channel ? { channelId: channel, channels } : null;
     this.sessionId = null;
     this.engine = null;
@@ -114,7 +117,7 @@ export class Player {
     if (!reuseHistory) history.pushState({ ...history.state, lexPlayer: true }, '');
     this.bind();
     if (this.live) this.tune(channel);
-    else this.start(this.shuffle ? this.shuffle.items[0].id : itemId, start);
+    else this.start(this.queue ? this.queue.items[this.queue.pos].id : itemId, start);
   }
 
   // ---------- DOM ----------
@@ -391,9 +394,9 @@ export class Player {
         onRetry: (n) => this.setStatus(`Reconnecting to the server… (attempt ${n + 1})`),
       });
       if (stale()) return;
-      // The queue decides what plays next: the shuffle order, or (Live TV)
-      // the schedule, which plays on by itself.
-      if (this.shuffle) d.next = this.shuffle.items[this.shuffle.pos + 1] || null;
+      // The queue decides what plays next: its order, or (Live TV) the
+      // schedule, which plays on by itself.
+      if (this.queue) d.next = queueNext(this.queue);
       if (this.live) d.next = null;
       this.detail = d;
       this.item = d.item;
@@ -440,9 +443,9 @@ export class Player {
     } else if (this.detail.extra) {
       this.titleEl.append(h('b', null, it.title), h('span', null, this.detail.extra.title));
     } else if (it.kind === 'episode') {
-      this.titleEl.append(h('b', null, this.detail.show?.title || it.showTitle || ''), h('span', null, `${fmtEpisode(it)} · ${it.title}${this.shuffle ? ' · Shuffle' : ''}`));
+      this.titleEl.append(h('b', null, this.detail.show?.title || it.showTitle || ''), h('span', null, `${fmtEpisode(it)} · ${it.title}${this.queue?.label ? ` · ${this.queue.label}` : ''}`));
     } else {
-      this.titleEl.append(h('b', null, it.title), h('span', null, [it.year, resLabel(this.file?.width, this.file?.height)].filter(Boolean).join(' · ')));
+      this.titleEl.append(h('b', null, it.title), h('span', null, [it.year, resLabel(this.file?.width, this.file?.height), this.queue?.label].filter(Boolean).join(' · ')));
     }
   }
 

@@ -3,11 +3,12 @@
 //
 // Player methods (installed on the class in player.js). State they use:
 // this.detail.next, this.upNextShown / upNextDismissed / upNextAt /
-// upNextEl, this.cdTimer, this.endCard, this.shuffle.
+// upNextEl, this.cdTimer, this.endCard, this.queue.
 
 import { h, icons, toast, fmtEpisode } from '../ui.js';
 import { img } from '../api.js';
 import { prefs } from '../prefs.js';
+import { nextLabel } from './queue.js';
 
 export const upNext = {
   checkUpNext() {
@@ -36,7 +37,7 @@ export const upNext = {
       h('img', { src: img(next, 'thumb', 480), alt: '' }),
       h('div', { class: 'b' },
         h('div', { class: 'small muted' }, 'Up next'),
-        h('b', null, `${fmtEpisode(next)} · ${next.title}`),
+        h('b', null, nextLabel(next, this.item, fmtEpisode)),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary sm', onclick: () => this.playNext() }, h('span', { html: icons.play, style: { width: '16px', display: 'inline-flex' } }), label),
           h('button', { class: 'btn sm', onclick: () => { this.cancelUpNext(true); this.playBtn.focus(); } }, 'Cancel'))),
@@ -45,7 +46,7 @@ export const upNext = {
     this.closeMenu();
     this.root.appendChild(card);
     this.upNextEl = card;
-    setTimeout(() => { live.textContent = `Up next: ${fmtEpisode(next)} ${next.title}${autoplay ? `, playing in ${n} seconds` : ''}`; }, 100);
+    setTimeout(() => { live.textContent = `Up next: ${nextLabel(next, this.item, fmtEpisode)}${autoplay ? `, playing in ${n} seconds` : ''}`; }, 100);
     if (autoplay) {
       this.cdTimer = setInterval(() => {
         if (this.video.paused) return;
@@ -86,7 +87,7 @@ export const upNext = {
           h('button', { class: 'btn primary sm', onclick: () => this.close() }, 'Back to details'),
           h('button', { class: 'btn sm', onclick: () => { this.removeEndCard(); this.seekTo(0); this.video.play().catch(() => {}); } }, 'Play from start'),
           // Autoplay off or Up next cancelled: the next episode is still a click away.
-          this.detail?.next ? h('button', { class: 'btn sm', onclick: () => this.playNext() }, `Play ${fmtEpisode(this.detail.next)}`) : null)));
+          this.detail?.next ? h('button', { class: 'btn sm', onclick: () => this.playNext() }, this.detail.next.kind === 'episode' ? `Play ${fmtEpisode(this.detail.next)}` : 'Play next') : null)));
     this.closeMenu(false);
     this.root.appendChild(card);
     this.endCard = card;
@@ -105,7 +106,7 @@ export const upNext = {
     if (this.live) return this.switchChannel(1);
     const next = this.detail?.next;
     if (!next || this.stopped) return;
-    if (this.shuffle) this.shuffle.pos++;
+    if (this.queue) this.queue.pos++;
     this.resetForNext();
     const ud = next.userData;
     await this.start(next.id, ud?.position > 0 ? ud.position : 0);

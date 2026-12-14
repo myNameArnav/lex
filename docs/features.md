@@ -45,6 +45,10 @@ needs a transcode everywhere.
   poster (Settings › Metadata › Generate missing thumbnails and artwork).
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
+- Playlists (My list › Playlists): your own ordered lists of movies and
+  episodes, from "Add to playlist" in a title's More menu. Play, shuffle,
+  drag or arrow to reorder; Up next follows the playlist. A collection's
+  page has Play all.
 - **Edit details** (admins, ⋯ on a movie or show, or Edit in the unmatched
   titles list): set the title, sort title, year, overview and genres, and
   upload a poster or backdrop, for home videos and anything no provider knows.

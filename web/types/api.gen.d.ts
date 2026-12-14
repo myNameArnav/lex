@@ -492,6 +492,15 @@ export interface PlaybackStats {
   hoursOfDay: Bucket[];
 }
 
+// store.Playlist
+export interface Playlist {
+  id: number;
+  name: string;
+  count: number;
+  coverId?: number;
+  updatedAt: number;
+}
+
 // sysstats.Point
 export interface Point {
   t: number;
@@ -1163,6 +1172,7 @@ export type ApiRoutes = [
   ["POST", `/api/items/${string}/unmatch`, { ok: boolean; }, any],
   ["POST", `/api/items/${string}/watchlist`, { ok: boolean; }, { Watchlist: boolean; }],
   ["DELETE", `/api/me/devices/${string}`, { ok: boolean; }, any],
+  ["POST", `/api/playlists/${string}/items`, { playlist: Playlist | null; added: number; }, { itemId: number; }],
   ["GET", `/api/tv/${string}/stream`, any, any],
   ["GET", `/api/admin/backups`, { dir: string; backups: BackupInfo[]; lastError: string; }, any],
   ["POST", `/api/admin/backups`, BackupInfo, any],
@@ -1202,6 +1212,9 @@ export type ApiRoutes = [
   ["PUT", `/api/webhook/scan`, { ok: boolean; }, any],
   ["GET", `/api/collections/${string}`, { collection: Collection | null; items: (Item | null)[]; }, any],
   ["GET", `/api/items/${string}`, { item: Item | null; segments: any[] | Segment[]; files?: fileView[]; extra?: extraView; collection?: Collection | null; children?: (Item | null)[]; show?: Item | null; season?: Item | null; prev?: Item | null; next?: Item | null; extras?: extraView[]; nextEpisode?: Item | null; }, any],
+  ["DELETE", `/api/playlists/${string}`, { ok: boolean; }, any],
+  ["GET", `/api/playlists/${string}`, { playlist: Playlist | null; items: (Item | null)[]; }, any],
+  ["PUT", `/api/playlists/${string}`, { playlist: Playlist | null; }, { name?: string | null; itemIds?: number[] | null; }],
   ["GET", `/api/tv/${string}`, { channel: Channel; serverTime: number; stream?: Record<string, any>; now?: programView; next?: programView; }, any],
   ["GET", `/api/favorites`, { items: (Item | null)[]; }, any],
   ["GET", `/api/genres`, string[], any],
@@ -1211,6 +1224,8 @@ export type ApiRoutes = [
   ["GET", `/api/libraries`, Library[], any],
   ["GET", `/api/me`, { user: User | null; prefs: any; serverName: string; version: string; caps: serverCaps; }, any],
   ["GET", `/api/person`, { name: string; image: personImage | null; roles: Record<string, string>; items: (Item | null)[]; }, any],
+  ["GET", `/api/playlists`, { playlists: (Playlist | null)[]; }, any],
+  ["POST", `/api/playlists`, { playlist: Playlist | null; added: number; }, { name: string; itemId?: number; }],
   ["GET", `/api/search`, searchResult, any],
   ["POST", `/api/setup`, { user: User | null; token: string; caps: serverCaps; }, { Name: string; Password: string; }],
   ["GET", `/api/tv`, { channels: channelView[]; serverTime: number; from: number; to: number; }, any],

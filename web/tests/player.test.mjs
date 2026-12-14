@@ -712,13 +712,13 @@ test('Live TV channel switching wraps around and Next means next channel', async
 test('shuffle plays its own order: Next is the next shuffled episode, then nothing', async () => {
   const { player } = await fixture();
   Object.assign(player, {
-    shuffle: { items: [{ id: 1 }, { id: 7 }], pos: 0 },
+    queue: { items: [{ id: 1 }, { id: 7 }], pos: 0, label: 'Shuffle' },
     titleEl: { append() {} }, nextBtn: { classList: classes() },
     loadPlan: async () => {}, setupMediaSession() {},
   });
   await player.start(1, 0);
   assert.equal(player.detail.next.id, 7);
-  player.shuffle.pos = 1;
+  player.queue.pos = 1;
   await player.start(7, 0);
   assert.equal(player.detail.next, null);
 });
