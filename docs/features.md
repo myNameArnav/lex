@@ -34,6 +34,8 @@ needs a transcode everywhere.
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr webhooks trigger instant rescans.
 - Admins get a list of unmatched titles and unreadable files.
+- A file ffprobe can't read (damaged or still downloading) says so on its page
+  instead of offering Play, and stays out of Recently Added until it reads.
 
 ## Metadata
 
@@ -62,6 +64,8 @@ needs a transcode everywhere.
   another player app, which decodes HEVC, DTS, ASS and PGS itself, so the server
   just sends bytes.
 - The link is signed and stops working when that device is signed out.
+- On Android, Play can start the player where you stopped. A shared or copied
+  link starts at 0:00, so the page says where you stopped instead.
 
 ## Subtitles
 

@@ -118,9 +118,20 @@ var artworkClient = &http.Client{Timeout: 25 * time.Second, Transport: &http.Tra
 	IdleConnTimeout:     90 * time.Second,
 }}
 
-func publicArtworkIP(ip net.IP) bool {
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
+// cgnat is 100.64.0.0/10 (RFC 6598): carrier NAT and Tailscale addresses,
+// which net.IP counts as global but which reach other machines on the
+// tailnet or the ISP's network, so they're treated like private ones.
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+// PublicIP reports whether ip is on the public internet: not loopback,
+// link-local, multicast, private or carrier NAT. Server-side fetches of
+// URLs that users or providers supply may only reach these.
+func PublicIP(ip net.IP) bool {
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip)
 }
+
+// LANIP reports whether ip is a private (RFC 1918, ULA) or carrier NAT address.
+func LANIP(ip net.IP) bool { return ip.IsPrivate() || cgnat.Contains(ip) }
 
 func dialArtwork(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
@@ -135,7 +146,7 @@ func dialArtwork(ctx context.Context, network, address string) (net.Conn, error)
 		return nil, errors.New("artwork host has no addresses")
 	}
 	for _, ip := range ips {
-		if !publicArtworkIP(ip.IP) {
+		if !PublicIP(ip.IP) {
 			return nil, errors.New("artwork URL must use a public address")
 		}
 	}
@@ -221,7 +232,6 @@ func sleep(ctx context.Context, d time.Duration) {
 // ImageCache downloads remote artwork once and serves it from disk.
 type ImageCache struct {
 	Dir string
-	mu  sync.Mutex
 }
 
 func NewImageCache(dir string) *ImageCache {

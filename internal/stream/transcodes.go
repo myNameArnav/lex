@@ -39,13 +39,6 @@ func (t *Transcodes) Release(owner string) {
 	t.mu.Unlock()
 }
 
-// Count returns the number of running transcodes.
-func (t *Transcodes) Count() int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.held)
-}
-
 // Owners lists the slots' owners, sorted.
 func (t *Transcodes) Owners() []string {
 	t.mu.Lock()

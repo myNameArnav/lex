@@ -874,6 +874,7 @@ export interface fileView {
   part?: number;
   subtitles: Stream[];
   cached: boolean;
+  unreadable?: boolean;
   id: number;
   itemId: number;
   libraryId: number;
@@ -1109,7 +1110,7 @@ export type ApiRoutes = [
   ["POST", `/api/admin/intro/scan`, { ok: boolean; }, any],
   ["GET", `/api/admin/metadata/poster`, any, any],
   ["POST", `/api/admin/metadata/refresh`, { ok: boolean; }, { missingOnly: boolean; }],
-  ["GET", `/api/admin/metadata/search`, any[] | Candidate[], any],
+  ["GET", `/api/admin/metadata/search`, Candidate[], any],
   ["GET", `/api/admin/stats/library`, LibraryStats | null, any],
   ["GET", `/api/admin/stats/playback`, PlaybackStats | null, any],
   ["GET", `/api/admin/stats/sessions`, Session[], any],

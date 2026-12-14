@@ -3,9 +3,9 @@
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft } from '../ui.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
 import { api, img } from '../api.js';
-import { detectPlatform, playIntent } from '../play-links.js';
+import { detectPlatform, playIntent, linkNote } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} FileView */
@@ -35,16 +35,12 @@ export function start(app, state) {
   document.documentElement.classList.add('pocket-mode');
   root = clear(app);
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search movies & shows', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
-  let t;
-  search.addEventListener('input', () => {
-    clearTimeout(t);
-    t = setTimeout(() => {
-      const q = search.value.trim();
-      const url = q ? `#/pocket/search?q=${encodeURIComponent(q)}` : '#/pocket';
-      if (location.hash.startsWith('#/pocket/search')) history.replaceState(history.state, '', url); else { history.pushState({ pk: depth() + 1 }, '', url); lastDepth = depth(); }
-      render();
-    }, 300);
-  });
+  search.addEventListener('input', debounce(() => {
+    const q = search.value.trim();
+    const url = q ? `#/pocket/search?q=${encodeURIComponent(q)}` : '#/pocket';
+    if (location.hash.startsWith('#/pocket/search')) history.replaceState(history.state, '', url); else { history.pushState({ pk: depth() + 1 }, '', url); lastDepth = depth(); }
+    render();
+  }, 300));
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter') search.blur(); });
   const full = h('button', { class: 'pk-full', type: 'button', onclick: leave }, 'Full app');
   const top = h('header', { class: 'pk-top' },
@@ -107,7 +103,7 @@ function row(/** @type {Item} */ it, { wide = false } = {}) {
   const title = it.kind === 'episode' && it.showTitle ? it.showTitle : it.title;
   const sub = it.kind === 'episode'
     ? `${fmtEpisode(it)} · ${it.title}`
-    : it.kind === 'show' ? [it.year, it.childCount ? `${it.childCount} episode${it.childCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+    : it.kind === 'show' ? [it.year, it.childCount ? plural(it.childCount, 'episode') : ''].filter(Boolean).join(' · ')
     : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
   const left = pct ? timeLeft(ud.position, dur) : '';
   const thumb = h('img', { class: wide ? 'pk-thumb wide' : 'pk-thumb', src: img(it, wide ? 'thumb' : 'poster', wide ? 240 : 120), alt: '', loading: 'lazy', onerror: (e) => { e.target.style.visibility = 'hidden'; } });
@@ -242,7 +238,11 @@ async function playView(d) {
   let file = files[0];
   const ud = it.userData;
   const resumeAt = ud && ud.position > 30 && !ud.played ? ud.position : 0;
-  let fromStart = !resumeAt;
+  // Only Android's Play can start the player at a time (playIntent); a
+  // shared or copied link starts at 0:00, so elsewhere the note says where
+  // the viewer stopped instead of offering Resume.
+  const canResume = platform === 'android' && resumeAt > 0;
+  let fromStart = !canResume;
   let link = null; // { query, expires, fileId }
 
   const fresh = () => link && link.fileId === file.id && link.expires * 1000 > Date.now() + 60_000;
@@ -293,17 +293,14 @@ async function playView(d) {
       out.push(field('Version', sel, 'pk-file'));
     }
     out.push(h('div', { class: 'pk-file' }, fileSummary(file)));
-    if (resumeAt) {
+    if (canResume) {
       const opt = (v, label) => h('button', { type: 'button', class: 'pk-seg' + (fromStart === v ? ' on' : ''), 'aria-pressed': String(fromStart === v), onclick: () => { fromStart = v; build(); } }, label);
       out.push(h('div', { class: 'pk-segs' }, opt(false, `Resume ${fmtTime(resumeAt)}`), opt(true, 'From start')));
     }
     fields.replaceChildren(...out);
-    const from = !fromStart && resumeAt ? ` from ${fmtTime(resumeAt)}` : '';
-    playBtn.replaceChildren(h('span', { html: icons.play }), platform === 'other' ? ' Copy video link' : ` Play${from}`);
-    note.textContent = platform === 'android'
-      ? 'Pick audio and subtitles in the player. Lex saves where you stop.'
-      : platform === 'ios' ? 'Share it to a player app. Lex saves where you stop.'
-        : 'Paste it into any video player. Lex saves where you stop.';
+    const from = !fromStart ? ` from ${fmtTime(resumeAt)}` : '';
+    playBtn.replaceChildren(h('span', { html: icons.play }), platform === 'other' ? ' Copy video link' : platform === 'ios' ? ' Share' : ` Play${from}`);
+    note.textContent = linkNote(platform, resumeAt ? fmtTime(resumeAt) : '');
     const sidecars = sidecarSubs(file);
     const subBtn = sidecars.length ? h('button', { class: 'btn', type: 'button', onclick: async (e) => {
       const btn = e.currentTarget;

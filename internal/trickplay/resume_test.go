@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"lex/internal/logx"
+	"lex/internal/proc"
 	"lex/internal/store"
 )
 
@@ -122,8 +123,8 @@ func sameSheets(t *testing.T, g *Generator, f *store.File, ref *Meta, refDir str
 // same sheets as one that ran straight through.
 func TestGenerateResumesAfterPlayback(t *testing.T) {
 	f, ref, refDir, newGen := resumeFixture(t)
-	defer func(p time.Duration) { pollEvery = p }(pollEvery)
-	pollEvery = 5 * time.Millisecond
+	defer func(p time.Duration) { proc.YieldEvery = p }(proc.YieldEvery)
+	proc.YieldEvery = 5 * time.Millisecond
 
 	// Playback starts once the first sheet is written, and ends at the pause.
 	g := newGen()
