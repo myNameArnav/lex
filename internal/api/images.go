@@ -124,8 +124,7 @@ func (s *Server) itemImage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil || p == "" {
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.Error(w, "no image", 404)
+			noImage(w)
 			return
 		}
 	}
@@ -155,8 +154,7 @@ func (s *Server) castImage(w http.ResponseWriter, r *http.Request) {
 	}
 	ref, err := s.Images.Fetch(r.Context(), it.Cast[index].Image)
 	if err != nil {
-		w.Header().Set("Cache-Control", "private, max-age=300")
-		http.Error(w, "no image", 404)
+		noImage(w)
 		return
 	}
 	s.serveImage(w, r, s.Images.Path(ref))
@@ -192,8 +190,7 @@ func (s *Server) metadataPoster(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ref, err := s.Images.Fetch(ctx, u.String())
 	if err != nil || ref == "" {
-		w.Header().Set("Cache-Control", "private, max-age=300")
-		http.Error(w, "no image", 404)
+		noImage(w)
 		return
 	}
 	s.serveImage(w, r, s.Images.Path(ref))
@@ -209,15 +206,33 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, p string) {
 			s.Log.Debugf("resize %s: %v", p, err)
 		}
 	}
+	if !serveFile(w, r, p, "private, max-age=2592000") {
+		http.Error(w, "no image", 404)
+	}
+}
+
+// serveFile sends file p with the given Cache-Control. It reports false,
+// having sent nothing, when p can't be read.
+func serveFile(w http.ResponseWriter, r *http.Request, p, cacheControl string) bool {
 	f, err := os.Open(p)
 	if err != nil {
-		http.Error(w, "no image", 404)
-		return
+		return false
 	}
 	defer f.Close()
-	st, _ := f.Stat()
-	w.Header().Set("Cache-Control", "private, max-age=2592000")
+	st, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	w.Header().Set("Cache-Control", cacheControl)
 	http.ServeContent(w, r, filepath.Base(p), st.ModTime(), f)
+	return true
+}
+
+// noImage answers an image that isn't there (yet); the browser asks again
+// in 5 minutes.
+func noImage(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	http.Error(w, "no image", 404)
 }
 
 func snapWidth(w int) int {
@@ -516,13 +531,11 @@ func (s *Server) extraThumb(w http.ResponseWriter, r *http.Request) {
 	dst := s.Images.ExtraThumbPath(f.ID)
 	if _, err := os.Stat(dst); err != nil {
 		if t, ok := thumbFailed.Load(extraThumbKey(f.ID)); ok && time.Since(t.(time.Time)) < time.Hour {
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.Error(w, "no image", 404)
+			noImage(w)
 			return
 		}
 		if _, err := s.grabFrame(r.Context(), f, dst, extraThumbKey(f.ID)); err != nil {
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.Error(w, "no image", 404)
+			noImage(w)
 			return
 		}
 	}

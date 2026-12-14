@@ -150,34 +150,25 @@ func (s *Server) tvAdminEdit(w http.ResponseWriter, r *http.Request) {
 	s.writeLineup(w, "")
 }
 
-// errBadChannel is a channel that can't be saved; its message says why.
-type errBadChannel string
-
-func (e errBadChannel) Error() string { return string(e) }
-
 func checkChannel(ch store.TVChannel) error {
 	if ch.Name == "" {
-		return errBadChannel("Give the channel a name")
+		return userErr("Give the channel a name")
 	}
 	if len([]rune(ch.Name)) > 60 {
-		return errBadChannel("Keep the channel name to 60 characters")
+		return userErr("Keep the channel name to 60 characters")
 	}
 	if ch.Kind == "picked" && len(ch.Titles) == 0 {
-		return errBadChannel("Pick at least one title")
+		return userErr("Pick at least one title")
 	}
 	return nil
 }
 
 func (s *Server) writeChannelErr(w http.ResponseWriter, err error) {
-	var bad errBadChannel
-	switch {
-	case errors.As(err, &bad):
-		writeErr(w, 400, bad.Error())
-	case errors.Is(err, store.ErrNotFound):
+	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, 404, "no such channel")
-	default:
-		writeErr(w, 500, err.Error())
+		return
 	}
+	writeUserErr(w, err)
 }
 
 // tvChannelCreate adds an admin's channel at the end of the lineup.
@@ -200,15 +191,10 @@ func (s *Server) tvChannelCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err = s.St.UpdateConfig(func(c *store.Config) error {
-		ch.ID = store.RandomToken(4)
-		for slices.ContainsFunc(c.TVChannels, func(o store.TVChannel) bool { return o.ID == ch.ID }) {
-			ch.ID = store.RandomToken(4)
-		}
-		order := []string{}
-		for _, o := range chs {
-			order = append(order, o.ID)
-		}
-		c.TVOrder = append(order, "custom-"+ch.ID)
+		ch.ID = uniqueID(func(id string) bool {
+			return slices.ContainsFunc(c.TVChannels, func(o store.TVChannel) bool { return o.ID == id })
+		})
+		c.TVOrder = append(lineupIDs(chs), "custom-"+ch.ID)
 		c.TVChannels = append(c.TVChannels, ch)
 		return nil
 	})
@@ -218,6 +204,24 @@ func (s *Server) tvChannelCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Infof("Live TV channel %q added by %s", ch.Name, userOf(r).Name)
 	s.writeLineup(w, "custom-"+ch.ID)
+}
+
+// uniqueID is a new short id that taken says is free.
+func uniqueID(taken func(string) bool) string {
+	id := store.RandomToken(4)
+	for taken(id) {
+		id = store.RandomToken(4)
+	}
+	return id
+}
+
+// lineupIDs are the ids of chs, in order.
+func lineupIDs(chs []tv.Channel) []string {
+	ids := []string{}
+	for _, ch := range chs {
+		ids = append(ids, ch.ID)
+	}
+	return ids
 }
 
 func (s *Server) tvChannelUpdate(w http.ResponseWriter, r *http.Request) {

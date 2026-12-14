@@ -35,21 +35,16 @@ func (s *Server) hlsAuth(next http.HandlerFunc) http.Handler {
 }
 
 func (s *Server) hlsFile(w http.ResponseWriter, r *http.Request) (*store.File, stream.Params, bool) {
-	id, err := pathID(r, "id")
-	if err != nil {
-		writeErr(w, 400, "bad id")
+	f, ok := s.pathFile(w, r)
+	if !ok {
 		return nil, stream.Params{}, false
 	}
-	f, err := s.St.File(id)
-	if err == nil && !userOf(r).CanAccess(f.LibraryID) {
-		err = store.ErrNotFound
-	}
-	if err != nil || f.Info == nil {
+	if f.Info == nil {
 		writeErr(w, 404, "not found")
 		return nil, stream.Params{}, false
 	}
 	p := stream.ParseParams(f.ID, r.URL.Query())
-	stream.LimitParams(&p, s.St.Config(), f.Info, s.isRemote(s.clientIP(r)))
+	stream.LimitParams(&p, s.St.Config(), f.Info, s.remote(r))
 	return f, p, true
 }
 
