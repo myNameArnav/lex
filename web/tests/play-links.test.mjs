@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { detectPlatform, opensPocket, playIntent } from '../static/js/play-links.js';
+import { detectPlatform, opensPocket, playIntent, linkNote, resumeHint } from '../static/js/play-links.js';
 
 const video = 'https://lex.example/api/files/7/direct/Some%20Film%20(2020).mkv?d=abcd&e=1&s=ff';
 
@@ -34,4 +34,12 @@ test('opensPocket: phones by default, a remembered choice wins', () => {
   assert.equal(opensPocket(null, desktop), false);
   assert.equal(opensPocket('0', pixel), false);
   assert.equal(opensPocket('1', desktop), true);
+});
+
+test('linkNote: only Android starts at the resume point; shared and copied links say where you stopped', () => {
+  assert.equal(linkNote('android', '1:02:03'), 'Pick audio and subtitles in the player. Lex saves where you stop.');
+  assert.equal(linkNote('ios', '1:02:03'), 'Share it to a player app. It starts at 0:00 there: skip to 1:02:03, where you stopped. Lex saves where you stop.');
+  assert.equal(linkNote('other', '12:34'), 'Paste it into any video player. It starts at 0:00 there: skip to 12:34, where you stopped. Lex saves where you stop.');
+  assert.equal(linkNote('other'), 'Paste it into any video player. Lex saves where you stop.');
+  assert.match(resumeHint('5:00'), /skip to 5:00/);
 });

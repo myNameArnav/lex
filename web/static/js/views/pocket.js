@@ -5,7 +5,7 @@
 
 import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft } from '../ui.js';
 import { api, img } from '../api.js';
-import { detectPlatform, playIntent } from '../play-links.js';
+import { detectPlatform, playIntent, linkNote } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} FileView */
@@ -242,7 +242,11 @@ async function playView(d) {
   let file = files[0];
   const ud = it.userData;
   const resumeAt = ud && ud.position > 30 && !ud.played ? ud.position : 0;
-  let fromStart = !resumeAt;
+  // Only Android's Play can start the player at a time (playIntent); a
+  // shared or copied link starts at 0:00, so elsewhere the note says where
+  // the viewer stopped instead of offering Resume.
+  const canResume = platform === 'android' && resumeAt > 0;
+  let fromStart = !canResume;
   let link = null; // { query, expires, fileId }
 
   const fresh = () => link && link.fileId === file.id && link.expires * 1000 > Date.now() + 60_000;
@@ -293,17 +297,14 @@ async function playView(d) {
       out.push(field('Version', sel, 'pk-file'));
     }
     out.push(h('div', { class: 'pk-file' }, fileSummary(file)));
-    if (resumeAt) {
+    if (canResume) {
       const opt = (v, label) => h('button', { type: 'button', class: 'pk-seg' + (fromStart === v ? ' on' : ''), 'aria-pressed': String(fromStart === v), onclick: () => { fromStart = v; build(); } }, label);
       out.push(h('div', { class: 'pk-segs' }, opt(false, `Resume ${fmtTime(resumeAt)}`), opt(true, 'From start')));
     }
     fields.replaceChildren(...out);
-    const from = !fromStart && resumeAt ? ` from ${fmtTime(resumeAt)}` : '';
-    playBtn.replaceChildren(h('span', { html: icons.play }), platform === 'other' ? ' Copy video link' : ` Play${from}`);
-    note.textContent = platform === 'android'
-      ? 'Pick audio and subtitles in the player. Lex saves where you stop.'
-      : platform === 'ios' ? 'Share it to a player app. Lex saves where you stop.'
-        : 'Paste it into any video player. Lex saves where you stop.';
+    const from = !fromStart ? ` from ${fmtTime(resumeAt)}` : '';
+    playBtn.replaceChildren(h('span', { html: icons.play }), platform === 'other' ? ' Copy video link' : platform === 'ios' ? ' Share' : ` Play${from}`);
+    note.textContent = linkNote(platform, resumeAt ? fmtTime(resumeAt) : '');
     const sidecars = sidecarSubs(file);
     const subBtn = sidecars.length ? h('button', { class: 'btn', type: 'button', onclick: async (e) => {
       const btn = e.currentTarget;
