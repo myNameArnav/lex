@@ -136,6 +136,8 @@ export function interfacePrefsSection() {
       h('div', { class: 'form-grid' },
         field('Theme', select(p.theme, [['system', 'Same as the system'], ['dark', 'Dark'], ['light', 'Light']], (v) => { set('theme')(v); applyTheme(v); }), 'For this device. The player is always dark.'),
         field('Font', select(p.font, [['headings', 'Fredoka for titles'], ['all', 'Fredoka everywhere'], ['system', 'System font']], (v) => { set('font')(v); applyFont(v); }), 'For this device.'))),
+    h('div', { class: 'form-section' }, h('h2', null, 'Shows'),
+      toggleRow('Show missing episodes', 'Show pages list the episodes the show’s metadata provider knows of that aren’t in the library, and ones still to air.', p.showMissing, set('showMissing'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Keyboard'),
       toggleRow('Single-key shortcuts', 'p, /, ? and g-then-key. Ctrl/⌘ K and the player keys always work.', p.shortcuts, set('shortcuts'))));
 }

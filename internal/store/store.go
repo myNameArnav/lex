@@ -183,6 +183,24 @@ CREATE TABLE IF NOT EXISTS segments (
 	PRIMARY KEY (item_id, kind)
 );
 
+-- A matched show's episode guide: every regular episode its metadata
+-- provider lists, on disk or not (guide.go). source is the match it came
+-- from ("tmdb:1399"), so a guide from an older match is never shown.
+CREATE TABLE IF NOT EXISTS show_guides (
+	show_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+	source TEXT NOT NULL,
+	fetched_at INTEGER NOT NULL,
+	last_air TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS show_episodes (
+	show_id INTEGER NOT NULL REFERENCES show_guides(show_id) ON DELETE CASCADE,
+	season INTEGER NOT NULL,
+	episode INTEGER NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	air_date TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (show_id, season, episode)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS downloaded_subs (
 	id INTEGER PRIMARY KEY,
 	file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,

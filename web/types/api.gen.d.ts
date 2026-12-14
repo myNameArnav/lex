@@ -244,6 +244,14 @@ export interface FFInfo {
   hevcHwDecodeIssue?: string;
 }
 
+// store.GuideEpisode
+export interface GuideEpisode {
+  season: number;
+  episode: number;
+  title: string;
+  airDate?: string;
+}
+
 // stream.HWFallback
 export interface HWFallback {
   source: string;
@@ -436,6 +444,12 @@ export interface Meta {
   count: number;
   sheets: number;
   version: number;
+}
+
+// api.MissingEpisodes
+export interface MissingEpisodes {
+  guide: boolean;
+  episodes: GuideEpisode[];
 }
 
 // store.Person
@@ -1165,6 +1179,7 @@ export type ApiRoutes = [
   ["POST", `/api/items/${string}/favorite`, { ok: boolean; }, { Favorite: boolean; }],
   ["GET", `/api/items/${string}/lines`, linesResult, any],
   ["POST", `/api/items/${string}/match`, { ok: boolean; }, { Provider: string; ID: string; }],
+  ["GET", `/api/items/${string}/missing`, MissingEpisodes, any],
   ["POST", `/api/items/${string}/played`, { ok: boolean; }, { Played: boolean; }],
   ["DELETE", `/api/items/${string}/progress`, { ok: boolean; }, any],
   ["POST", `/api/items/${string}/refresh`, { ok: boolean; }, any],

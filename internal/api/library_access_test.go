@@ -240,6 +240,7 @@ func TestRestrictedUserCannotReachOtherLibrariesByID(t *testing.T) {
 		with(itemEP("children of a season", "GET", "/children", ""), privateSeason, familySeason),
 		with(itemEP("shuffle a show", "GET", "/shuffle", ""), privateShow, familyShow),
 		with(itemEP("shuffle a season", "GET", "/shuffle", ""), privateSeason, familySeason),
+		with(itemEP("missing episodes of a show", "GET", "/missing", ""), privateShow, familyShow),
 		itemEP("poster", "GET", "/image/poster", ""),
 		itemEP("backdrop", "GET", "/image/backdrop", ""),
 		itemEP("cast image", "GET", "/cast/0/image", ""),

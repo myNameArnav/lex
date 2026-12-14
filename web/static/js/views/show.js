@@ -8,10 +8,13 @@ import { replaceHash, play, refreshSoft } from '../app.js';
 import { progressBar } from './cards.js';
 import { linesButton } from './lines.js';
 import { ink, settle } from '../motion.js';
+import { prefs } from '../prefs.js';
+import { localDay, aired, missingLabel, mergeSeason, absentSeasons, missingSummary, seasonNote } from '../missing.js';
 import { trailerButton, extrasRow, hero, heroPoster, facts, watchedButton, favButton, watchlistButton, genreLinks, moreButton, castRow, retryWhileFetching } from './title.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').UserData} UserData */
+/** @typedef {import('../../../types/api.gen').GuideEpisode} GuideEpisode */
 
 // playShuffle plays a show's (or a season's) episodes in random order.
 // The button stays busy while the order loads.
@@ -61,6 +64,16 @@ export async function showView(ctx, d) {
   info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));
   retryWhileFetching(ctx, it);
 
+  // Episodes the provider lists that aren't in the library (missing.js),
+  // loaded beside the first season so they don't hold up the page.
+  const today = localDay();
+  /** @type {GuideEpisode[]} */
+  let missing = [];
+  const missingP = prefs.get('showMissing') && it.metaStatus === 1
+    ? api(`/api/items/${it.id}/missing`).then((r) => { missing = r.episodes || []; }, () => {})
+    : Promise.resolve();
+  const summary = h('p', { class: 'missing-summary muted small', hidden: true });
+
   const listId = `episodes-${it.id}`;
   const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Seasons' });
   const list = h('div', { class: 'episodes', id: listId, role: 'region', 'aria-label': 'Episodes' });
@@ -97,7 +110,8 @@ export async function showView(ctx, d) {
   };
   const wanted = +ctx.query.get('season');
   let active = seasons.find((s) => s.id === wanted) || (next && seasons.find((s) => s.id === next.parentId)) || seasons.find((s) => s.season > 0) || seasons[0];
-  const renderEpisodes = (s, eps) => clear(list).append(...(s.overview ? [h('p', { class: 'muted', style: { maxWidth: '760px', margin: '0 0 8px' } }, s.overview)] : []), ...eps.map((e) => episodeRow(e, (played) => episodeChanged(s, played))));
+  const renderEpisodes = (s, eps) => clear(list).append(...(s.overview ? [h('p', { class: 'muted', style: { maxWidth: '760px', margin: '0 0 8px' } }, s.overview)] : []),
+    ...mergeSeason(eps, missing, s.season).map((r) => 'e' in r ? episodeRow(r.e, (played) => episodeChanged(s, played)) : missingRow(r.m, today)));
   // The selected season's ⋯ menu: mark it watched/unwatched, shuffle it.
   // Always shown at a fixed size beside the tabs, so switching seasons or
   // acting on one never moves the layout; the menu is built on open.
@@ -124,12 +138,21 @@ export async function showView(ctx, d) {
   const showSeason = async (s) => {
     active = s;
     more?.setAttribute('aria-label', `Actions for ${s.title}`);
+    // A season that's only in the guide has nothing to act on (hidden,
+    // not removed, so the tabs don't move).
+    if (more) more.style.visibility = s.absent ? 'hidden' : '';
     for (const b of /** @type {HTMLCollectionOf<HTMLElement>} */ (tabs.children)) {
       const selected = +b.dataset.id === s.id;
       b.classList.toggle('active', selected);
       b.setAttribute('aria-pressed', String(selected));
     }
     ink(tabs, `seasons-${it.id}`, { shape: 'line' });
+    if (s.absent) {
+      clear(list);
+      list.classList.remove('stale');
+      renderEpisodes(s, []);
+      return;
+    }
     // Switching seasons keeps the last season's episodes up, dimmed,
     // until the next arrive (a spinner only if that's slow), so the list
     // doesn't collapse and regrow; the new episodes then settle in.
@@ -139,7 +162,7 @@ export async function showView(ctx, d) {
     else clear(list).appendChild(spinner());
     list.setAttribute('aria-busy', 'true');
     try {
-      const eps = await api(`/api/items/${s.id}/children`);
+      const [eps] = await Promise.all([api(`/api/items/${s.id}/children`), missingP]);
       if (active !== s || !ctx.isCurrent()) return;
       clearTimeout(spin);
       list.classList.remove('stale');
@@ -153,12 +176,31 @@ export async function showView(ctx, d) {
     }
   };
   for (const s of seasons) {
-    const tab = h('button', { dataset: { id: s.id }, 'aria-controls': listId, 'aria-pressed': 'false', onclick: () => showSeason(s) });
+    const tab = h('button', { dataset: { id: s.id, season: s.season }, 'aria-controls': listId, 'aria-pressed': 'false', onclick: () => showSeason(s) });
     seasonTabLabel(tab, s);
     tabs.appendChild(tab);
   }
+  // Once the guide is in: a tab for each season with none of its episodes
+  // in the library, in season order, and the summary below the tabs.
+  missingP.then(() => {
+    if (!ctx.isCurrent() || !missing.length) return;
+    const text = missingSummary(missing, today);
+    summary.textContent = text;
+    summary.hidden = !text;
+    const regular = () => [.../** @type {HTMLCollectionOf<HTMLElement>} */ (tabs.children)].filter((b) => +b.dataset.season > 0);
+    for (const n of absentSeasons(missing, seasons.map((s) => s.season))) {
+      const s = { id: -n, season: n, title: `Season ${n}`, absent: true };
+      const note = seasonNote(missing, n, today);
+      const tab = h('button', { class: 'absent', dataset: { id: s.id, season: n }, 'aria-controls': listId, 'aria-pressed': 'false', 'aria-label': `${s.title}, not in the library${note ? `, ${note}` : ''}`, onclick: () => showSeason(s) },
+        s.title, note ? h('span', { class: 'dim', 'aria-hidden': 'true', style: { marginLeft: '8px', fontWeight: 600 } }, note) : '');
+      const before = regular().find((b) => +b.dataset.season > n);
+      const after = regular().filter((b) => +b.dataset.season < n).pop();
+      if (before) tabs.insertBefore(tab, before); else if (after) after.after(tab); else tabs.appendChild(tab);
+    }
+    if (active) ink(tabs, `seasons-${it.id}`, { shape: 'line' });
+  });
   const page = h('div', null, hero(it, poster, info),
-    h('div', { class: 'page', style: { paddingTop: 0 } }, h('h2', { class: 'sr-only' }, 'Episodes'), h('div', { class: 'season-bar' }, tabs, more), list),
+    h('div', { class: 'page', style: { paddingTop: 0 } }, h('h2', { class: 'sr-only' }, 'Episodes'), h('div', { class: 'season-bar' }, tabs, more), summary, list),
     extrasRow(it, d.extras), castRow(it));
   if (active) await showSeason(active);
   // Many seasons: bring the selected tab into view once the page is laid out.
@@ -187,6 +229,19 @@ export function seasonEpisodes(ctx, it) {
     list.setAttribute('aria-busy', 'false');
   }).catch(() => sec.remove());
   return sec;
+}
+
+// missingRow: a guide episode that isn't in the library, dimmed and not
+// playable: "Missing" once it has aired, else when it airs.
+/** @param {GuideEpisode} m */
+function missingRow(m, today) {
+  const gone = aired(m, today);
+  return h('div', { class: `episode missing${gone ? '' : ' upcoming'}` },
+    h('div', { class: 'art' }, gone ? 'Missing' : 'Upcoming'),
+    h('div', { class: 'episode-info' },
+      h('h3', null, h('span', { class: 'num' }, `${m.episode}.`), ' ', m.title || `Episode ${m.episode}`),
+      h('div', { class: 'dim small' }, missingLabel(m, today))),
+    h('div', { class: 'side' }));
 }
 
 // episodeRow: onChange(played) runs after the watched toggle succeeds.

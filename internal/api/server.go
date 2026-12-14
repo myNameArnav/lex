@@ -146,6 +146,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/search", u(s.search))
 	mux.Handle("GET /api/items/{id}", u(s.itemDetail))
 	mux.Handle("GET /api/items/{id}/children", u(s.itemChildren))
+	mux.Handle("GET /api/items/{id}/missing", u(s.missingEpisodes))
 	mux.Handle("GET /api/items/{id}/shuffle", u(s.shuffle))
 	mux.Handle("GET /api/items/{id}/lines", u(s.itemLines))
 	mux.Handle("GET /api/items/{id}/image/{kind}", u(s.itemImage))

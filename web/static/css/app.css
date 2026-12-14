@@ -647,6 +647,13 @@ a.person:focus-visible { outline-offset: 2px; }
 .episode .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; color: var(--text3); font-size: 12.5px; }
 .season-eps .section-title { margin: 0 0 10px 10px; }
 .episode.current { background: var(--bg3); }
+/* Missing and upcoming episodes (missing.js): placeholders, not playable. */
+.episode.missing { opacity: .6; }
+.episode.missing:hover { background: none; }
+.episode.missing .art { display: grid; place-items: center; cursor: default; background: none; border: 1.5px dashed var(--line-strong); color: var(--text3); font-size: 12.5px; font-weight: 700; }
+.episode.upcoming .art { border-style: solid; }
+.tabs .absent { color: var(--text3); }
+.missing-summary { margin: -8px 0 12px; }
 .episode.current .num { color: var(--accent); }
 .watched-btn { background: none; border: 1px solid var(--line); border-radius: 50%; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; color: var(--text3); }
 .watched-btn svg { width: 15px; height: 15px; }

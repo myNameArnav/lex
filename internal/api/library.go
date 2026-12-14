@@ -437,6 +437,41 @@ func (s *Server) setFavorite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+// MissingEpisodes is a show's episodes its metadata provider lists that
+// aren't in the library: aired ones and ones still to come.
+type MissingEpisodes struct {
+	// Guide is false until the show has an episode guide from its current
+	// match (it's fetched with its metadata).
+	Guide    bool                 `json:"guide"`
+	Episodes []store.GuideEpisode `json:"episodes"`
+}
+
+// missingEpisodes lists a show's missing and upcoming episodes. Air dates
+// are left to the client, which knows the viewer's date.
+func (s *Server) missingEpisodes(w http.ResponseWriter, r *http.Request) {
+	it, ok := s.pathItem(w, r)
+	if !ok {
+		return
+	}
+	if it.Kind != "show" {
+		writeErr(w, 400, "only shows have missing episodes")
+		return
+	}
+	out := MissingEpisodes{Episodes: []store.GuideEpisode{}}
+	if it.MetaStatus == store.MetaMatched {
+		eps, ok, err := s.St.MissingEpisodes(it)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out.Guide = ok
+		if ok {
+			out.Episodes = eps
+		}
+	}
+	writeJSON(w, out)
+}
+
 // shuffle returns a show's or a season's episodes in random order. A show
 // leaves out its specials, unless that's all it has.
 func (s *Server) shuffle(w http.ResponseWriter, r *http.Request) {

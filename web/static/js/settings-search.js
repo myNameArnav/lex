@@ -83,6 +83,9 @@ const INDEX = {
       ['Theme', 'dark light mode system appearance night day colour color scheme'],
       ['Font', 'typeface fredoka rounded system text headings'],
     ]],
+    ['Shows', 'tv series episodes', [
+      ['Show missing episodes', 'missing upcoming unaired gaps next airing episode guide sonarr'],
+    ]],
     ['Keyboard', 'shortcuts hotkeys', [
       ['Single-key shortcuts', 'keyboard hotkeys keys speech'],
     ]],
