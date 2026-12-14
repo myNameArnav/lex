@@ -5,7 +5,7 @@
 import { h, icons, toggle, run, modal, confirmDialog, fmtClock, fmtProgram } from '../ui.js';
 import { api } from '../api.js';
 import { state, renderNav } from '../app.js';
-import { heading, field, select, toggleRow, formActions, formErrors, submitInline } from './forms.js';
+import { heading, field, select, toggleRow, formErrors, submitInline } from './forms.js';
 import { streamDialog, sourceDialog, browseDialog, sourceRow, host } from './livetv-streams.js';
 import { matcher, commonWords, toggleWord, wordState } from '../channel-filter.js';
 

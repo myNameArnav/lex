@@ -291,12 +291,6 @@ func (s *Store) checkAdminChange(id int64, res sql.Result, err error) error {
 	return errors.New("can't remove the last admin")
 }
 
-func (s *Store) CountAdmins() (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_admin=1`).Scan(&n)
-	return n, err
-}
-
 // ---- tokens ----
 
 // Session tokens are bearer secrets, so only their SHA-256 is stored: a

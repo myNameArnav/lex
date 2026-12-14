@@ -878,14 +878,10 @@ select:disabled { opacity: .5; cursor: default; }
 @media (pointer: coarse) {
   .chip button { min-width: 36px; min-height: 36px; margin: -8px -4px -8px 0; }
 }
-.tv-row-edit-gap { width: 52px; }
 /* The guide's search. */
 .tv-search-row { display: flex; margin: 14px 0 4px; }
 .tv-search-row .tv-search { flex: 0 1 360px; min-width: 0; }
 .tv-no-match { margin: 18px 0; }
-@media (max-width: 600px) {
-  .tv-row-edit-gap { display: none; }
-}
 @media (max-width: 900px) {
   .form { grid-template-columns: minmax(0, 1fr); }
 }
@@ -957,7 +953,6 @@ select:disabled { opacity: .5; cursor: default; }
   .hide-mobile { display: none !important; }
 }
 @media (max-width: 900px) and (pointer: fine) { .nav a { padding: 5px 10px; } }
-@media (min-width: 901px) { .mobile-only { display: none !important; } }
 @media (max-width: 520px) {
   .topbar .logo span { display: none; }
 }

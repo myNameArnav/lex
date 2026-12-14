@@ -48,7 +48,7 @@ func (t IOThread) SetIdle(idle bool) { t.t.setIdle(idle) }
 // Release restores the I/O class and unpins the goroutine.
 func (t IOThread) Release() { t.t.release() }
 
-// ErrStalled is returned by RunWatched when ffmpeg stopped making progress.
+// ErrStalled is returned by RunBackground when ffmpeg stopped making progress.
 var ErrStalled = errors.New("no progress")
 
 // ErrYielded is returned by RunBackground when the job was stopped because
@@ -56,20 +56,12 @@ var ErrStalled = errors.New("no progress")
 var ErrYielded = errors.New("stopped for playback")
 
 // ProgressArgs make ffmpeg report progress on file descriptor 3, for
-// RunWatched. They go before the inputs.
+// RunBackground. They go before the inputs.
 var ProgressArgs = []string{"-nostats", "-progress", "pipe:3", "-stats_period", "5"}
 
 // YieldEvery is how often background jobs ask whether to make way (tests
 // shorten it).
 var YieldEvery = 5 * time.Second
-
-// RunWatched starts cmd (an ffmpeg with ProgressArgs) at the lowest
-// priority and waits for it, killing it if no progress line arrives for
-// stall. A slow disk then only makes the job take longer; a stuck one
-// still ends. The command's context sets the hard limit.
-func RunWatched(cmd *exec.Cmd, stall time.Duration) error {
-	return RunBackground(cmd, stall, nil)
-}
 
 // RunYielding starts cmd with StartBackground and waits for it, stopping
 // it (ErrYielded) as soon as yield, checked every few seconds, reports that
@@ -96,9 +88,12 @@ func RunYielding(cmd *exec.Cmd, yield func() bool) error {
 	}
 }
 
-// RunBackground is RunWatched that also stops the job, returning
-// ErrYielded, as soon as yield (checked every few seconds) reports that it
-// should make way, e.g. for playback reading the same disk.
+// RunBackground starts cmd (an ffmpeg with ProgressArgs) at the lowest
+// priority and waits for it, killing it if no progress line arrives for
+// stall. A slow disk then only makes the job take longer; a stuck one
+// still ends. The command's context sets the hard limit. A non-nil yield,
+// checked every few seconds, also stops the job (ErrYielded) when it
+// reports that it should make way, e.g. for playback reading the same disk.
 func RunBackground(cmd *exec.Cmd, stall time.Duration, yield func() bool) error {
 	pr, pw, err := os.Pipe()
 	if err != nil {

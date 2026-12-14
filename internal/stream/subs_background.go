@@ -26,14 +26,6 @@ var bgPoll = 15 * time.Second
 // background (for searching a whole show).
 func (s *Subs) Index(files []*store.File) { s.enqueue(files, false) }
 
-// Indexing reports whether f is waiting for (or in) background extraction.
-func (s *Subs) Indexing(fileID int64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.indexQ[fileID]
-	return ok
-}
-
 // enqueue adds files to the background queue, at the front if first.
 func (s *Subs) enqueue(files []*store.File, first bool) {
 	s.mu.Lock()

@@ -332,7 +332,6 @@ export const subtitles = {
   // never turns off forced/foreign-audio subtitles everywhere (that's a
   // Settings choice), and a forced track doesn't change the preferred language.
   async chooseSubtitle(idx) {
-    const prev = this.subById(this.subtitle);
     const next = this.subById(idx);
     this.subtitle = idx;
     // PGS is drawn here when the current plan allows it (not native HLS);

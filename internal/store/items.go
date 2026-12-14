@@ -218,11 +218,6 @@ func (s *Store) SetItemStructure(id int64, title string, year, season, episode, 
 	return err
 }
 
-func (s *Store) ResetMetadata(id int64) error {
-	_, err := s.db.Exec(`UPDATE items SET meta_status=0 WHERE id=? OR parent_id=? OR show_id=?`, id, id, id)
-	return err
-}
-
 func (s *Store) SetMetaStatus(id int64, status int) error {
 	_, err := s.db.Exec(`UPDATE items SET meta_status=? WHERE id=?`, status, id)
 	return err
@@ -294,14 +289,6 @@ func (s *Store) PlaceEpisode(epID int64, season, episode int) (bool, error) {
 		}
 	}
 	return true, tx.Commit()
-}
-
-func (s *Store) FindSeason(showID int64, season int) (*Item, error) {
-	it, err := scanItem(s.db.QueryRow(`SELECT `+itemCols+` FROM items i WHERE i.parent_id=? AND i.kind='season' AND i.season=?`, showID, season))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return it, err
 }
 
 // ItemsByKind returns items of a kind for a library (or all libraries if libID==0).
