@@ -168,22 +168,21 @@ func (s *Store) listPage(q ListQuery, where, fts string, args []any) ([]*Item, e
 // of each letter's first title in either direction.
 func (s *Store) LetterCounts(uid int64, q ListQuery) (map[string]int, error) {
 	conds, args := listConds(uid, q)
-	rows, err := s.db.Query(`SELECT CASE WHEN i.sort_title < 'a' THEN '#' WHEN i.sort_title >= '{' THEN '~' ELSE substr(i.sort_title,1,1) END b, COUNT(*)
-		FROM items i LEFT JOIN user_data ud ON ud.item_id=i.id AND ud.user_id=:uid WHERE `+strings.Join(conds, " AND ")+` GROUP BY b`, args...)
+	out := map[string]int{}
+	err := queryEach(s.db, `SELECT CASE WHEN i.sort_title < 'a' THEN '#' WHEN i.sort_title >= '{' THEN '~' ELSE substr(i.sort_title,1,1) END b, COUNT(*)
+		FROM items i LEFT JOIN user_data ud ON ud.item_id=i.id AND ud.user_id=:uid WHERE `+strings.Join(conds, " AND ")+` GROUP BY b`, args, func(r *sql.Rows) error {
+		var b string
+		var n int
+		if err := r.Scan(&b, &n); err != nil {
+			return err
+		}
+		out[b] = n
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := map[string]int{}
-	for rows.Next() {
-		var b string
-		var n int
-		if err := rows.Scan(&b, &n); err != nil {
-			return nil, err
-		}
-		out[b] = n
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 const randomPrime = 2147483647
@@ -206,37 +205,13 @@ func randomSeed(seed int64) int64 {
 // Genres lists the genres of top-level titles in a library (0: all) that
 // user uid may see.
 func (s *Store) Genres(uid, libID int64) ([]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT j.value FROM items i, json_each(i.genres) j WHERE i.parent_id IS NULL AND (:lib=0 OR i.library_id=:lib) AND `+libAccess+` ORDER BY 1`,
+	return queryAll(s.db, scanOne[string], `SELECT DISTINCT j.value FROM items i, json_each(i.genres) j WHERE i.parent_id IS NULL AND (:lib=0 OR i.library_id=:lib) AND `+libAccess+` ORDER BY 1`,
 		sql.Named("uid", uid), sql.Named("lib", libID))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var g string
-		rows.Scan(&g)
-		out = append(out, g)
-	}
-	return out, rows.Err()
 }
 
 // TopGenres returns up to limit genres that at least min top-level titles
 // have, most common first.
 func (s *Store) TopGenres(limit, min int) ([]string, error) {
-	rows, err := s.db.Query(`SELECT j.value FROM items i, json_each(i.genres) j WHERE i.parent_id IS NULL
+	return queryAll(s.db, scanOne[string], `SELECT j.value FROM items i, json_each(i.genres) j WHERE i.parent_id IS NULL
 		GROUP BY 1 HAVING COUNT(*)>=? ORDER BY COUNT(*) DESC, 1 LIMIT ?`, min, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var g string
-		if err := rows.Scan(&g); err != nil {
-			return nil, err
-		}
-		out = append(out, g)
-	}
-	return out, rows.Err()
 }

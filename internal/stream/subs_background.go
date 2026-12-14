@@ -52,14 +52,6 @@ func (s *Subs) enqueue(files []*store.File, first bool) {
 	}
 }
 
-// canRun: while something is playing, only files read from the SSD cache.
-func (s *Subs) canRun(f *store.File) bool {
-	if s.Busy == nil || !s.Busy() {
-		return true
-	}
-	return s.Resolve != nil && s.Resolve(f) != f.Path
-}
-
 func (s *Subs) indexLoop() {
 	for {
 		s.mu.Lock()
@@ -113,7 +105,7 @@ func (s *Subs) background(f *store.File) error {
 }
 
 func (s *Subs) runBackground(ctx context.Context, f *store.File) error {
-	for !s.canRun(f) {
+	for !s.CanRun(f) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -125,8 +117,8 @@ func (s *Subs) runBackground(ctx context.Context, f *store.File) error {
 		return err
 	}
 	defer release()
-	if !s.canRun(f) { // playback started while waiting for the slot
+	if !s.CanRun(f) { // playback started while waiting for the slot
 		return proc.ErrYielded
 	}
-	return s.extractAll(ctx, f, func() bool { return !s.canRun(f) })
+	return s.extractAll(ctx, f, func() bool { return !s.CanRun(f) })
 }

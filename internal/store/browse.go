@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -86,14 +87,9 @@ func (s *Store) AnnotateWatchlist(uid int64, items ...*Item) error {
 		ids = append(ids, id)
 	}
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(byID)), ",")
-	rows, err := s.db.Query(`SELECT item_id FROM watchlist WHERE user_id=? AND item_id IN (`+ph+`)`, ids...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	return queryEach(s.db, `SELECT item_id FROM watchlist WHERE user_id=? AND item_id IN (`+ph+`)`, ids, func(r *sql.Rows) error {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
+		if err := r.Scan(&id); err != nil {
 			return err
 		}
 		for _, it := range byID[id] {
@@ -102,8 +98,8 @@ func (s *Store) AnnotateWatchlist(uid int64, items ...*Item) error {
 			}
 			it.UserData.Watchlist = true
 		}
-	}
-	return rows.Err()
+		return nil
+	})
 }
 
 // ---- collections ----
@@ -117,28 +113,23 @@ type Collection struct {
 // SetItemCollection records the collection a movie belongs to; nil clears it.
 // Collections no movie belongs to any more are dropped.
 func (s *Store) SetItemCollection(itemID int64, c *Collection) error {
-	tx, err := s.db.Begin()
-	if err != nil {
+	return s.Tx(context.Background(), func(tx *sql.Tx) error {
+		if c == nil || c.ID <= 0 || strings.TrimSpace(c.Name) == "" {
+			if _, err := tx.Exec(`DELETE FROM item_collections WHERE item_id=?`, itemID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.Exec(`INSERT INTO collections(id,name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name`, c.ID, strings.TrimSpace(c.Name)); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO item_collections(item_id,collection_id) VALUES(?,?)
+				ON CONFLICT(item_id) DO UPDATE SET collection_id=excluded.collection_id`, itemID, c.ID); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`DELETE FROM collections WHERE NOT EXISTS (SELECT 1 FROM item_collections ic WHERE ic.collection_id=collections.id)`)
 		return err
-	}
-	defer tx.Rollback()
-	if c == nil || c.ID <= 0 || strings.TrimSpace(c.Name) == "" {
-		if _, err := tx.Exec(`DELETE FROM item_collections WHERE item_id=?`, itemID); err != nil {
-			return err
-		}
-	} else {
-		if _, err := tx.Exec(`INSERT INTO collections(id,name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name`, c.ID, strings.TrimSpace(c.Name)); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`INSERT INTO item_collections(item_id,collection_id) VALUES(?,?)
-			ON CONFLICT(item_id) DO UPDATE SET collection_id=excluded.collection_id`, itemID, c.ID); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(`DELETE FROM collections WHERE NOT EXISTS (SELECT 1 FROM item_collections ic WHERE ic.collection_id=collections.id)`); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
 // ItemCollection returns the collection an item belongs to, or ErrNotFound.
