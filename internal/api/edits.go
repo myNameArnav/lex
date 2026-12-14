@@ -204,6 +204,13 @@ func (s *Server) uploadArtwork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, it)
 }
 
+// uploadPrefix starts the names of uploaded artwork in the image cache.
+// It is the only copy, so clearing the cache keeps these files.
+const uploadPrefix = "upload-"
+
+// isUpload reports whether an image cache file is uploaded artwork.
+func isUpload(name string) bool { return strings.HasPrefix(name, uploadPrefix) }
+
 // storeArtwork checks an uploaded image, scales it down when huge and
 // writes it to the image cache as JPEG. It returns the image reference.
 func (s *Server) storeArtwork(data []byte) (string, error) {
@@ -234,7 +241,7 @@ func (s *Server) storeArtwork(data []byte) (string, error) {
 		return "", err
 	}
 	sum := sha1.Sum(buf.Bytes())
-	name := "upload-" + hex.EncodeToString(sum[:10]) + ".jpg"
+	name := uploadPrefix + hex.EncodeToString(sum[:10]) + ".jpg"
 	dst := filepath.Join(s.Images.Dir, name)
 	if _, err := os.Stat(dst); err != nil {
 		tmp, err := os.CreateTemp(s.Images.Dir, ".up-*")
