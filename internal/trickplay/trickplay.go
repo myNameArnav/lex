@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -165,6 +166,10 @@ func (g *Generator) pending() []*store.File {
 	if err != nil {
 		return nil
 	}
+	// Forget (from API requests) changes failed, so read a copy.
+	g.mu.Lock()
+	failed := maps.Clone(g.failed)
+	g.mu.Unlock()
 	var out []*store.File
 	for _, f := range files {
 		if f.Info == nil || f.Duration < 60 || f.Info.Video() == nil {
@@ -173,7 +178,7 @@ func (g *Generator) pending() []*store.File {
 		if _, err := os.Stat(filepath.Join(g.fileDir(f), "meta.json")); err == nil {
 			continue
 		}
-		if t, ok := g.failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
+		if t, ok := failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
 			continue
 		}
 		out = append(out, f)
