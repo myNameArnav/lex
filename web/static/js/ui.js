@@ -235,7 +235,25 @@ export function fmtProgram(it) {
 }
 
 // fmtClock: a time of day (Unix ms) in the viewer's locale, e.g. "9:30 PM".
-export const fmtClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// One formatter for every call: the TV guide formats hundreds of times.
+const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+export const fmtClock = (ms) => clockFmt.format(ms);
+
+// debounce: fn runs ms after the last call; .cancel() drops a pending run.
+export function debounce(fn, ms) {
+  let t;
+  const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  d.cancel = () => clearTimeout(t);
+  return d;
+}
+
+// latest returns next(): each call aborts the signal the last one handed
+// out and returns a fresh one, so only the newest request runs. A request
+// whose signal is aborted has been superseded.
+export function latest() {
+  let ac = null;
+  return () => { ac?.abort(); ac = new AbortController(); return ac.signal; };
+}
 
 // plural: a count and its noun, e.g. "1 file", "1,024 files".
 export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;

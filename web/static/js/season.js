@@ -19,15 +19,18 @@ export function seasonMenuItems(s, { mark, shuffle }) {
   return items;
 }
 
-// seasonConfirm is the confirmation for marking every episode of season s
-// of show showTitle, worded like the show-level watched button's.
-/** @param {Item} s */
-export function seasonConfirm(s, showTitle, played) {
-  const n = s.childCount || 0;
+// markAllConfirm is the confirmation for marking all n episodes of what
+// (a quoted title, plus the season's name for a season) as played or not.
+// scope names it in the dialog's title: 'season' or 'show'.
+export function markAllConfirm(n, what, played, scope) {
   return {
-    message: `Mark all ${n} episode${n === 1 ? '' : 's'} of “${showTitle}” ${s.title} as ${played ? 'watched' : 'unwatched'}? This clears resume points${played ? '' : ' and watch history'}.`,
+    message: `Mark all ${n} episode${n === 1 ? '' : 's'} of ${what} as ${played ? 'watched' : 'unwatched'}? This clears resume points${played ? '' : ' and watch history'}.`,
     okLabel: played ? 'Mark watched' : 'Mark unwatched',
     danger: !played,
-    title: played ? 'Mark season watched?' : 'Mark season unwatched?',
+    title: `Mark ${scope} ${played ? 'watched' : 'unwatched'}?`,
   };
 }
+
+// seasonConfirm is markAllConfirm for season s of show showTitle.
+/** @param {Item} s */
+export const seasonConfirm = (s, showTitle, played) => markAllConfirm(s.childCount || 0, `“${showTitle}” ${s.title}`, played, 'season');

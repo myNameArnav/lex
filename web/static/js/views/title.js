@@ -11,6 +11,7 @@ import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove, FLAGS, putFlag } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { markAllConfirm } from '../season.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -126,8 +127,7 @@ export function watchedButton(it) {
   const label = played ? 'Mark unwatched' : 'Mark watched';
   return h('button', { class: 'btn lg icon', title: label, 'aria-label': label, 'aria-pressed': String(played), dataset: { focusKey: `watched-${it.id}` }, style: played ? { color: 'var(--good)' } : null, html: icons.check, onclick: async (e) => {
     const b = e.currentTarget;
-    if (show && !(await confirmDialog(`Mark all ${it.childCount} episodes of “${it.title}” as ${played ? 'unwatched' : 'watched'}? This clears resume points${played ? ' and watch history' : ''}.`,
-      played ? 'Mark unwatched' : 'Mark watched', played, played ? 'Mark show unwatched?' : 'Mark show watched?'))) return;
+    if (show && !(await confirmDialog(markAllConfirm(it.childCount, `“${it.title}”`, !played, 'show')))) return;
     if (await run(b, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }), played ? 'Marked unwatched' : 'Marked watched')) refreshSoft();
   } });
 }

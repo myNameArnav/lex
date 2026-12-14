@@ -1,7 +1,7 @@
 // "Find a line": search what's said in a movie, an episode or a whole show
 // (its subtitles) and jump straight to that moment.
 
-import { h, clear, icons, fmtTime, modal, langName, plural } from '../ui.js';
+import { h, clear, icons, fmtTime, modal, langName, plural, debounce, latest } from '../ui.js';
 import { api } from '../api.js';
 import { prefs } from '../prefs.js';
 import { trackKey, trackPrefs } from '../track-memory.js';
@@ -29,7 +29,8 @@ export function linesDialog(it, file) {
   const input = h('input', { type: 'search', class: 'lines-q', placeholder: show ? 'Something said in any episode' : 'Something said in it', 'aria-label': 'Line to find', autocomplete: 'off', spellcheck: false, enterkeyhint: 'search' });
   const status = h('p', { class: 'muted small lines-status', role: 'status', 'aria-live': 'polite' }, ' ');
   const list = h('div', { class: 'lines-list', role: 'list', 'aria-label': 'Matching lines' });
-  let seq = 0, timer = 0, poll = 0, closed = false;
+  let poll = 0, closed = false;
+  const next = latest();
   // What the status line says with nothing typed: for a show, how many
   // episodes can be searched, known as soon as the dialog opens.
   let idle = ' ';
@@ -37,7 +38,7 @@ export function linesDialog(it, file) {
   const search = async () => {
     clearTimeout(poll);
     const q = input.value.trim();
-    const mine = ++seq;
+    const signal = next();
     if (!q) {
       clear(list);
       status.textContent = idle;
@@ -46,15 +47,15 @@ export function linesDialog(it, file) {
     list.setAttribute('aria-busy', 'true');
     let r;
     try {
-      r = await api(`/api/items/${it.id}/lines?${new URLSearchParams({ q, lang, ...(file && !show ? { file: String(file.id) } : {}) })}`);
+      r = await api(`/api/items/${it.id}/lines?${new URLSearchParams({ q, lang, ...(file && !show ? { file: String(file.id) } : {}) })}`, { signal });
     } catch (ex) {
-      if (mine !== seq) return;
+      if (signal.aborted) return;
       list.removeAttribute('aria-busy');
       clear(list);
       status.textContent = ex.message;
       return;
     }
-    if (mine !== seq || closed) return;
+    if (signal.aborted || closed) return;
     list.removeAttribute('aria-busy');
     clear(list).append(...r.hits.map((x) => hitRow(x, show, m)));
     status.textContent = summary(r, show);
@@ -62,9 +63,10 @@ export function linesDialog(it, file) {
     if (r.pending) poll = setTimeout(search, show ? 5000 : 2500);
   };
 
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 220); });
+  const typed = debounce(search, 220);
+  input.addEventListener('input', typed);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); /** @type {HTMLElement} */ (list.querySelector('button'))?.click(); }
+    if (e.key === 'Enter') { e.preventDefault(); typed.cancel(); /** @type {HTMLElement} */ (list.querySelector('button'))?.click(); }
     if (e.key === 'ArrowDown') { e.preventDefault(); /** @type {HTMLElement} */ (list.querySelector('button'))?.focus(); }
   });
   list.addEventListener('keydown', (e) => {
@@ -78,7 +80,7 @@ export function linesDialog(it, file) {
   });
 
   const m = modal({ title: show ? `Find a line in ${it.title}` : 'Find a line', wide: true, body: [input, status, list],
-    onClose: () => { closed = true; clearTimeout(timer); clearTimeout(poll); } });
+    onClose: () => { closed = true; typed.cancel(); clearTimeout(poll); } });
   input.focus();
   if (show) {
     api(`/api/items/${it.id}/lines?${new URLSearchParams({ check: '1', lang })}`).then((r) => {

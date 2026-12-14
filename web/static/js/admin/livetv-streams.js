@@ -1,7 +1,7 @@
 // Settings › Live TV, channels from the internet (IPTV): a stream's dialog
 // (with a test), a playlist's dialog, and picking channels from a playlist.
 
-import { h, fill, icons, run, modal, confirmDialog, plural } from '../ui.js';
+import { h, fill, icons, run, modal, confirmDialog, plural, debounce, latest } from '../ui.js';
 import { api } from '../api.js';
 import { field, formErrors, submitInline } from './forms.js';
 
@@ -183,8 +183,9 @@ export function browseDialog(src, have, onAdded) {
   const list = h('ul', { class: 'tv-browse', 'aria-label': 'Channels in the playlist' });
   const status = h('p', { class: 'muted small', role: 'status', style: { margin: 0 } }, 'Reading the playlist…');
   const groupSel = h('select', { 'aria-label': 'Group', onchange: () => load() }, h('option', { value: '' }, 'All groups'));
-  let timer = 0, seq = 0, groupsShown = false;
-  const q = h('input', { type: 'search', placeholder: 'Search channels', 'aria-label': 'Search channels', autocomplete: 'off', oninput: () => { clearTimeout(timer); timer = setTimeout(load, 250); } });
+  let groupsShown = false;
+  const next = latest();
+  const q = h('input', { type: 'search', placeholder: 'Search channels', 'aria-label': 'Search channels', autocomplete: 'off', oninput: debounce(() => load(), 250) });
   const addBtn = h('button', { class: 'btn primary', type: 'button', disabled: true, onclick: () => {
     run(addBtn, async () => {
       const body = [...picked.values()].map((e) => ({ id: '', name: e.name, url: e.url, logo: e.logo, guideId: e.guideId, userAgent: e.userAgent, referrer: e.referrer, headers: e.headers || [], source: src.id }));
@@ -208,13 +209,13 @@ export function browseDialog(src, have, onAdded) {
     count();
   } }, 'Clear');
   async function load() {
-    const mine = ++seq;
+    const signal = next();
     let r;
-    try { r = await api(`/api/admin/tv/sources/${encodeURIComponent(src.id)}/channels?q=${encodeURIComponent(q.value.trim())}&group=${encodeURIComponent(groupSel.value)}`); } catch (e) {
-      if (mine === seq) status.replaceChildren(h('span', { class: 'bad-ink' }, e.message));
+    try { r = await api(`/api/admin/tv/sources/${encodeURIComponent(src.id)}/channels?q=${encodeURIComponent(q.value.trim())}&group=${encodeURIComponent(groupSel.value)}`, { signal }); } catch (e) {
+      if (!signal.aborted) status.replaceChildren(h('span', { class: 'bad-ink' }, e.message));
       return;
     }
-    if (mine !== seq || !list.isConnected) return;
+    if (signal.aborted || !list.isConnected) return;
     if (!groupsShown) { groupsShown = true; groupSel.append(...r.groups.map((g) => h('option', { value: g }, g))); }
     matched = r.matched;
     allBtn.hidden = !matched;

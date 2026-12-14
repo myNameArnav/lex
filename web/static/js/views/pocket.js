@@ -3,7 +3,7 @@
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural } from '../ui.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
 import { api, img } from '../api.js';
 import { detectPlatform, playIntent } from '../play-links.js';
 
@@ -35,16 +35,12 @@ export function start(app, state) {
   document.documentElement.classList.add('pocket-mode');
   root = clear(app);
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search movies & shows', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
-  let t;
-  search.addEventListener('input', () => {
-    clearTimeout(t);
-    t = setTimeout(() => {
-      const q = search.value.trim();
-      const url = q ? `#/pocket/search?q=${encodeURIComponent(q)}` : '#/pocket';
-      if (location.hash.startsWith('#/pocket/search')) history.replaceState(history.state, '', url); else { history.pushState({ pk: depth() + 1 }, '', url); lastDepth = depth(); }
-      render();
-    }, 300);
-  });
+  search.addEventListener('input', debounce(() => {
+    const q = search.value.trim();
+    const url = q ? `#/pocket/search?q=${encodeURIComponent(q)}` : '#/pocket';
+    if (location.hash.startsWith('#/pocket/search')) history.replaceState(history.state, '', url); else { history.pushState({ pk: depth() + 1 }, '', url); lastDepth = depth(); }
+    render();
+  }, 300));
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter') search.blur(); });
   const full = h('button', { class: 'pk-full', type: 'button', onclick: leave }, 'Full app');
   const top = h('header', { class: 'pk-top' },

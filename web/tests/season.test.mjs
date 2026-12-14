@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { seasonMenuItems, seasonConfirm } from '../static/js/season.js';
+import { seasonMenuItems, seasonConfirm, markAllConfirm } from '../static/js/season.js';
 
 const labels = (items) => items.map((i) => i.label || i.note);
 
@@ -44,4 +44,11 @@ test('the confirmation matches the show-level wording', () => {
   assert.equal(un.message, 'Mark all 1 episode of “Show” Season 1 as unwatched? This clears resume points and watch history.');
   assert.equal(un.danger, true);
   assert.equal(un.title, 'Mark season unwatched?');
+});
+
+test('a one-episode show is counted in the singular', () => {
+  assert.deepEqual(markAllConfirm(1, '“Show”', true, 'show'), {
+    message: 'Mark all 1 episode of “Show” as watched? This clears resume points.',
+    okLabel: 'Mark watched', danger: false, title: 'Mark show watched?',
+  });
 });

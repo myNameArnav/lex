@@ -126,8 +126,7 @@ export async function submitInline(btn, errors, fn, okMsg, pick = () => []) {
  * @param {{ check?: (draft: any) => any, onSaved?: (cfg: any) => void }} [options]
  */
 export async function configForm(build, { check, onSaved } = {}) {
-  let cfg = await api('/api/admin/config');
-  const info = await api('/api/admin/info');
+  let [cfg, info] = await Promise.all([api('/api/admin/config'), api('/api/admin/info')]);
   const draft = { ...cfg };
   let clean = JSON.stringify(cfg);
   const dirty = () => JSON.stringify(draft) !== clean;
