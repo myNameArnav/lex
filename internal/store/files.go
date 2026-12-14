@@ -156,6 +156,20 @@ func (s *Store) ItemFiles(itemID int64) ([]*File, error) {
 	return s.queryFiles(`SELECT `+fileCols+` FROM files WHERE item_id=? AND extra='' ORDER BY height DESC, size DESC`, itemID)
 }
 
+// FirstEpisodeFile returns a file of a show's first episode (specials
+// last), for artwork grabbed from the video. nil when it has none.
+func (s *Store) FirstEpisodeFile(showID int64) (*File, error) {
+	fs, err := s.queryFiles(`SELECT `+fileCols+` FROM files WHERE extra='' AND item_id=(
+		SELECT e.id FROM items e WHERE e.show_id=? AND e.kind='episode'
+			AND EXISTS (SELECT 1 FROM files f WHERE f.item_id=e.id AND f.extra='')
+		ORDER BY e.season=0, e.season, e.episode, e.id LIMIT 1)
+		ORDER BY height DESC, size DESC LIMIT 1`, showID)
+	if err != nil || len(fs) == 0 {
+		return nil, err
+	}
+	return fs[0], nil
+}
+
 // ItemExtras returns the local extras (trailers, featurettes, ...) of a
 // movie or show, by type and then name.
 func (s *Store) ItemExtras(itemID int64) ([]*File, error) {

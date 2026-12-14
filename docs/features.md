@@ -38,7 +38,9 @@ needs a transcode everywhere.
 ## Metadata
 
 - TMDB (free key), TVmaze for shows, or a local Radarr.
-- Artwork is cached and served by lex.
+- Artwork is cached and served by lex. Titles no provider knows (home videos,
+  obscure releases) get a frame of the video as backdrop and a crop of it as
+  poster (Settings › Metadata › Generate missing thumbnails and artwork).
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
 - Search covers titles and people.
