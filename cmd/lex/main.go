@@ -197,7 +197,7 @@ func main() {
 		if u, k := meta.DetectRadarr(dctx); u != "" {
 			c.RadarrURL, c.RadarrKey = u, k
 			log.Infof("found local Radarr at %s; using it for movie metadata", u)
-			st.DB().Exec(`UPDATE items SET meta_status=0 WHERE kind='movie' AND meta_status IN (2,3)`)
+			st.RequeueMetadata("movie", false, false)
 		}
 		dcancel()
 		c.RadarrDetectDone = true
@@ -220,114 +220,62 @@ func main() {
 	} else {
 		agent.Trigger()
 	}
-	go func() {
-		last := time.Now()
-		t := time.NewTicker(time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				// Any scan (a webhook's, one started by hand) restarts the wait.
-				if fin := time.Unix(scanner.Status().FinishedAt, 0); fin.After(last) {
-					last = fin
-				}
-				iv := time.Duration(st.Config().ScanIntervalMin) * time.Minute
-				if iv <= 0 || time.Since(last) < iv {
-					continue
-				}
-				// Sonarr/Radarr report their imports through the webhook:
-				// then only scan every WebhookRescan, for files added by hand.
-				if time.Since(last) < api.WebhookRescan && srv.ArrWebhooksConnected(ctx) {
-					continue
-				}
-				last = time.Now()
-				scanner.Trigger(0)
-			}
+	last := time.Now()
+	go every(ctx, time.Minute, time.Minute, func() {
+		// Any scan (a webhook's, one started by hand) restarts the wait.
+		if fin := time.Unix(scanner.Status().FinishedAt, 0); fin.After(last) {
+			last = fin
 		}
-	}()
+		iv := time.Duration(st.Config().ScanIntervalMin) * time.Minute
+		if iv <= 0 || time.Since(last) < iv {
+			return
+		}
+		// Sonarr/Radarr report their imports through the webhook:
+		// then only scan every WebhookRescan, for files added by hand.
+		if time.Since(last) < api.WebhookRescan && srv.ArrWebhooksConnected(ctx) {
+			return
+		}
+		last = time.Now()
+		scanner.Trigger(0)
+	})
 
-	go func() {
-		t := time.NewTicker(24 * time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if !scanner.Status().Running {
-					srv.SweepDerived()
-				}
-				st.Optimize()
-			}
+	go every(ctx, 24*time.Hour, 24*time.Hour, func() {
+		if !scanner.Status().Running {
+			srv.SweepDerived()
 		}
-	}()
+		st.Optimize()
+	})
 
 	// Log when the host gets overloaded (slow disk, CPU, memory, a throttled
 	// Pi) and when it recovers, so stalls in the log line up with a cause.
-	go func() {
-		var w sysstats.StrainWatch
-		t := time.NewTicker(3 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if line, warn := w.Update(sampler.Snapshot()); warn {
-					log.Warnf("%s", line)
-				} else if line != "" {
-					log.Infof("%s", line)
-				}
-			}
+	var strain sysstats.StrainWatch
+	go every(ctx, 3*time.Second, 3*time.Second, func() {
+		if line, warn := strain.Update(sampler.Snapshot()); warn {
+			log.Warnf("%s", line)
+		} else if line != "" {
+			log.Infof("%s", line)
 		}
-	}()
+	})
 
 	// The daily database backup: checked shortly after startup and then
 	// hourly, and made when the newest one is about a day old.
-	go func() {
-		t := time.NewTimer(2 * time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				srv.BackupIfDue()
-				t.Reset(time.Hour)
-			}
-		}
-	}()
+	go every(ctx, 2*time.Minute, time.Hour, srv.BackupIfDue)
 
 	// Playback history older than the retention setting, and expired
 	// sign-in sessions, go once at startup and then hourly
 	// (history_started keeps the history delete cheap).
-	go func() {
-		prune := func() {
-			if n, err := st.PruneHistory(st.Config().HistoryRetentionDays); err != nil {
-				log.Warnf("prune history: %v", err)
-			} else if n > 0 {
-				log.Infof("pruned %d plays older than %d days from history", n, st.Config().HistoryRetentionDays)
-			}
-			if n, err := st.PruneSessions(); err != nil {
-				log.Warnf("prune sessions: %v", err)
-			} else if n > 0 {
-				log.Infof("signed out %d unused sessions", n)
-			}
+	go every(ctx, 0, time.Hour, func() {
+		if n, err := st.PruneHistory(st.Config().HistoryRetentionDays); err != nil {
+			log.Warnf("prune history: %v", err)
+		} else if n > 0 {
+			log.Infof("pruned %d plays older than %d days from history", n, st.Config().HistoryRetentionDays)
 		}
-		prune()
-		t := time.NewTicker(time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				prune()
-			}
+		if n, err := st.PruneSessions(); err != nil {
+			log.Warnf("prune sessions: %v", err)
+		} else if n > 0 {
+			log.Infof("signed out %d unused sessions", n)
 		}
-	}()
+	})
 
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -350,6 +298,22 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(shutCtx)
+}
+
+// every runs fn after first, then period after each run ends, until ctx
+// is done.
+func every(ctx context.Context, first, period time.Duration, fn func()) {
+	t := time.NewTimer(first)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			fn()
+			t.Reset(period)
+		}
+	}
 }
 
 // restoreBackup implements -restore. Lex must be stopped: replacing the

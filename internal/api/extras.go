@@ -59,18 +59,8 @@ func (s *Server) uncacheItem(w http.ResponseWriter, r *http.Request) {
 
 // itemTree returns the item itself plus all episodes below a show/season.
 func (s *Server) itemTree(id int64) []int64 {
-	out := []int64{id}
-	rows, err := s.St.DB().Query(`SELECT id FROM items WHERE kind='episode' AND (parent_id=? OR show_id=?)`, id, id)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var x int64
-		rows.Scan(&x)
-		out = append(out, x)
-	}
-	return out
+	eps, _ := s.St.EpisodeIDs(id)
+	return append([]int64{id}, eps...)
 }
 
 func (s *Server) introScan(w http.ResponseWriter, r *http.Request) {

@@ -25,7 +25,18 @@ type planReq struct {
 	Live bool `json:"live"`
 }
 
-func displayTitle(it *store.Item, show *store.Item) (string, string) {
+func (s *Server) creditsAt(f *store.File) float64 {
+	if f.Extra != "" {
+		return 0
+	}
+	return intro.CreditsStart(s.St.DB(), f.ItemID, f)
+}
+
+func (s *Server) displayTitle(it *store.Item) (string, string) {
+	var show *store.Item
+	if it.ShowID > 0 {
+		show, _ = s.St.Item(it.ShowID)
+	}
 	if it.Kind == "episode" && show != nil {
 		ep := fmt.Sprintf("S%02dE%02d", it.Season, it.Episode)
 		return show.Title, ep + " · " + it.Title
@@ -96,10 +107,6 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ip := s.clientIP(r)
-	creditsAt := 0.0
-	if f.Extra == "" {
-		creditsAt = intro.CreditsStart(s.St.DB(), f.ItemID, f)
-	}
 	remote := s.isRemote(ip)
 	cfg := s.St.Config()
 	req.HLSCopy = s.HLS.CanCopy(f)
@@ -108,11 +115,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, err.Error())
 		return
 	}
-	var show *store.Item
-	if it.ShowID > 0 {
-		show, _ = s.St.Item(it.ShowID)
-	}
-	title, sub := displayTitle(it, show)
+	title, sub := s.displayTitle(it)
 	if f.Extra != "" {
 		sub = extraName(f)
 	}
@@ -132,12 +135,12 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	}
 	cached := s.Cache.IsCached(f.ID)
 	_, err = s.Sess.Open(&stream.Session{
-		Cached: cached, HLS: plan.HLS,
+		Cached: cached, HLS: plan.HLS, File: f,
 		ID: plan.SessionID, UserID: u.ID, UserName: u.Name, ItemID: it.ID, FileID: f.ID, Title: title, Subtitle: sub,
 		Method: plan.Method, Reasons: plan.Reasons, VideoIn: vin, AudioIn: ain, VideoOut: plan.VideoOut, AudioOut: plan.AudioOut,
 		Container: stream.ContainerKey(f.Path), SrcBitrate: int(f.Info.Bitrate / 1000), OutBitrate: plan.Bitrate,
 		Client: clientName(r.UserAgent()), IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
-		CreditsAt: creditsAt,
+		CreditsAt: s.creditsAt(f),
 		AuthToken: s.token(r), Extra: f.Extra != "",
 	})
 	if err != nil {
@@ -203,7 +206,7 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 	// buffered, so no media request re-opened the session: re-open it here,
 	// as a media request would, so progress keeps being saved.
 	if errors.Is(err, stream.ErrUnknownSession) && req.SessionID != "" && req.FileID > 0 {
-		if f, ferr := s.St.File(req.FileID); ferr == nil && userOf(r).CanAccess(f.LibraryID) {
+		if f, ferr := s.accessibleFile(userOf(r), req.FileID); ferr == nil {
 			method := req.Method
 			if method != "remux" && method != "transcode" {
 				method = "direct"
@@ -221,14 +224,11 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, err.Error())
 		return
 	}
-	rate, diskWait := s.Sess.Health(sess)
+	rate, diskWait := sess.Rate, sess.DiskWait
 	resp := map[string]any{"ok": true, "serverRate": rate, "diskWait": diskWait}
-	var job *stream.Progress
-	for _, snap := range s.Sess.Snapshot() {
-		if snap.ID == req.SessionID && snap.Job != nil {
-			job = snap.Job
-			resp["job"] = snap.Job
-		}
+	job := sess.Job
+	if job != nil {
+		resp["job"] = job
 	}
 	// What's overloading the host, if anything, so the player can say why
 	// it's buffering instead of blaming the viewer's connection. Only while
@@ -239,8 +239,8 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 		// High I/O wait may be another drive's: judge the disk by the one
 		// this stream reads from (the SSD cache copy or the original).
 		dev := ""
-		if f, ferr := s.St.File(sess.FileID); ferr == nil {
-			dev = sysstats.Device(s.Cache.Peek(f))
+		if sess.File != nil {
+			dev = sysstats.Device(s.Cache.Peek(sess.File))
 		}
 		if strains := snap.StrainsReading(dev); len(strains) > 0 && streamSlow(req.Stats, req.Paused, diskWait, job) {
 			resp["host"] = strains
@@ -355,20 +355,12 @@ func (s *Server) sessionFor(r *http.Request, f *store.File, sid, method string) 
 	it, _ := s.St.Item(f.ItemID)
 	title := filepath.Base(f.Path)
 	if it != nil {
-		var show *store.Item
-		if it.ShowID > 0 {
-			show, _ = s.St.Item(it.ShowID)
-		}
-		title, _ = displayTitle(it, show)
+		title, _ = s.displayTitle(it)
 	}
 	ip := s.clientIP(r)
-	creditsAt := 0.0
-	if f.Extra == "" {
-		creditsAt = intro.CreditsStart(s.St.DB(), f.ItemID, f)
-	}
 	return s.Sess.Open(&stream.Session{ID: sid, UserID: u.ID, UserName: u.Name, ItemID: f.ItemID, FileID: f.ID, Title: title,
 		Method: method, Client: clientName(r.UserAgent()), IP: ip, Remote: s.isRemote(ip), Duration: f.Duration,
-		CreditsAt: creditsAt, Extra: f.Extra != ""})
+		CreditsAt: s.creditsAt(f), Extra: f.Extra != "", File: f})
 }
 
 type countingWriter struct {
@@ -396,7 +388,7 @@ func (s *Server) direct(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if stream.OverRemoteLimit(s.St.Config(), f.Info, s.isRemote(s.clientIP(r))) {
+	if stream.OverRemoteLimit(s.St.Config(), f.Info, s.remote(r)) {
 		writeErr(w, 403, "this file is over the remote streaming limit")
 		return
 	}
@@ -512,7 +504,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.St.Config()
 	p := stream.ParseParams(f.ID, r.URL.Query())
-	stream.LimitParams(&p, cfg, f.Info, s.isRemote(s.clientIP(r)))
+	stream.LimitParams(&p, cfg, f.Info, s.remote(r))
 	if !p.VideoCopy && !cfg.EnableTranscode {
 		writeErr(w, 403, "transcoding is disabled")
 		return
@@ -609,10 +601,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if n == 0 {
 		<-job.Done()
-		msg := strings.TrimSpace(job.StderrTail())
-		if msg == "" && rerr != nil {
-			msg = rerr.Error()
-		}
+		msg := ffmpegMsg(job.StderrTail(), rerr)
 		if r.Context().Err() == nil {
 			s.Log.Errorf("ffmpeg failed for %s: %s", filepath.Base(f.Path), msg)
 			writeErr(w, 500, "ffmpeg failed; see admin logs")
@@ -696,10 +685,8 @@ func (s *Server) subtitle(w http.ResponseWriter, r *http.Request) {
 		p, err = s.Subs.GetASS(r.Context(), f, idx)
 	case idx >= store.DownloadedSubBase:
 		var d *store.DownloadedSub
-		if d, err = s.St.DownloadedSub(int64(idx - store.DownloadedSubBase)); err == nil && d.FileID == f.ID {
+		if d, err = s.downloadedSub(f, idx); err == nil {
 			p, err = s.Subs.GetFile(r.Context(), f, idx, d.Path)
-		} else if err == nil {
-			err = store.ErrNotFound
 		}
 	default:
 		p, err = s.Subs.Get(r.Context(), f, idx)

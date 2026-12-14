@@ -89,15 +89,9 @@ func (s *Server) tvLogo(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no logo", 404)
 		return
 	}
-	f, err := os.Open(p)
-	if err != nil {
+	if !serveFile(w, r, p, "private, max-age=604800") {
 		http.Error(w, "no logo", 404)
-		return
 	}
-	defer f.Close()
-	st, _ := f.Stat()
-	w.Header().Set("Cache-Control", "private, max-age=604800")
-	http.ServeContent(w, r, filepath.Base(p), st.ModTime(), f)
 }
 
 func (s *Server) logoPath(u string) string {

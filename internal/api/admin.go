@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"lex/internal/logx"
 	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
@@ -49,24 +48,19 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	c, err := s.St.UpdateConfig(func(c *store.Config) error {
 		old = *c
 		if err := json.Unmarshal(raw, c); err != nil {
-			return badConfig("bad config: " + err.Error())
+			return userErr("bad config: " + err.Error())
 		}
 		c.LiveTV, c.TVChannels, c.TVOrder, c.TVHidden, c.TVStreams, c.TVSources, c.TVAutomatic = old.LiveTV, old.TVChannels, old.TVOrder, old.TVHidden, old.TVStreams, old.TVSources, old.TVAutomatic
 		if msg := checkBackupDir(c.BackupDir, old.BackupDir); msg != "" {
-			return badConfig(msg)
+			return userErr(msg)
 		}
 		if msg := checkQuiet(c); msg != "" {
-			return badConfig(msg)
+			return userErr(msg)
 		}
 		return nil
 	})
-	var bad badConfig
-	if errors.As(err, &bad) {
-		writeErr(w, 400, string(bad))
-		return
-	}
 	if err != nil {
-		writeErr(w, 500, err.Error())
+		writeUserErr(w, err)
 		return
 	}
 	s.Log.Infof("settings updated by %s", userOf(r).Name)
@@ -85,7 +79,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	// New metadata credentials: retry everything that failed.
 	if c.TMDBKey != old.TMDBKey || c.EnableTMDB != old.EnableTMDB || c.MetadataLanguage != old.MetadataLanguage ||
 		c.RadarrURL != old.RadarrURL || c.RadarrKey != old.RadarrKey || c.EnableTVmaze != old.EnableTVmaze {
-		s.St.DB().Exec(`UPDATE items SET meta_status=0 WHERE meta_status IN (2,3) OR (? AND meta_locked=0)`, c.TMDBKey != "" && old.TMDBKey == "")
+		s.St.RequeueMetadata("", false, c.TMDBKey != "" && old.TMDBKey == "")
 		s.Agent.Trigger()
 	}
 	writeJSON(w, configView(c))
@@ -105,11 +99,6 @@ func checkQuiet(c *store.Config) string {
 	return ""
 }
 
-// badConfig is a config putConfig won't save; it says why.
-type badConfig string
-
-func (e badConfig) Error() string { return string(e) }
-
 // cacheSizes are the cache folders' sizes. Walking them (about 4,000
 // files) took 666 ms on a Pi each time Settings opened, so they're kept for
 // sizesMaxAge and refreshed in the background.
@@ -121,7 +110,7 @@ type cacheSizes struct {
 const sizesMaxAge = time.Minute
 
 func (s *Server) measureSizes() cacheSizes {
-	return cacheSizes{sysstats.DirSize(s.Images.Dir), sysstats.DirSize(filepath.Join(s.DataDir, "subs")), trickplaySize(s), time.Now()}
+	return cacheSizes{sysstats.DirSize(s.Images.Dir), sysstats.DirSize(s.subsDir()), trickplaySize(s), time.Now()}
 }
 
 // cachedSizes returns the folder sizes: measured now if there are none,
@@ -254,11 +243,11 @@ func cleanPaths(in []string) ([]string, error) {
 			continue
 		}
 		if !filepath.IsAbs(p) {
-			return nil, errBad("paths must be absolute: " + p)
+			return nil, userErr("paths must be absolute: " + p)
 		}
 		st, err := os.Stat(p)
 		if err != nil || !st.IsDir() {
-			return nil, errBad("not a readable folder: " + p)
+			return nil, userErr("not a readable folder: " + p)
 		}
 		out = append(out, filepath.Clean(p))
 	}
@@ -276,17 +265,17 @@ func pathWithin(p, base string) bool {
 // edited (0 when creating). Paths must already be cleaned.
 func checkLibraryPaths(paths []string, libs []store.Library, self int64) error {
 	if len(paths) == 0 {
-		return errBad("add at least one folder")
+		return userErr("add at least one folder")
 	}
 	for i, p := range paths {
 		for _, q := range paths[i+1:] {
 			switch {
 			case p == q:
-				return errBad(fmt.Sprintf("%q is listed twice", p))
+				return userErr(fmt.Sprintf("%q is listed twice", p))
 			case pathWithin(q, p):
-				return errBad(fmt.Sprintf("%q is inside %q; add only one of them", q, p))
+				return userErr(fmt.Sprintf("%q is inside %q; add only one of them", q, p))
 			case pathWithin(p, q):
-				return errBad(fmt.Sprintf("%q is inside %q; add only one of them", p, q))
+				return userErr(fmt.Sprintf("%q is inside %q; add only one of them", p, q))
 			}
 		}
 	}
@@ -296,7 +285,7 @@ func checkLibraryPaths(paths []string, libs []store.Library, self int64) error {
 		}
 		for _, q := range l.Paths {
 			if slices.Contains(paths, filepath.Clean(q)) {
-				return errBad(fmt.Sprintf("%q is already in library %q", filepath.Clean(q), l.Name))
+				return userErr(fmt.Sprintf("%q is already in library %q", filepath.Clean(q), l.Name))
 			}
 		}
 	}
@@ -307,10 +296,10 @@ func checkLibraryPaths(paths []string, libs []store.Library, self int64) error {
 func (s *Server) validLibrary(req *libReq, self int64) ([]string, error) {
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
-		return nil, errBad("enter a name")
+		return nil, userErr("enter a name")
 	}
 	if req.Kind != "movies" && req.Kind != "shows" && req.Kind != "mixed" {
-		return nil, errBad("type must be movies, shows or mixed")
+		return nil, userErr("type must be movies, shows or mixed")
 	}
 	paths, err := cleanPaths(req.Paths)
 	if err != nil {
@@ -322,7 +311,7 @@ func (s *Server) validLibrary(req *libReq, self int64) ([]string, error) {
 	}
 	for _, l := range libs {
 		if l.ID != self && strings.EqualFold(l.Name, req.Name) {
-			return nil, errBad(fmt.Sprintf("there is already a library called %q", l.Name))
+			return nil, userErr(fmt.Sprintf("there is already a library called %q", l.Name))
 		}
 	}
 	return paths, checkLibraryPaths(paths, libs, self)
@@ -348,10 +337,6 @@ func overlapsOther(paths []string, libs []store.Library, self int64) bool {
 	return false
 }
 
-type errBad string
-
-func (e errBad) Error() string { return string(e) }
-
 func (s *Server) createLibrary(w http.ResponseWriter, r *http.Request) {
 	var req libReq
 	if err := readJSON(r, &req); err != nil {
@@ -360,7 +345,7 @@ func (s *Server) createLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	paths, err := s.validLibrary(&req, 0)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeUserErr(w, err)
 		return
 	}
 	lib, err := s.St.CreateLibrary(req.Name, req.Kind, paths)
@@ -391,7 +376,7 @@ func (s *Server) updateLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	paths, err := s.validLibrary(&req, id)
 	if err != nil {
-		writeErr(w, 400, err.Error())
+		writeUserErr(w, err)
 		return
 	}
 	if err := s.St.UpdateLibrary(id, req.Name, req.Kind, paths); err != nil {
@@ -400,7 +385,7 @@ func (s *Server) updateLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	// Changing the library type changes how every file is classified.
 	if old.Kind != req.Kind {
-		s.St.DB().Exec(`DELETE FROM items WHERE library_id=?`, id)
+		s.St.DeleteLibraryItems(id)
 	}
 	// Folders that overlap another library's: rescan both, so files this
 	// one let go of (or now covers) end up in the right one.
@@ -453,11 +438,7 @@ func (s *Server) refreshAllMetadata(w http.ResponseWriter, r *http.Request) {
 		Missing bool `json:"missingOnly"`
 	}
 	readJSON(r, &req)
-	if req.Missing {
-		s.St.DB().Exec(`UPDATE items SET meta_status=0 WHERE meta_status IN (2,3)`)
-	} else {
-		s.St.DB().Exec(`UPDATE items SET meta_status=0`)
-	}
+	s.St.RequeueMetadata("", !req.Missing, false)
 	s.Agent.Trigger()
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -476,14 +457,10 @@ func (s *Server) metaSearch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, err.Error())
 		return
 	}
-	if c == nil {
-		writeJSON(w, []any{})
-		return
-	}
 	for i := range c {
 		c[i].Poster = metaPosterURL(c[i].Poster)
 	}
-	writeJSON(w, c)
+	writeJSON(w, nonNil(c))
 }
 
 func (s *Server) refreshItem(w http.ResponseWriter, r *http.Request) {
@@ -581,14 +558,7 @@ func fsErr(p string, err error) string {
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.St.Users()
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if users == nil {
-		users = []store.User{}
-	}
-	writeJSON(w, users)
+	writeList(w, users, err)
 }
 
 func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
@@ -686,15 +656,8 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 	t, err := s.St.Tokens()
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if t == nil {
-		t = []store.TokenInfo{}
-	}
 	s.markCurrent(r, t)
-	writeJSON(w, t)
+	writeList(w, t, err)
 }
 
 // markCurrent marks the caller's own session so the UI can say "This device".
@@ -710,15 +673,8 @@ func (s *Server) markCurrent(r *http.Request, t []store.TokenInfo) {
 // myDevices lists the caller's own signed-in devices (any user).
 func (s *Server) myDevices(w http.ResponseWriter, r *http.Request) {
 	t, err := s.St.UserTokens(userOf(r).ID)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if t == nil {
-		t = []store.TokenInfo{}
-	}
 	s.markCurrent(r, t)
-	writeJSON(w, t)
+	writeList(w, t, err)
 }
 
 // deleteMyDevice signs out one of the caller's own devices.
@@ -825,14 +781,7 @@ func (s *Server) statsPlayback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	h, err := s.St.History(min(qInt(r, "limit", 100), 1000), qInt(r, "offset", 0))
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if h == nil {
-		h = []store.HistoryEntry{}
-	}
-	writeJSON(w, h)
+	writeList(w, h, err)
 }
 
 func (s *Server) clearHistory(w http.ResponseWriter, r *http.Request) {
@@ -856,10 +805,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		}
 		lines = s.Log.Since(n)
 	}
-	if lines == nil {
-		lines = []logx.Line{}
-	}
-	writeJSON(w, lines)
+	writeJSON(w, nonNil(lines))
 }
 
 func (s *Server) clearCache(w http.ResponseWriter, r *http.Request) {
@@ -901,11 +847,7 @@ func (s *Server) unmatchedTitles(w http.ResponseWriter, r *http.Request) {
 // unreadableFiles lists the files ffprobe couldn't read, with the error.
 func (s *Server) unreadableFiles(w http.ResponseWriter, r *http.Request) {
 	list, err := s.St.UnreadableFiles()
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	writeJSON(w, list)
+	writeList(w, list, err)
 }
 
 // probeFile probes one file again now, rather than waiting for its retry
