@@ -41,10 +41,16 @@ func (s *Server) imageRef(it *store.Item, kind string) string {
 		}
 		return p
 	}
+	// Movies and shows no provider (or local file) has artwork for get a
+	// frame of the video instead, once metadata has had its go.
+	frame := (it.Kind == "movie" || it.Kind == "show") && it.MetaStatus != store.MetaPending && s.St.Config().GenerateThumbs
 	switch kind {
 	case "poster":
 		if it.Poster != "" {
 			return it.Poster
+		}
+		if frame {
+			return "gen-poster:"
 		}
 		if it.Kind == "episode" {
 			if p := parent(it.ParentID); p != nil && p.Poster != "" {
@@ -57,6 +63,9 @@ func (s *Server) imageRef(it *store.Item, kind string) string {
 	case "backdrop":
 		if it.Backdrop != "" {
 			return it.Backdrop
+		}
+		if frame {
+			return "gen:"
 		}
 		if p := parent(it.ShowID); p != nil && p.Backdrop != "" {
 			return p.Backdrop
@@ -84,6 +93,8 @@ func (s *Server) resolveImage(ctx context.Context, it *store.Item, ref string) (
 		return "", fmt.Errorf("no image")
 	case ref == "gen:":
 		return s.generateThumb(ctx, it)
+	case ref == "gen-poster:":
+		return s.framePoster(ctx, it)
 	case strings.HasPrefix(ref, "url:"):
 		c, err := s.Images.Fetch(ctx, strings.TrimPrefix(ref, "url:"))
 		if err != nil {
@@ -124,8 +135,7 @@ func (s *Server) itemImage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil || p == "" {
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.Error(w, "no image", 404)
+			noImage(w)
 			return
 		}
 	}
@@ -155,8 +165,7 @@ func (s *Server) castImage(w http.ResponseWriter, r *http.Request) {
 	}
 	ref, err := s.Images.Fetch(r.Context(), it.Cast[index].Image)
 	if err != nil {
-		w.Header().Set("Cache-Control", "private, max-age=300")
-		http.Error(w, "no image", 404)
+		noImage(w)
 		return
 	}
 	s.serveImage(w, r, s.Images.Path(ref))
@@ -192,8 +201,7 @@ func (s *Server) metadataPoster(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ref, err := s.Images.Fetch(ctx, u.String())
 	if err != nil || ref == "" {
-		w.Header().Set("Cache-Control", "private, max-age=300")
-		http.Error(w, "no image", 404)
+		noImage(w)
 		return
 	}
 	s.serveImage(w, r, s.Images.Path(ref))
@@ -209,15 +217,33 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, p string) {
 			s.Log.Debugf("resize %s: %v", p, err)
 		}
 	}
+	if !serveFile(w, r, p, "private, max-age=2592000") {
+		http.Error(w, "no image", 404)
+	}
+}
+
+// serveFile sends file p with the given Cache-Control. It reports false,
+// having sent nothing, when p can't be read.
+func serveFile(w http.ResponseWriter, r *http.Request, p, cacheControl string) bool {
 	f, err := os.Open(p)
 	if err != nil {
-		http.Error(w, "no image", 404)
-		return
+		return false
 	}
 	defer f.Close()
-	st, _ := f.Stat()
-	w.Header().Set("Cache-Control", "private, max-age=2592000")
+	st, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	w.Header().Set("Cache-Control", cacheControl)
 	http.ServeContent(w, r, filepath.Base(p), st.ModTime(), f)
+	return true
+}
+
+// noImage answers an image that isn't there (yet); the browser asks again
+// in 5 minutes.
+func noImage(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	http.Error(w, "no image", 404)
 }
 
 func snapWidth(w int) int {
@@ -492,11 +518,75 @@ func (s *Server) generateThumb(ctx context.Context, it *store.Item) (string, err
 	if t, ok := thumbFailed.Load(it.ID); ok && time.Since(t.(time.Time)) < time.Hour {
 		return "", fmt.Errorf("thumbnail generation failed recently")
 	}
-	files, err := s.St.ItemFiles(it.ID)
-	if err != nil || len(files) == 0 {
+	var f *store.File
+	if it.Kind == "show" {
+		f, _ = s.St.FirstEpisodeFile(it.ID)
+	} else if files, err := s.St.ItemFiles(it.ID); err == nil && len(files) > 0 {
+		f = files[0]
+	}
+	if f == nil {
 		return "", fmt.Errorf("no file")
 	}
-	return s.grabFrame(ctx, files[0], dst, it.ID)
+	return s.grabFrame(ctx, f, dst, it.ID)
+}
+
+// framePoster crops a 2:3 poster from the middle of an item's generated
+// thumbnail.
+func (s *Server) framePoster(ctx context.Context, it *store.Item) (string, error) {
+	dst := s.Images.FramePosterPath(it.ID)
+	if _, err := os.Stat(dst); err == nil {
+		return dst, nil
+	}
+	src, err := s.generateThumb(ctx, it)
+	if err != nil {
+		return "", err
+	}
+	if err := cropPoster(src, dst); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
+// cropPoster writes the widest 2:3 slice from the middle of the image at
+// src to dst as a JPEG.
+func cropPoster(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	img, _, err := image.Decode(in)
+	in.Close()
+	if err != nil {
+		return err
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w*3 > h*2 {
+		w = h * 2 / 3
+	} else {
+		h = w * 3 / 2
+	}
+	if w <= 0 || h <= 0 {
+		return fmt.Errorf("frame too small")
+	}
+	x, y := b.Min.X+(b.Dx()-w)/2, b.Min.Y+(b.Dy()-h)/2
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Copy(out, image.Point{}, img, image.Rect(x, y, x+w, y+h), draw.Src, nil)
+	tmp := dst + ".tmp.jpg"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if err := jpeg.Encode(f, out, &jpeg.Options{Quality: 85}); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
 
 // extraThumbKey is a local extra's key in thumbFailed (item ids are
@@ -516,13 +606,11 @@ func (s *Server) extraThumb(w http.ResponseWriter, r *http.Request) {
 	dst := s.Images.ExtraThumbPath(f.ID)
 	if _, err := os.Stat(dst); err != nil {
 		if t, ok := thumbFailed.Load(extraThumbKey(f.ID)); ok && time.Since(t.(time.Time)) < time.Hour {
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.Error(w, "no image", 404)
+			noImage(w)
 			return
 		}
 		if _, err := s.grabFrame(r.Context(), f, dst, extraThumbKey(f.ID)); err != nil {
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.Error(w, "no image", 404)
+			noImage(w)
 			return
 		}
 	}

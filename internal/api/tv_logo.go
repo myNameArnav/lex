@@ -26,6 +26,8 @@ import (
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
+
+	"lex/internal/meta"
 )
 
 // Channel logos come from IPTV playlists, on hosts the page's security
@@ -89,15 +91,9 @@ func (s *Server) tvLogo(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no logo", 404)
 		return
 	}
-	f, err := os.Open(p)
-	if err != nil {
+	if !serveFile(w, r, p, "private, max-age=604800") {
 		http.Error(w, "no logo", 404)
-		return
 	}
-	defer f.Close()
-	st, _ := f.Stat()
-	w.Header().Set("Cache-Control", "private, max-age=604800")
-	http.ServeContent(w, r, filepath.Base(p), st.ModTime(), f)
 }
 
 func (s *Server) logoPath(u string) string {
@@ -266,19 +262,10 @@ var logoClient = &http.Client{
 	},
 }
 
-// cgnat is 100.64.0.0/10 (RFC 6598): carrier NAT and Tailscale addresses,
-// which net.IP counts as global but which reach other machines on the
-// tailnet or the ISP's network, so they're treated like private ones.
-var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
-
+// logoIPAllowed: public addresses, and LAN ones (as meta.LANIP) when the
+// logo's source is itself on the LAN.
 func logoIPAllowed(ip net.IP, private bool) bool {
-	switch {
-	case ip.IsLoopback(), ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsUnspecified(), ip.IsMulticast(), !ip.IsGlobalUnicast() && !ip.IsPrivate():
-		return false
-	case ip.IsPrivate(), cgnat.Contains(ip):
-		return private
-	}
-	return true
+	return meta.PublicIP(ip) || private && meta.LANIP(ip)
 }
 
 func dialLogo(ctx context.Context, network, address string) (net.Conn, error) {

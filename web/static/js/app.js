@@ -1,5 +1,5 @@
 import './theme.js'; // first: sets the theme before anything renders
-import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle } from './ui.js';
+import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
 import { api } from './api.js';
 import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
@@ -425,13 +425,6 @@ async function signOut() {
   leaveGuard = null;
   location.hash = '';
   location.reload();
-}
-
-function debounce(fn, ms) {
-  let t;
-  const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
-  d.cancel = () => clearTimeout(t);
-  return d;
 }
 
 // ---------- router ----------

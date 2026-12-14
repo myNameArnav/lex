@@ -120,3 +120,11 @@ func TestServeTakesOverBackground(t *testing.T) {
 	}
 	waitFor(t, "the queue to drop it", func() bool { return !s.Indexing(f.ID) })
 }
+
+// Indexing reports whether f is waiting for (or in) background extraction.
+func (s *Subs) Indexing(fileID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.indexQ[fileID]
+	return ok
+}

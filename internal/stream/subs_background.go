@@ -26,14 +26,6 @@ var bgPoll = 15 * time.Second
 // background (for searching a whole show).
 func (s *Subs) Index(files []*store.File) { s.enqueue(files, false) }
 
-// Indexing reports whether f is waiting for (or in) background extraction.
-func (s *Subs) Indexing(fileID int64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.indexQ[fileID]
-	return ok
-}
-
 // enqueue adds files to the background queue, at the front if first.
 func (s *Subs) enqueue(files []*store.File, first bool) {
 	s.mu.Lock()
@@ -58,14 +50,6 @@ func (s *Subs) enqueue(files []*store.File, first bool) {
 	if start {
 		go s.indexLoop()
 	}
-}
-
-// canRun: while something is playing, only files read from the SSD cache.
-func (s *Subs) canRun(f *store.File) bool {
-	if s.Busy == nil || !s.Busy() {
-		return true
-	}
-	return s.Resolve != nil && s.Resolve(f) != f.Path
 }
 
 func (s *Subs) indexLoop() {
@@ -121,7 +105,7 @@ func (s *Subs) background(f *store.File) error {
 }
 
 func (s *Subs) runBackground(ctx context.Context, f *store.File) error {
-	for !s.canRun(f) {
+	for !s.CanRun(f) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -133,8 +117,8 @@ func (s *Subs) runBackground(ctx context.Context, f *store.File) error {
 		return err
 	}
 	defer release()
-	if !s.canRun(f) { // playback started while waiting for the slot
+	if !s.CanRun(f) { // playback started while waiting for the slot
 		return proc.ErrYielded
 	}
-	return s.extractAll(ctx, f, func() bool { return !s.canRun(f) })
+	return s.extractAll(ctx, f, func() bool { return !s.CanRun(f) })
 }

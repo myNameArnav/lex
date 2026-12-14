@@ -1,6 +1,6 @@
 // Server upkeep pages: SSD cache, backups, tasks & logs, and About.
 
-import { h, clear, fill, toast, confirmDialog, fmtBytes, fmtDate, fmtClock, timeAgo, run, staleBanner } from '../ui.js';
+import { h, clear, fill, toast, confirmDialog, fmtBytes, fmtDate, fmtClock, timeAgo, plural, run, staleBanner } from '../ui.js';
 import { api } from '../api.js';
 import { refreshSoft } from '../app.js';
 import { meter } from './dashboard.js';
@@ -41,7 +41,7 @@ export async function cacheSection(ctx) {
     const st = r.status;
     const pct = st.maxBytes ? (st.usedBytes / st.maxBytes) * 100 : 0;
     clear(statusBox).append(h('h2', null, 'Status'),
-      h('div', { class: 'row small' }, h('span', { class: 'grow' }, `${fmtBytes(st.usedBytes)} of ${fmtBytes(st.maxBytes)} used · ${st.files} file${st.files === 1 ? '' : 's'}`), h('span', { class: 'muted' }, `disk free ${fmtBytes(st.diskFree)} of ${fmtBytes(st.diskTotal)}`)),
+      h('div', { class: 'row small' }, h('span', { class: 'grow' }, `${fmtBytes(st.usedBytes)} of ${fmtBytes(st.maxBytes)} used · ${plural(st.files, 'file')}`), h('span', { class: 'muted' }, `disk free ${fmtBytes(st.diskFree)} of ${fmtBytes(st.diskTotal)}`)),
       meter(pct, Infinity), // a full cache is by design, never 'hot'
       h('dl', { class: 'kv' },
         h('dt', null, 'Folder'), h('dd', { class: 'mono' }, st.dir),
@@ -155,7 +155,7 @@ export async function logsSection(ctx) {
       taskRow('Library scan', s.running, s.running ? `${s.phase}${s.library ? ' · ' + s.library : ''}${s.phase === 'probing' ? ` · ${s.probeDone}/${s.probeTotal} ${s.current}` : ''}` : `idle · last finished ${timeAgo(s.finishedAt)} (found ${s.found}, +${s.added}, −${s.removed}, changed ${s.changed})`),
       taskRow('Metadata', m.running, m.running ? `${m.done}/${m.total} · ${m.current}` : `idle · last run ${timeAgo(m.lastRun)} (${m.matched} matched, ${m.missing} not found)`),
       quietRow(t.quiet),
-      taskRow('Intro & credits detection', t.intro.running && !waitReason(t.intro, t.quiet), !t.intro.available ? 'unavailable (ffmpeg without chromaprint)' : t.intro.running && waitReason(t.intro, t.quiet) ? `${waitReason(t.intro, t.quiet)} · ${t.intro.seasons - t.intro.done} season${t.intro.seasons - t.intro.done === 1 ? '' : 's'} to analyze` : t.intro.running ? `${t.intro.done}/${t.intro.seasons} seasons · ${t.intro.current} · ${t.intro.found} intros, ${t.intro.creditsFound || 0} credits found` : `idle · last run ${timeAgo(t.intro.lastRun)}`),
+      taskRow('Intro & credits detection', t.intro.running && !waitReason(t.intro, t.quiet), !t.intro.available ? 'unavailable (ffmpeg without chromaprint)' : t.intro.running && waitReason(t.intro, t.quiet) ? `${waitReason(t.intro, t.quiet)} · ${plural(t.intro.seasons - t.intro.done, 'season')} to analyze` : t.intro.running ? `${t.intro.done}/${t.intro.seasons} seasons · ${t.intro.current} · ${t.intro.found} intros, ${t.intro.creditsFound || 0} credits found` : `idle · last run ${timeAgo(t.intro.lastRun)}`),
       taskRow('SSD cache', !!t.cache.current, !t.cache.enabled ? 'disabled' : t.cache.current ? `copying ${t.cache.current.name} · ${Math.round((t.cache.current.done / t.cache.current.size) * 100)}% · ${fmtBytes(t.cache.current.speed)}/s${t.cache.queued.length ? ` · ${t.cache.queued.length} queued` : ''}` : `idle · ${t.cache.files} files, ${fmtBytes(t.cache.usedBytes)} of ${fmtBytes(t.cache.maxBytes)}`),
       t.trickplay ? taskRow('Seek previews', t.trickplay.running, !t.trickplay.enabled ? 'disabled' : t.trickplay.running ? `generating ${t.trickplay.current} · ${t.trickplay.pending} left` : t.trickplay.pending && waitReason(t.trickplay, t.quiet) ? `${waitReason(t.trickplay, t.quiet)} · ${t.trickplay.pending} left` : t.trickplay.pending ? `${t.trickplay.pending} waiting` : `idle · all done${t.trickplay.failed ? ` (${t.trickplay.failed} failed)` : ''}`) : '',
       h('div', { class: 'task' }, h('b', null, 'ffmpeg jobs'), `${t.remuxJobs} remux · ${t.transcodeJobs} transcode`));

@@ -1,7 +1,7 @@
 // Playback compatibility: what this device can play, and how much of the
 // library it can play as-is (shown in Playback settings and on the dashboard).
 
-import { h, clear, icons } from '../ui.js';
+import { h, clear, icons, plural } from '../ui.js';
 import { api } from '../api.js';
 import { QUALITIES } from '../prefs.js';
 import { compatRequest, TIERS, TIER_ORDER, causeLabel, oneCausePerKey } from '../caps.js';
@@ -24,7 +24,6 @@ export function compatPanel() {
 
 const TIER_COLOR = { direct: 'var(--method-direct)', browser: 'var(--good-ink)', remux: 'var(--method-remux)', transcode: 'var(--method-transcode)', unplayable: 'var(--bad-strong)', unknown: 'var(--bg4)' };
 
-const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 
 // Groups that make the server work, worst first. Plays as-is and browser
 // repackaging need nothing, so they only appear in the legend.

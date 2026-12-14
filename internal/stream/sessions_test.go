@@ -440,3 +440,24 @@ func TestPlayingPosition(t *testing.T) {
 		t.Fatalf("remux: %v %v, want 600 true", pos, ok)
 	}
 }
+
+func TestHeartbeatJobProgress(t *testing.T) {
+	s := &Session{ID: "live", UserID: 1, Live: true, job: &Job{prog: Progress{FPS: 24}}}
+	m := &Manager{m: map[string]*Session{s.ID: s}}
+	beat := func() *Session {
+		t.Helper()
+		got, err := m.Heartbeat(s.ID, s.UserID, 0, true, ClientStats{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := beat()
+	s.job = nil
+	if first.Job == nil || first.Job.FPS != 24 {
+		t.Fatalf("missing encoder snapshot: %+v", first.Job)
+	}
+	if beat().Job != nil {
+		t.Fatal("stale progress after encoder detached")
+	}
+}

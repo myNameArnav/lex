@@ -1,6 +1,6 @@
 // Pages that are a plain grid of titles: My list (Watchlist and Favorites), a collection, a person.
 
-import { h, lazyImg, emptyState, icons } from '../ui.js';
+import { h, lazyImg, emptyState, icons, plural } from '../ui.js';
 import { api, castImg } from '../api.js';
 import { notFound, focusAfterRoute, refreshSoft } from '../app.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
@@ -20,7 +20,7 @@ function titlesPage({ kind, title, count, head, actions, items, sub, empty }) {
   const n = items.length;
   const text = h('div', { style: { minWidth: 0 } },
     h('h1', { class: 'page-title' }, title),
-    count !== false ? h('span', { class: 'count' }, [kind, `${n} title${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ')) : null);
+    count !== false ? h('span', { class: 'count' }, [kind, plural(n, 'title')].filter(Boolean).join(' · ')) : null);
   return h('div', { class: 'page' },
     h('div', { class: 'browse-head' }, head || null, text),
     n && actions?.length ? h('div', { class: 'row wrap pl-buttons' }, actions) : null,

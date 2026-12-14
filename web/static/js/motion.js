@@ -10,7 +10,6 @@ const canVT = () => motionOK() && typeof document.startViewTransition === 'funct
 
 // ---------- view transitions ----------
 
-let vtDone = Promise.resolve();
 // transition runs update (a synchronous DOM change) inside a same-document
 // view transition when motion is on and the browser has one; otherwise it
 // just runs it. dir ('forward' | 'back' | '') lands on <html data-vt-dir>
@@ -22,12 +21,11 @@ export function transition(update, { dir = '', onFinish } = {}) {
   const root = document.documentElement;
   if (dir) root.dataset.vtDir = dir; else delete root.dataset.vtDir;
   const vt = document.startViewTransition(update);
-  vtDone = vt.finished.catch(() => {}).then(() => { delete root.dataset.vtDir; onFinish?.(); });
+  vt.finished.catch(() => {}).then(() => { delete root.dataset.vtDir; onFinish?.(); });
   vt.ready.catch(() => {});
   vt.updateCallbackDone.catch(() => {});
   return vt;
 }
-export const transitionDone = () => vtDone;
 
 // ---------- poster → hero morph ----------
 // A click on a poster card remembers its artwork. If the title page it

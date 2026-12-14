@@ -54,6 +54,8 @@
 .p-error { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.7); z-index: 5; }
 .p-error > div { max-width: 520px; text-align: center; padding: 20px; display: grid; gap: 14px; justify-items: center; }
 .p-error .row { justify-content: center; }
+.p-wait-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.p-wait-list li { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
 /* Subtitles would overlap the message and its buttons. */
 .p-error .p-err-details { position: relative; font-size: 13px; }
 .p-error .p-err-details summary { list-style: none; cursor: pointer; color: rgba(255,255,255,.6); padding: 4px 8px; border-radius: 6px; }
@@ -117,12 +119,6 @@
 /* Size steps and position choices: compact controls instead of sub-pages. */
 .p-menu .pm-stepper:not(.pm-timing) { flex-wrap: nowrap; }
 .p-menu .pm-stepper:not(.pm-timing) .pm-label { flex-basis: auto; }
-.p-menu .pm-seg { display: flex; gap: 4px; align-items: center; }
-.p-menu .pm-seg .pm-step { min-width: 58px; }
-.p-menu .pm-seg .pm-step.on { border-color: var(--accent); color: var(--accent); font-weight: 700; background: rgba(242,179,61,.12); }
-.p-menu .pm-seg-step .pm-step { min-width: 34px; display: grid; place-items: center; }
-.p-menu .pm-seg-step .pm-step svg { width: 15px; height: 15px; }
-.p-menu .pm-seg-step .pm-step:disabled { opacity: .35; cursor: default; }
 .p-menu .pm-slider { position: relative; padding-bottom: 16px; }
 .p-menu .pm-slider .pm-val { color: var(--accent); font-weight: 600; }
 .p-menu .pm-range { width: 100%; margin: 0; height: 24px; accent-color: var(--accent); cursor: pointer; }
@@ -135,7 +131,6 @@
   .p-menu.peek > :not(.live) { opacity: 0; }
   .p-menu.peek > .live { background: rgba(24,25,30,.85); }
 }
-.p-menu .pm-seg-val { min-width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
 .player canvas.JASSUB { z-index: 2; }
 .sub-results { display: grid; gap: 6px; }
 .sub-res { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg3); }

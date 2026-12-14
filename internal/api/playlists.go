@@ -106,7 +106,7 @@ func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
 		notFoundOr500(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"playlist": p, "items": nonNilItems(items)})
+	writeJSON(w, map[string]any{"playlist": p, "items": nonNil(items)})
 }
 
 // updatePlaylist renames a playlist and/or sets its order (the titles it

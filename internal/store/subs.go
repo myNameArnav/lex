@@ -34,31 +34,17 @@ const downloadedSubSeq = "downloaded_subs.seq"
 // migrateDownloadedSubs adds columns that newer versions expect to databases
 // created before them.
 func migrateDownloadedSubs(db dbtx) error {
-	rows, err := db.Query(`SELECT name FROM pragma_table_info('downloaded_subs')`)
-	if err != nil {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('downloaded_subs') WHERE name='user_id'`).Scan(&n); err != nil || n > 0 {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return err
-		}
-		if name == "user_id" {
-			return nil
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
-	_, err = db.Exec(`ALTER TABLE downloaded_subs ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`)
+	_, err := db.Exec(`ALTER TABLE downloaded_subs ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
 
 const downloadedSubCols = `id,file_id,language,title,path,provider,hearing_impaired,user_id`
 
-func scanDownloadedSub(sc interface{ Scan(...any) error }, d *DownloadedSub) error {
+func scanDownloadedSub(sc scanner, d *DownloadedSub) error {
 	return sc.Scan(&d.ID, &d.FileID, &d.Language, &d.Title, &d.Path, &d.Provider, &d.HearingImpaired, &d.UserID)
 }
 
@@ -104,20 +90,10 @@ func (s *Store) AddDownloadedSub(d *DownloadedSub) (created bool, err error) {
 }
 
 func (s *Store) DownloadedSubs(fileID int64) ([]DownloadedSub, error) {
-	rows, err := s.db.Query(`SELECT `+downloadedSubCols+` FROM downloaded_subs WHERE file_id=? ORDER BY id`, fileID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []DownloadedSub
-	for rows.Next() {
-		var d DownloadedSub
-		if err := scanDownloadedSub(rows, &d); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+	return queryAll(s.db, func(r scanner) (d DownloadedSub, err error) {
+		err = scanDownloadedSub(r, &d)
+		return d, err
+	}, `SELECT `+downloadedSubCols+` FROM downloaded_subs WHERE file_id=? ORDER BY id`, fileID)
 }
 
 // DownloadedSubByPath returns the row recording the subtitle file at path
@@ -167,18 +143,10 @@ func (s *Store) DeleteDownloadedSub(id int64) (pathFree bool, err error) {
 
 // DownloadedSubPaths returns the paths of all recorded downloaded subtitles.
 func (s *Store) DownloadedSubPaths() (map[string]bool, error) {
-	rows, err := s.db.Query(`SELECT path FROM downloaded_subs`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return nil, err
-		}
+	paths, err := queryAll(s.db, scanOne[string], `SELECT path FROM downloaded_subs`)
+	out := make(map[string]bool, len(paths))
+	for _, p := range paths {
 		out[p] = true
 	}
-	return out, rows.Err()
+	return out, err
 }
