@@ -50,6 +50,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "check that the server on -addr answers, then exit (for container health checks)")
 	restore := flag.String("restore", "", "replace the database in -data with this backup file, then exit (stop lex first)")
+	resetUser := flag.String("reset-password", "", "set a new password for this account (asked for, or read from stdin), sign out its devices, then exit (stop lex first)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("lex", version)
@@ -60,6 +61,9 @@ func main() {
 	}
 	if *restore != "" {
 		os.Exit(restoreBackup(*addr, *dataDir, *restore))
+	}
+	if *resetUser != "" {
+		os.Exit(resetPassword(*addr, *dataDir, *resetUser, os.Stdin, os.Stdout, os.Stderr))
 	}
 
 	// Keep the heap small on low-memory boards unless the user overrides it.

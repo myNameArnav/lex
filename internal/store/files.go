@@ -134,6 +134,10 @@ func (s Source) CanRun(f *File) bool {
 	return s.Busy == nil || !s.Busy() || s.Path(f) != f.Path
 }
 
+// Unreadable reports that ffprobe couldn't read the file and it has no media
+// info from an earlier probe: it can't play until a probe succeeds.
+func (f *File) Unreadable() bool { return f.ProbeError != "" && f.Info == nil }
+
 const fileCols = `id,item_id,library_id,path,size,mtime,container,duration,bitrate,width,height,vcodec,acodec,hdr,info,probed_at,probe_error,added_at,extra`
 
 // fileColsNoInfo is fileCols without the probe JSON (Info stays nil), for

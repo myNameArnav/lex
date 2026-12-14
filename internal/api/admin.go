@@ -885,7 +885,7 @@ func (s *Server) clearCache(w http.ResponseWriter, r *http.Request) {
 }
 
 // unmatchedTitles lists the movies and shows without a metadata match, with
-// the folder each was parsed from (often why it missed).
+// the folder or file name each was parsed from (often why it missed).
 func (s *Server) unmatchedTitles(w http.ResponseWriter, r *http.Request) {
 	list, err := s.St.UnmatchedTitles()
 	if err != nil {

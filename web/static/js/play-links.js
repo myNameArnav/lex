@@ -37,3 +37,21 @@ export function playIntent({ video, title = '', start = 0 }) {
   if (ms > 0) extras.push(`i.position=${ms}`);
   return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(':', '')};action=android.intent.action.VIEW;type=video/*;${extras.map((e) => e + ';').join('')}end`;
 }
+
+/**
+ * linkNote is the line under the phone view's play button. Only Android's
+ * Play can start the player at a time (playIntent); a shared or copied link
+ * always starts at 0:00, so where the viewer stopped (at, as shown, '' for
+ * none) is said instead of offered.
+ * @param {'android' | 'ios' | 'other'} platform
+ * @param {string} [at]
+ */
+export function linkNote(platform, at = '') {
+  if (platform === 'android') return 'Pick audio and subtitles in the player. Lex saves where you stop.';
+  const how = platform === 'ios' ? 'Share it to a player app.' : 'Paste it into any video player.';
+  return at ? `${how} ${resumeHint(at)} Lex saves where you stop.` : `${how} Lex saves where you stop.`;
+}
+
+/** resumeHint tells a viewer copying a link where they stopped. @param {string} at */
+export const resumeHint = (at) => `It starts at 0:00 there: skip to ${at}, where you stopped.`;
+

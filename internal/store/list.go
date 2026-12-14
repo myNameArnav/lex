@@ -20,6 +20,10 @@ type ListQuery struct {
 	// NoTotal skips counting the matches (ListItems returns 0 for the
 	// total), for rows that show one page and no count.
 	NoTotal bool
+	// Readable leaves out titles whose every file is unreadable (see
+	// File.Unreadable): damaged or still downloading. Shows have no files
+	// of their own and stay.
+	Readable bool
 }
 
 // listConds is the WHERE conditions (and their arguments) for q's kind,
@@ -46,6 +50,11 @@ func listConds(uid int64, q ListQuery) ([]string, []any) {
 		// LIKE pattern would treat % and _ in the name as wildcards.
 		conds = append(conds, `EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(i.genres) THEN i.genres ELSE '[]' END) j WHERE j.value=:genre)`)
 		args = append(args, sql.Named("genre", q.Genre))
+	}
+	if q.Readable {
+		// Unreadable: a failed probe and no media info (File.Unreadable).
+		conds = append(conds, `(NOT EXISTS(SELECT 1 FROM files f WHERE f.item_id=i.id AND f.extra='')
+			OR EXISTS(SELECT 1 FROM files f WHERE f.item_id=i.id AND f.extra='' AND (f.probe_error='' OR f.info<>'')))`)
 	}
 	switch q.Filter {
 	case "unplayed":

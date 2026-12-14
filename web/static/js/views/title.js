@@ -11,6 +11,7 @@ import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { resumeHint } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -210,7 +211,7 @@ const personHref = (name) => `#/person?name=${encodeURIComponent(name)}`;
 function moreItems(it, d) {
   const items = [];
   if (d.files?.length) items.push({ label: 'Media info', icon: 'info', onClick: () => mediaInfoModal(d.files) });
-  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files))) });
+  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files)), it.userData?.position || 0) });
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   if (it.kind !== 'show' && ud.position > 0) {
@@ -254,9 +255,10 @@ function moreItems(it, d) {
 // copyStreamLink copies a signed link to the file for an outside player
 // (mpv, VLC, ...), the same link the phone view plays. The link is fetched
 // after the tap, so Safari gets it as a pending clipboard item: it only lets
-// a page write the clipboard from inside the tap.
-/** @param {fileView} file */
-async function copyStreamLink(file) {
+// a page write the clipboard from inside the tap. The player starts it at
+// 0:00, so the toast says where the viewer stopped (resumeAt, seconds).
+/** @param {fileView} file @param {number} resumeAt */
+async function copyStreamLink(file, resumeAt) {
   const url = api(`/api/files/${file.id}/link`, { method: 'POST' })
     .then((r) => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${r.query}`);
   try {
@@ -265,11 +267,11 @@ async function copyStreamLink(file) {
     } else {
       await navigator.clipboard.writeText(await url);
     }
-    toast('Stream link copied');
+    toast(resumeAt > 0 ? `Stream link copied. ${resumeHint(fmtTime(resumeAt))}` : 'Stream link copied');
   } catch {
     let u;
     try { u = await url; } catch (err) { toast(err.message, 'error'); return; }
-    window.prompt('Copy the stream link:', u);
+    window.prompt(resumeAt > 0 ? `Copy the stream link. ${resumeHint(fmtTime(resumeAt))}` : 'Copy the stream link:', u);
   }
 }
 
@@ -318,7 +320,7 @@ function mediaView(ctx, d, compatReq, compatNow) {
   info.push(h('h1', null, it.title));
   info.push(facts(it, [
     isEp && !datedEpisode(it) ? h('span', null, fmtEpisode(it)) : null, // a dated one's code is its air date, already shown
-    file ? h('span', { class: 'pill' }, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
+    file && !file.unreadable ? h('span', { class: 'pill' }, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
     compat?.pill,
     file?.cached ? h('span', { class: 'pill', title: 'Plays from the SSD cache' }, 'SSD') : null,
     d.segments?.find((s) => s.kind === 'intro') ? h('span', { class: 'pill pill-ic', title: 'Intro detected' }, h('span', { 'aria-hidden': 'true', html: icons.check }), 'Intro') : null,
@@ -327,8 +329,10 @@ function mediaView(ctx, d, compatReq, compatNow) {
   if (it.genres?.length) info.push(genreLinks(it));
   if (d.collection) info.push(h('p', { class: 'collection-link' }, 'Part of ', h('a', { href: `#/collection/${d.collection.id}` }, d.collection.name)));
   if (!file) info.push(h('p', { class: 'bad' }, 'No media file found for this item.'));
+  // Play picks a readable version when there is one (chosenFile).
+  if (file?.unreadable) info.push(unreadableNotice(files));
   info.push(h('div', { class: 'actions' },
-    file ? playButtons(it) : null,
+    file && !file.unreadable ? playButtons(it) : null,
     trailerButton(it, d.extras),
     watchedButton(it),
     it.kind === 'movie' ? favButton(it) : null,
@@ -354,6 +358,30 @@ function mediaView(ctx, d, compatReq, compatNow) {
   if (director.length) info.push(h('p', { class: 'muted small' }, 'Directed by ', director.map((p, i) => [i ? ', ' : '', h('a', { class: 'plain-link', href: personHref(p.name) }, p.name)])));
   if (it.studios?.length) info.push(h('p', { class: 'muted small', style: { marginTop: '4px' } }, it.studios.slice(0, 4).join(' · ')));
   return h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it), isEp ? seasonEpisodes(ctx, it) : null, extrasRow(it, d.extras), castRow(it, true));
+}
+
+// unreadableNotice stands in for Play when ffprobe couldn't read the file
+// (damaged or still downloading): Play would only fail. Admins see why, with
+// Probe again (lex also retries by itself, with a growing delay).
+/** @param {fileView[]} files */
+function unreadableNotice(files) {
+  const text = 'This file can’t be read. It may be damaged or still downloading.';
+  if (!state.me?.isAdmin) return h('p', { class: 'bad', role: 'status' }, text);
+  const bad = files.filter((f) => f.unreadable);
+  const err = h('p', { class: 'small mono dim', style: { overflowWrap: 'anywhere', margin: '4px 0 0' } }, bad[0]?.probeError || '');
+  const btn = h('button', { class: 'btn sm', type: 'button' }, 'Probe again');
+  btn.onclick = async () => {
+    /** @type {{ ok: boolean, error?: string }[]} */
+    let res = [];
+    if (!(await run(btn, async () => { res = await Promise.all(bad.map((f) => api(`/api/admin/files/${f.id}/probe`, { method: 'POST' }))); }, undefined, { busyLabel: 'Probing…' }))) return;
+    if (res.some((r) => r.ok)) { toast('The file is readable now', 'ok'); refreshSoft(); return; }
+    err.textContent = res[0]?.error || err.textContent;
+    toast('Still unreadable', 'error');
+  };
+  return h('div', { class: 'unreadable', role: 'status' },
+    h('p', { class: 'bad', style: { margin: 0 } }, text),
+    err,
+    h('div', { class: 'row wrap', style: { marginTop: '8px' } }, btn, h('a', { class: 'btn sm', href: '#/dashboard/library' }, 'Unreadable files')));
 }
 
 // versionPicker chooses which of a title's files Play plays: its versions
