@@ -14,7 +14,7 @@ import { PgsRenderer } from '../pgs.js';
 import { prefs, lang1to3 } from '../prefs.js';
 import { subStyleVars } from '../substyle.js';
 import { rememberTracks, subtitleChoice } from '../track-memory.js';
-import { toast, h, streamLabel, confirmDialog, run, clear, langName, modal } from '../ui.js';
+import { toast, h, streamLabel, confirmDialog, run, clear, langName, modal, plural } from '../ui.js';
 import { vendorURL, LANG_CHOICES } from './format.js';
 import { fetchSub, styleASS, fetchSubBytes, canRemoveSub } from './tracks.js';
 
@@ -255,7 +255,7 @@ export const subtitles = {
       status.textContent = 'Searching OpenSubtitles…';
       try {
         const res = await api(`/api/files/${this.file.id}/subsearch?lang=${encodeURIComponent(langSel.value)}`);
-        status.textContent = res.length ? `${res.length} result${res.length === 1 ? '' : 's'} · exact-release matches first` : 'No subtitles found for this language.';
+        status.textContent = res.length ? `${plural(res.length, 'result')} · exact-release matches first` : 'No subtitles found for this language.';
         for (const r of res.slice(0, 40)) {
           const tags = [
             r.hashMatch ? h('span', { class: 'tag ok' }, 'Exact match') : null,
@@ -275,7 +275,7 @@ export const subtitles = {
               this.syncFileSubs();
               m.close();
               await this.chooseSubtitle(track.index);
-              toast(remaining != null ? `Subtitles added · ${remaining} download${remaining === 1 ? '' : 's'} left today` : 'Subtitles added');
+              toast(remaining != null ? `Subtitles added · ${plural(remaining, 'download')} left today` : 'Subtitles added');
             } catch (e) {
               if (e.code === 'quota') {
                 state.subsRemaining = 0;
@@ -302,7 +302,7 @@ export const subtitles = {
     // The allowance is shared by the server, known only from the last
     // download (this session): shown so nobody spends the last few blindly.
     const allowanceText = () => (state.subsRemaining == null ? '' : state.subsRemaining > 0
-      ? `${state.subsRemaining} download${state.subsRemaining === 1 ? '' : 's'} left today on this server` : 'No downloads left today on this server');
+      ? `${plural(state.subsRemaining, 'download')} left today on this server` : 'No downloads left today on this server');
     const allowance = h('div', { class: 'small muted' }, allowanceText());
     // A filter for this search, not the preferred subtitle language.
     langSel.onchange = search;

@@ -2,15 +2,16 @@
 // show page: hero, play / watched / favorite / watchlist buttons, cast, the
 // ⋯ menu, versions, playback compatibility, media info, extras and Fix match.
 
-import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate } from '../ui.js';
+import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
 import { api, img, castImg } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
-import { scroller, rove } from './cards.js';
+import { scroller, rove, FLAGS, putFlag } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { markAllConfirm } from '../season.js';
 import { resumeHint } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
@@ -127,56 +128,24 @@ export function watchedButton(it) {
   const label = played ? 'Mark unwatched' : 'Mark watched';
   return h('button', { class: 'btn lg icon', title: label, 'aria-label': label, 'aria-pressed': String(played), dataset: { focusKey: `watched-${it.id}` }, style: played ? { color: 'var(--good)' } : null, html: icons.check, onclick: async (e) => {
     const b = e.currentTarget;
-    if (show && !(await confirmDialog(`Mark all ${it.childCount} episodes of “${it.title}” as ${played ? 'unwatched' : 'watched'}? This clears resume points${played ? ' and watch history' : ''}.`,
-      played ? 'Mark unwatched' : 'Mark watched', played, played ? 'Mark show unwatched?' : 'Mark show watched?'))) return;
+    if (show && !(await confirmDialog(markAllConfirm(it.childCount, `“${it.title}”`, !played, 'show')))) return;
     if (await run(b, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }), played ? 'Marked unwatched' : 'Marked watched')) refreshSoft();
   } });
 }
 
-// favButton toggles in place (no toast: it is undone with the same button).
-/** @param {Item} it */
-export function favButton(it) {
-  let fav = !!it.userData?.favorite, busy = false;
-  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `fav-${it.id}` }, onclick: async () => {
-    if (busy) return;
-    busy = true;
-    fav = !fav;
-    show();
-    try {
-      await api(`/api/items/${it.id}/favorite`, { method: 'POST', body: { favorite: fav } });
-      (it.userData ||= /** @type {UserData} */ ({})).favorite = fav;
-    } catch (ex) {
-      fav = !fav;
-      show();
-      toast(ex.message, 'error');
-    } finally {
-      busy = false;
-    }
-  } });
-  const show = () => {
-    const label = fav ? 'Remove from Favorites' : 'Add to Favorites';
-    b.innerHTML = fav ? icons.heartFill : icons.heart;
-    b.style.color = fav ? 'var(--bad)' : '';
-    b.setAttribute('aria-pressed', String(fav));
-    b.setAttribute('aria-label', label);
-    b.title = label;
-  };
-  show();
-  return b;
-}
-
-// watchlistButton toggles "Watch later" in place, like favButton.
-/** @param {Item} it */
-export function watchlistButton(it) {
-  let on = !!it.userData?.watchlist, busy = false;
-  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `watchlist-${it.id}` }, onclick: async () => {
+// flagButton toggles a FLAGS flag in place (no toast: it is undone with the
+// same button).
+/** @param {Item} it @param {keyof typeof FLAGS} flag */
+function flagButton(it, flag) {
+  const f = FLAGS[flag];
+  let on = !!it.userData?.[flag], busy = false;
+  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `${f.key}-${it.id}` }, onclick: async () => {
     if (busy) return;
     busy = true;
     on = !on;
     show();
     try {
-      await api(`/api/items/${it.id}/watchlist`, { method: 'POST', body: { watchlist: on } });
-      (it.userData ||= /** @type {UserData} */ ({})).watchlist = on;
+      await putFlag(it, flag, on);
     } catch (ex) {
       on = !on;
       show();
@@ -186,9 +155,9 @@ export function watchlistButton(it) {
     }
   } });
   const show = () => {
-    const label = on ? 'Remove from Watchlist' : 'Add to Watchlist';
-    b.innerHTML = on ? icons.bookmarkFill : icons.bookmark;
-    b.style.color = on ? 'var(--accent)' : '';
+    const label = `${on ? 'Remove from' : 'Add to'} ${f.name}`;
+    b.innerHTML = icons[on ? f.iconOn : f.icon];
+    b.style.color = on ? f.color : '';
     b.setAttribute('aria-pressed', String(on));
     b.setAttribute('aria-label', label);
     b.title = label;
@@ -196,6 +165,10 @@ export function watchlistButton(it) {
   show();
   return b;
 }
+/** @param {Item} it */
+export const favButton = (it) => flagButton(it, 'favorite');
+/** @param {Item} it */
+export const watchlistButton = (it) => flagButton(it, 'watchlist');
 
 // Genre chips open the title's library filtered by that genre.
 /** @param {Item} it */
@@ -243,7 +216,7 @@ function moreItems(it, d) {
     items.push({ label: 'Set up SSD cache…', icon: 'drive', onClick: () => { location.hash = '#/settings/cache'; } });
   } else {
     items.push({ label: it.kind === 'show' ? 'Cache all episodes on SSD' : 'Cache on SSD', icon: 'devices', onClick: async () => {
-      await run(null, () => api(`/api/admin/cache/items/${it.id}`, { method: 'POST' }), (r) => `Queued ${r.queued} file${r.queued === 1 ? '' : 's'} for the SSD cache`);
+      await run(null, () => api(`/api/admin/cache/items/${it.id}`, { method: 'POST' }), (r) => `Queued ${plural(r.queued, 'file')} for the SSD cache`);
     } });
   }
   if (it.kind === 'show' || it.kind === 'episode') {
@@ -446,7 +419,7 @@ function fileSummary(f) {
     const langs = [...new Set(auds.filter((a) => a.language && a.language !== 'und').map((a) => langName(a.language)))].slice(0, 3);
     bits.push(`${auds.length} audio${langs.length ? ` (${langs.join(', ')})` : ''}`);
   }
-  if (f.subtitles?.length) bits.push(`${f.subtitles.length} subtitle${f.subtitles.length > 1 ? 's' : ''}`);
+  if (f.subtitles?.length) bits.push(plural(f.subtitles.length, 'subtitle'));
   bits.push(fmtBytes(f.size));
   if (f.bitrate) bits.push(fmtBitrate(f.bitrate));
   return h('p', { class: 'muted small', style: { marginTop: '10px' } }, bits.join(' · '));
@@ -489,7 +462,7 @@ function mediaInfoModal(files) {
     for (const s of (f.subtitles || []).filter((x) => x.external)) {
       blocks.push(h('div', { class: 'panel' }, h('h3', null, 'External subtitle'), h('p', { class: 'small', style: { margin: 0 } }, streamLabel(s))));
     }
-    if (info.chapters?.length) blocks.push(h('div', { class: 'panel' }, h('h3', null, `${info.chapters.length} chapter${info.chapters.length === 1 ? '' : 's'}`), h('dl', { class: 'kv' }, info.chapters.slice(0, 40).map((c) => [h('dt', null, fmtTime(c.start)), h('dd', null, c.title || '')]))));
+    if (info.chapters?.length) blocks.push(h('div', { class: 'panel' }, h('h3', null, plural(info.chapters.length, 'chapter')), h('dl', { class: 'kv' }, info.chapters.slice(0, 40).map((c) => [h('dt', null, fmtTime(c.start)), h('dd', null, c.title || '')]))));
     return h('div', { class: 'info-grid' }, blocks);
   });
   modal({ title: 'Media info', body, wide: true });
