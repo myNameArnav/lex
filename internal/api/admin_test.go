@@ -299,8 +299,8 @@ func TestClientRemuxSettingRoundTrip(t *testing.T) {
 	}
 }
 
-// The dashboard's drill-downs list unmatched titles (with the folder they
-// were parsed from) and unreadable files (with the probe error), admins only.
+// The dashboard's drill-downs list unmatched titles (with the folder or file
+// they were parsed from) and unreadable files (with the probe error), admins only.
 func TestUnmatchedAndUnreadableLists(t *testing.T) {
 	s, h := securityServer(t)
 	admin, _ := s.St.CreateInitialAdmin("admin", "test-password-123")
@@ -313,6 +313,21 @@ func TestUnmatchedAndUnreadableLists(t *testing.T) {
 		`INSERT INTO items(id,library_id,kind,title,sort_title,path,meta_status,added_at,updated_at) VALUES(4,1,'movie','Pending','pending','/m/Pending',0,0,0)`,
 		`INSERT INTO files(id,item_id,library_id,path,size,mtime,added_at) VALUES(1,1,1,'/m/Dune (2021)/dune.mkv',1,1,0)`,
 		`INSERT INTO files(id,item_id,library_id,path,size,mtime,added_at,probe_error,probed_at,probe_attempts) VALUES(2,2,1,'/m/Blde Runer (1982)/br.mkv',5,1,0,'Invalid data found when processing input',100,3)`,
+		// Titles named by their file carry the scanner's grouping key as their
+		// path: a movie loose in the root, one of several in a shared folder,
+		// and a show built from loose episode files. A real folder with "#" in
+		// its name stays a folder.
+		`INSERT INTO items(id,library_id,kind,title,sort_title,path,meta_status,added_at,updated_at) VALUES(5,1,'movie','Loose','loose','/m#loose0',2,0,0)`,
+		`INSERT INTO files(id,item_id,library_id,path,size,mtime,added_at) VALUES(5,5,1,'/m/Loose.webm',1,1,0)`,
+		`INSERT INTO items(id,library_id,kind,title,sort_title,path,meta_status,added_at,updated_at) VALUES(6,1,'movie','Mixed','mixed','/m/Extras#mixed2001',2,0,0)`,
+		`INSERT INTO files(id,item_id,library_id,path,size,mtime,added_at) VALUES(6,6,1,'/m/Extras/Mixed 2001.mkv',1,1,0)`,
+		`INSERT INTO items(id,library_id,kind,title,sort_title,path,meta_status,added_at,updated_at) VALUES(7,1,'show','Nshow','nshow','/m#nshow',2,0,0)`,
+		`INSERT INTO items(id,library_id,kind,title,sort_title,path,show_id,season,episode,meta_status,added_at,updated_at) VALUES(8,1,'episode','Pilot','pilot','/m#nshow|S1E2',7,1,2,0,0,0)`,
+		`INSERT INTO items(id,library_id,kind,title,sort_title,path,show_id,season,episode,meta_status,added_at,updated_at) VALUES(9,1,'episode','Two','two','/m#nshow|S1E1',7,1,1,0,0,0)`,
+		`INSERT INTO files(id,item_id,library_id,path,size,mtime,added_at) VALUES(8,8,1,'/m/Nshow S01E02.mkv',1,1,0)`,
+		`INSERT INTO files(id,item_id,library_id,path,size,mtime,added_at) VALUES(9,9,1,'/m/Nshow S01E01.mkv',1,1,0)`,
+		`INSERT INTO items(id,library_id,kind,title,sort_title,path,meta_status,added_at,updated_at) VALUES(10,1,'movie','Fan','fan','/m/#1 Fan (2020)',2,0,0)`,
+		`INSERT INTO files(id,item_id,library_id,path,size,mtime,added_at) VALUES(10,10,1,'/m/#1 Fan (2020)/fan.mkv',1,1,0)`,
 	} {
 		if _, err := s.St.DB().Exec(q); err != nil {
 			t.Fatal(err)
@@ -326,8 +341,21 @@ func TestUnmatchedAndUnreadableLists(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &un); err != nil || w.Code != 200 {
 		t.Fatalf("unmatched: %d %s", w.Code, w.Body)
 	}
-	if len(un) != 2 || un[0].ItemID != 2 || un[0].Path != "Blde Runer (1982)" || un[0].Library != "Movies" || un[1].ItemID != 3 {
-		t.Fatalf("unmatched = %+v, want items 2 and 3 with their folder names", un)
+	want := map[int64]string{
+		2:  "Blde Runer (1982)",
+		3:  "Home Video",
+		5:  "Loose.webm",
+		6:  "Mixed 2001.mkv",
+		7:  "Nshow S01E01.mkv",
+		10: "#1 Fan (2020)",
+	}
+	if len(un) != len(want) || un[0].ItemID != 2 || un[0].Library != "Movies" {
+		t.Fatalf("unmatched = %+v, want items 2, 3, 5, 6, 7 and 10", un)
+	}
+	for _, u := range un {
+		if u.Path != want[u.ItemID] {
+			t.Errorf("item %d path = %q, want %q", u.ItemID, u.Path, want[u.ItemID])
+		}
 	}
 
 	w = adminRequest(t, h, tok, "GET", "/api/admin/stats/library/unreadable", "")
