@@ -214,3 +214,9 @@ func TestExpiredSessionRefusedBeforePrune(t *testing.T) {
 		t.Fatalf("device keys of an expired session = %v", keys)
 	}
 }
+
+func (s *Store) CountAdmins() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_admin=1`).Scan(&n)
+	return n, err
+}

@@ -34,10 +34,3 @@ func (t *Transcodes) Release(owner string) {
 	delete(t.held, owner)
 	t.mu.Unlock()
 }
-
-// Count returns the number of running transcodes.
-func (t *Transcodes) Count() int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.held)
-}

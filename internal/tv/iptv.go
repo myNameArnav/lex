@@ -210,13 +210,6 @@ var ErrSingleStream = errors.New("this is a single stream, not a list of channel
 // ErrNoChannels: a playlist with no http(s) channels in it.
 var ErrNoChannels = errors.New("no channels found: it isn't an M3U playlist of http(s) channels")
 
-// ReadPlaylist reads a playlist (up to 64 MB) and says what's wrong with
-// one that holds no channels.
-func ReadPlaylist(r io.Reader) ([]PlaylistEntry, error) {
-	entries, _, err := readPlaylist(r)
-	return entries, err
-}
-
 // readPlaylist reads an M3U playlist, or a channel API's answer with the
 // channels' guide programs (by guide id).
 func readPlaylist(r io.Reader) ([]PlaylistEntry, map[string][]GuideProgram, error) {

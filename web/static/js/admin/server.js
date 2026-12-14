@@ -126,7 +126,7 @@ export function transcodingSection() {
   let first = null;
   // With every method off nothing can play.
   const check = (d) => (!d.enableDirectPlay && !d.enableRemux && !d.enableTranscode ? ['Keep at least one playback method on', first] : null);
-  return configForm(({ draft, num, text, tg, bind, info }) => {
+  return configForm(({ draft, num, tg, info }) => {
     const encs = info.ffmpeg.encoders || [];
     const encOpts = [['libx264', `libx264 (software)${encs.includes('libx264') ? '' : ' (not available)'}`], ['h264_v4l2m2m', `h264_v4l2m2m (Raspberry Pi hardware)${encs.includes('h264_v4l2m2m') ? (info.ffmpeg.v4l2Device ? '' : ', no /dev/video11') : ', not in this ffmpeg'}`]];
     const direct = tg('enableDirectPlay', 'Direct Play', 'Send the original file untouched (range requests). Zero CPU.');

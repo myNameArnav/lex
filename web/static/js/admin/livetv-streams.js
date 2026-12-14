@@ -117,7 +117,7 @@ export function sourceDialog(sources, src, onSaved) {
   const url = input('url', { inputmode: 'url', placeholder: 'https://…/playlist.m3u, or a channel API address' });
   const guide = input('guideUrl', { inputmode: 'url', placeholder: 'Optional: https://…/guide.xml(.gz)' });
   // Each of the playlist and the guide is an address or an uploaded file.
-  const pick = (kind, input, fileKey, urlKey, accept, label) => {
+  const pick = (kind, input, fileKey, urlKey, accept) => {
     const status = h('span', { class: 'muted small', role: 'status' });
     const fileIn = h('input', { type: 'file', accept, hidden: true, onchange: async () => {
       const f = fileIn.files?.[0];
@@ -144,8 +144,8 @@ export function sourceDialog(sources, src, onSaved) {
     show();
     return h('div', { class: 'tv-src-pick' }, input, h('div', { class: 'row wrap' }, upBtn, clearBtn, status), fileIn);
   };
-  const playlistPick = pick('playlist', url, 'playlistFile', 'url', '.m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl', 'playlist');
-  const guidePick = pick('guide', guide, 'guideFile', 'guideUrl', '.xml,.xmltv,.gz,text/xml,application/xml,application/gzip', 'guide');
+  const playlistPick = pick('playlist', url, 'playlistFile', 'url', '.m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl');
+  const guidePick = pick('guide', guide, 'guideFile', 'guideUrl', '.xml,.xmltv,.gz,text/xml,application/xml,application/gzip');
   const saveBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => submit() }, src ? 'Save' : 'Add playlist');
   const submit = () => {
     errors.reset();

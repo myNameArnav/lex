@@ -221,7 +221,6 @@ func sleep(ctx context.Context, d time.Duration) {
 // ImageCache downloads remote artwork once and serves it from disk.
 type ImageCache struct {
 	Dir string
-	mu  sync.Mutex
 }
 
 func NewImageCache(dir string) *ImageCache {

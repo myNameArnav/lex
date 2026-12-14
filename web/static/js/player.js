@@ -211,7 +211,7 @@ export class Player {
       this.labelButton(this.fsBtn, fullscreen ? 'Exit fullscreen (f)' : 'Fullscreen (f)');
     };
     document.addEventListener('fullscreenchange', this.onFs);
-    this.onHide = () => this.sendStop(true);
+    this.onHide = () => this.sendStop();
     window.addEventListener('pagehide', this.onHide);
     this.onPop = () => this.close({ fromHistory: true });
     window.addEventListener('popstate', this.onPop);
@@ -1138,7 +1138,7 @@ export class Player {
     }
   }
 
-  sendStop(beacon) {
+  sendStop() {
     if (!this.sessionId || this.stopSent) return;
     this.stopSent = true;
     const body = { sessionId: this.sessionId, position: this.video.currentTime };
