@@ -41,3 +41,14 @@ test('the chosen version is remembered per item', () => {
   rememberFile(10, 1, files);
   assert.equal(JSON.parse(store.get('lex.versions'))[10], undefined);
 });
+
+test('an unreadable version gives way to a readable one', () => {
+  const files = [f(1, { unreadable: true }), f(2)];
+  assert.equal(chosenFile(20, files).id, 2);
+  rememberFile(20, 1, files);
+  assert.equal(chosenFile(20, files).id, 2);
+  // Every version unreadable: the usual choice, so the page can say why.
+  assert.equal(chosenFile(20, [f(1, { unreadable: true }), f(2, { unreadable: true })]).id, 1);
+  // The parts of a split film aren't alternatives: part 1 still comes first.
+  assert.equal(chosenFile(21, [f(3, { part: 1, unreadable: true }), f(4, { part: 2 })]).id, 3);
+});

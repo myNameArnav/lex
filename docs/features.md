@@ -34,6 +34,8 @@ needs a transcode everywhere.
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr webhooks trigger instant rescans.
 - Admins get a list of unmatched titles and unreadable files.
+- A file ffprobe can't read (damaged or still downloading) says so on its page
+  instead of offering Play, and stays out of Recently Added until it reads.
 
 ## Metadata
 
