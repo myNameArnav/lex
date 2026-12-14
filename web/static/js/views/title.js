@@ -11,6 +11,7 @@ import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { resumeHint } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -210,7 +211,7 @@ const personHref = (name) => `#/person?name=${encodeURIComponent(name)}`;
 function moreItems(it, d) {
   const items = [];
   if (d.files?.length) items.push({ label: 'Media info', icon: 'info', onClick: () => mediaInfoModal(d.files) });
-  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files))) });
+  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files)), it.userData?.position || 0) });
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   if (it.kind !== 'show' && ud.position > 0) {
@@ -254,9 +255,10 @@ function moreItems(it, d) {
 // copyStreamLink copies a signed link to the file for an outside player
 // (mpv, VLC, ...), the same link the phone view plays. The link is fetched
 // after the tap, so Safari gets it as a pending clipboard item: it only lets
-// a page write the clipboard from inside the tap.
-/** @param {fileView} file */
-async function copyStreamLink(file) {
+// a page write the clipboard from inside the tap. The player starts it at
+// 0:00, so the toast says where the viewer stopped (resumeAt, seconds).
+/** @param {fileView} file @param {number} resumeAt */
+async function copyStreamLink(file, resumeAt) {
   const url = api(`/api/files/${file.id}/link`, { method: 'POST' })
     .then((r) => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${r.query}`);
   try {
@@ -265,11 +267,11 @@ async function copyStreamLink(file) {
     } else {
       await navigator.clipboard.writeText(await url);
     }
-    toast('Stream link copied');
+    toast(resumeAt > 0 ? `Stream link copied. ${resumeHint(fmtTime(resumeAt))}` : 'Stream link copied');
   } catch {
     let u;
     try { u = await url; } catch (err) { toast(err.message, 'error'); return; }
-    window.prompt('Copy the stream link:', u);
+    window.prompt(resumeAt > 0 ? `Copy the stream link. ${resumeHint(fmtTime(resumeAt))}` : 'Copy the stream link:', u);
   }
 }
 
