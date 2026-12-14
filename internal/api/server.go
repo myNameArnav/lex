@@ -165,6 +165,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/tv/{id}/stream/info", u(s.liveTV(s.tvStreamInfo)))
 	mux.Handle("POST /api/playback/plan", u(s.plan))
 	mux.Handle("POST /api/items/{id}/compat", u(s.itemCompat))
+	mux.Handle("GET /api/playback/slots", u(s.slots))
 	mux.Handle("POST /api/playback/progress", u(s.progress))
 	mux.Handle("POST /api/playback/stop", u(s.stopPlayback))
 	mux.Handle("POST /api/playback/event", u(s.playbackEvent))

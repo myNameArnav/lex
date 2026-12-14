@@ -54,6 +54,8 @@
 .p-error { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.7); z-index: 5; }
 .p-error > div { max-width: 520px; text-align: center; padding: 20px; display: grid; gap: 14px; justify-items: center; }
 .p-error .row { justify-content: center; }
+.p-wait-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.p-wait-list li { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
 /* Subtitles would overlap the message and its buttons. */
 .p-error .p-err-details { position: relative; font-size: 13px; }
 .p-error .p-err-details summary { list-style: none; cursor: pointer; color: rgba(255,255,255,.6); padding: 4px 8px; border-radius: 6px; }

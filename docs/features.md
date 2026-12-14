@@ -98,7 +98,10 @@ needs a transcode everywhere.
 ## Raspberry Pi
 
 - Hardware HEVC decoding and H.264 encoding when available.
-- Transcode limits you control.
+- Transcode limits you control. When every slot is busy, a new video that
+  needs converting waits on a "Waiting for the server" screen and starts on
+  its own once a slot frees up. Admins see who holds the slots and can stop
+  one from there.
 - Optional SSD cache that copies what you're watching off a slow hard drive.
   The copy starts at the play position, playback switches to it once it's
   ahead, and it pauses while another stream waits on the drive.
