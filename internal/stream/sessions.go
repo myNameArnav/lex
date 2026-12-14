@@ -194,9 +194,7 @@ func (m *Manager) Open(s *Session) (*Session, error) {
 		if s.AuthToken != "" {
 			old.AuthToken = s.AuthToken
 		}
-		if s.File != nil {
-			old.File = s.File
-		}
+		old.File = s.File
 		old.LastSeen = now.Unix()
 		return old, nil
 	}

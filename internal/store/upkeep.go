@@ -18,36 +18,10 @@ func (s *Store) DeleteLibraryItems(libID int64) error {
 
 // EpisodeIDs lists the episodes below a show or season.
 func (s *Store) EpisodeIDs(id int64) ([]int64, error) {
-	rows, err := s.db.Query(`SELECT id FROM items WHERE kind='episode' AND (parent_id=? OR show_id=?)`, id, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int64
-	for rows.Next() {
-		var x int64
-		if err := rows.Scan(&x); err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return queryAll(s.db, scanOne[int64], `SELECT id FROM items WHERE kind='episode' AND (parent_id=? OR show_id=?)`, id, id)
 }
 
 // ItemTitles lists every title and original title in the library.
 func (s *Store) ItemTitles() ([]string, error) {
-	rows, err := s.db.Query(`SELECT title FROM items UNION SELECT original_title FROM items WHERE original_title != ''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return queryAll(s.db, scanOne[string], `SELECT title FROM items UNION SELECT original_title FROM items WHERE original_title != ''`)
 }
