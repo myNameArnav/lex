@@ -874,6 +874,7 @@ export interface fileView {
   part?: number;
   subtitles: Stream[];
   cached: boolean;
+  unreadable?: boolean;
   id: number;
   itemId: number;
   libraryId: number;

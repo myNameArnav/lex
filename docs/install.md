@@ -22,6 +22,7 @@ use `-addr :8420` for LAN access behind a firewall, and read
 | `-debug` | `LEX_DEBUG=1` | off |
 | `-version`, `-healthcheck` | — | print version / probe the server and exit |
 | `-restore <file>` | — | replace the database with a backup and exit (stop lex first) |
+| `-reset-password <user>` | — | set a new password for an account, sign out its devices and exit (stop lex first) |
 
 ## Docker
 
@@ -82,3 +83,18 @@ trigger -s block -c change`, then check the scheduler file again. Leave SSDs on
 their default.
 
 See [backups](backups.md) for backing up and restoring the database.
+
+## Lost the admin password
+
+Stop lex, then run `lex -data <data> -reset-password <user>` on the host. It
+asks for the new password twice without showing it (or reads it from the first
+line of stdin), signs out every device of that account, and exits; start lex
+again and sign in. An unknown name lists the accounts. Run it as the user lex
+runs as, so the database files keep their owner. With the container image:
+
+```sh
+docker stop lex
+docker run --rm -it --user 1000:1000 -v lex-data:/data \
+  ghcr.io/mynamearnav/lex:latest -reset-password admin
+docker start lex
+```

@@ -26,6 +26,8 @@ import (
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
+
+	"lex/internal/meta"
 )
 
 // Channel logos come from IPTV playlists, on hosts the page's security
@@ -266,19 +268,10 @@ var logoClient = &http.Client{
 	},
 }
 
-// cgnat is 100.64.0.0/10 (RFC 6598): carrier NAT and Tailscale addresses,
-// which net.IP counts as global but which reach other machines on the
-// tailnet or the ISP's network, so they're treated like private ones.
-var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
-
+// logoIPAllowed: public addresses, and LAN ones (as meta.LANIP) when the
+// logo's source is itself on the LAN.
 func logoIPAllowed(ip net.IP, private bool) bool {
-	switch {
-	case ip.IsLoopback(), ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsUnspecified(), ip.IsMulticast(), !ip.IsGlobalUnicast() && !ip.IsPrivate():
-		return false
-	case ip.IsPrivate(), cgnat.Contains(ip):
-		return private
-	}
-	return true
+	return meta.PublicIP(ip) || private && meta.LANIP(ip)
 }
 
 func dialLogo(ctx context.Context, network, address string) (net.Conn, error) {

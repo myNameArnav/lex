@@ -422,7 +422,7 @@ type UnmatchedTitle struct {
 	Kind       string `json:"kind"`
 	Title      string `json:"title"`
 	Year       int    `json:"year"`
-	Path       string `json:"path"` // the folder (or file) the title was parsed from
+	Path       string `json:"path"` // the folder the title was parsed from, or the file for titles named by their file
 	Library    string `json:"library"`
 	MetaStatus int    `json:"metaStatus"`
 }
@@ -430,7 +430,11 @@ type UnmatchedTitle struct {
 // UnmatchedTitles lists the movies and shows without a metadata match,
 // alphabetically: the ones Settings → Metadata's "Retry unmatched" retries.
 func (s *Store) UnmatchedTitles() ([]UnmatchedTitle, error) {
-	rows, err := s.db.Query(`SELECT i.id,i.kind,i.title,i.year,i.path,COALESCE(l.name,''),i.meta_status
+	// file is the title's first file (a show's first episode file). Titles
+	// named by their file have a grouping key, not a folder, in items.path.
+	rows, err := s.db.Query(`SELECT i.id,i.kind,i.title,i.year,i.path,COALESCE(l.name,''),i.meta_status,
+			COALESCE((SELECT MIN(f.path) FROM files f WHERE f.item_id=i.id),
+				(SELECT MIN(f.path) FROM files f JOIN items e ON e.id=f.item_id WHERE e.show_id=i.id),'')
 		FROM items i LEFT JOIN libraries l ON l.id=i.library_id
 		WHERE i.kind IN ('movie','show') AND i.meta_status IN (?,?) ORDER BY i.sort_title LIMIT 1000`, MetaNotFound, MetaLocal)
 	if err != nil {
@@ -440,8 +444,12 @@ func (s *Store) UnmatchedTitles() ([]UnmatchedTitle, error) {
 	out := []UnmatchedTitle{}
 	for rows.Next() {
 		var t UnmatchedTitle
-		if err := rows.Scan(&t.ItemID, &t.Kind, &t.Title, &t.Year, &t.Path, &t.Library, &t.MetaStatus); err != nil {
+		var file string
+		if err := rows.Scan(&t.ItemID, &t.Kind, &t.Title, &t.Year, &t.Path, &t.Library, &t.MetaStatus, &file); err != nil {
 			return nil, err
+		}
+		if file != "" && !strings.HasPrefix(file, t.Path+string(filepath.Separator)) {
+			t.Path = file
 		}
 		out = append(out, t)
 	}
