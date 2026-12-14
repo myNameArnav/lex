@@ -165,6 +165,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/tv/{id}/stream/info", u(s.liveTV(s.tvStreamInfo)))
 	mux.Handle("POST /api/playback/plan", u(s.plan))
 	mux.Handle("POST /api/items/{id}/compat", u(s.itemCompat))
+	mux.Handle("GET /api/playback/slots", u(s.slots))
 	mux.Handle("POST /api/playback/progress", u(s.progress))
 	mux.Handle("POST /api/playback/stop", u(s.stopPlayback))
 	mux.Handle("POST /api/playback/event", u(s.playbackEvent))
@@ -507,21 +508,11 @@ func (s *Server) clientIP(r *http.Request) string {
 }
 
 func (s *Server) isRemote(ipStr string) bool {
-	ip := net.ParseIP(ipStr)
-	if ip == nil {
-		return true
-	}
-	for _, c := range strings.Split(s.St.Config().LocalNetworks, ",") {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		if _, n, err := net.ParseCIDR(c); err == nil && n.Contains(ip) {
-			return false
-		}
-	}
-	return true
+	return !inCIDRs(s.St.Config().LocalNetworks, net.ParseIP(ipStr))
 }
+
+// remote reports whether r comes from outside the local networks.
+func (s *Server) remote(r *http.Request) bool { return s.isRemote(s.clientIP(r)) }
 
 func (s *Server) isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || (s.trustedProxy(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
@@ -538,10 +529,33 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeErrJSON(w, code, map[string]any{"error": msg})
+}
+
+// writeErrJSON sends an error whose body says more than the message, such
+// as a code the client words it by.
+func writeErrJSON(w http.ResponseWriter, code int, body map[string]any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	json.NewEncoder(w).Encode(body)
+}
+
+// nonNil is v, or an empty slice for nil, so it encodes as [] not null.
+func nonNil[T any](v []T) []T {
+	if v == nil {
+		return []T{}
+	}
+	return v
+}
+
+// writeList answers a list lookup: 500 if it failed, else the list.
+func writeList[T any](w http.ResponseWriter, v []T, err error) {
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, nonNil(v))
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -573,6 +587,22 @@ func notFoundOr500(w http.ResponseWriter, err error) {
 		return
 	}
 	writeErr(w, 500, err.Error())
+}
+
+// userErr is a request the server won't carry out; it says why.
+type userErr string
+
+func (e userErr) Error() string { return string(e) }
+
+// writeUserErr answers a failed change: 400 with the reason for a userErr,
+// 404 for something missing, else 500.
+func writeUserErr(w http.ResponseWriter, err error) {
+	var bad userErr
+	if errors.As(err, &bad) {
+		writeErr(w, 400, string(bad))
+		return
+	}
+	notFoundOr500(w, err)
 }
 
 // ---- static files ----
@@ -904,7 +934,7 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+	if acceptsGzip(r) {
 		if gz := s.assetGzip(a); gz != nil {
 			h.Set("Content-Encoding", "gzip")
 			h.Set("Content-Length", strconv.Itoa(len(gz)))

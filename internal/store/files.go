@@ -110,7 +110,40 @@ type File struct {
 	Extra string `json:"extra,omitempty"`
 }
 
+// Source says where background work (subtitle extraction, seek previews,
+// intro fingerprints) reads a file from, and whether it may now.
+type Source struct {
+	// Resolve maps a file to the path to read (e.g. an SSD cache copy);
+	// nil reads the file itself.
+	Resolve func(*File) string
+	// Busy reports playback in progress. Background work then only reads
+	// files Resolve finds elsewhere, leaving the hard drive to playback.
+	Busy func() bool
+}
+
+// Path is the path to read f from.
+func (s Source) Path(f *File) string {
+	if s.Resolve != nil {
+		return s.Resolve(f)
+	}
+	return f.Path
+}
+
+// CanRun reports whether background work may read f now.
+func (s Source) CanRun(f *File) bool {
+	return s.Busy == nil || !s.Busy() || s.Path(f) != f.Path
+}
+
+// Unreadable reports that ffprobe couldn't read the file and it has no media
+// info from an earlier probe: it can't play until a probe succeeds.
+func (f *File) Unreadable() bool { return f.ProbeError != "" && f.Info == nil }
+
 const fileCols = `id,item_id,library_id,path,size,mtime,container,duration,bitrate,width,height,vcodec,acodec,hdr,info,probed_at,probe_error,added_at,extra`
+
+// fileColsNoInfo is fileCols without the probe JSON (Info stays nil), for
+// lists that don't need the streams: decoding it for every file is most of
+// the cost of reading a big library.
+const fileColsNoInfo = `id,item_id,library_id,path,size,mtime,container,duration,bitrate,width,height,vcodec,acodec,hdr,'',probed_at,probe_error,added_at,extra`
 
 func scanFile(r scanner) (*File, error) {
 	f := &File{}
@@ -127,20 +160,7 @@ func scanFile(r scanner) (*File, error) {
 }
 
 func (s *Store) queryFiles(q string, args ...any) ([]*File, error) {
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*File
-	for rows.Next() {
-		f, err := scanFile(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+	return queryAll(s.db, scanFile, q, args...)
 }
 
 func (s *Store) File(id int64) (*File, error) {
@@ -156,6 +176,20 @@ func (s *Store) ItemFiles(itemID int64) ([]*File, error) {
 	return s.queryFiles(`SELECT `+fileCols+` FROM files WHERE item_id=? AND extra='' ORDER BY height DESC, size DESC`, itemID)
 }
 
+// FirstEpisodeFile returns a file of a show's first episode (specials
+// last), for artwork grabbed from the video. nil when it has none.
+func (s *Store) FirstEpisodeFile(showID int64) (*File, error) {
+	fs, err := s.queryFiles(`SELECT `+fileCols+` FROM files WHERE extra='' AND item_id=(
+		SELECT e.id FROM items e WHERE e.show_id=? AND e.kind='episode'
+			AND EXISTS (SELECT 1 FROM files f WHERE f.item_id=e.id AND f.extra='')
+		ORDER BY e.season=0, e.season, e.episode, e.id LIMIT 1)
+		ORDER BY height DESC, size DESC LIMIT 1`, showID)
+	if err != nil || len(fs) == 0 {
+		return nil, err
+	}
+	return fs[0], nil
+}
+
 // ItemExtras returns the local extras (trailers, featurettes, ...) of a
 // movie or show, by type and then name.
 func (s *Store) ItemExtras(itemID int64) ([]*File, error) {
@@ -169,8 +203,9 @@ func (s *Store) SetExtra(fileID, itemID int64, kind string) error {
 	return err
 }
 
+// LibraryFiles returns a library's files, without their Info.
 func (s *Store) LibraryFiles(libID int64) ([]*File, error) {
-	return s.queryFiles(`SELECT `+fileCols+` FROM files WHERE library_id=?`, libID)
+	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE library_id=?`, libID)
 }
 
 // OtherLibraryFiles maps the paths of files inside roots that belong to a
@@ -183,21 +218,16 @@ func (s *Store) OtherLibraryFiles(libID int64, roots []string) (map[string]strin
 		// Paths under root sort between "root/" and "root0" ('0' follows
 		// '/'), so the files.path index finds them.
 		dir := strings.TrimSuffix(root, "/")
-		rows, err := s.db.Query(`SELECT f.path, l.name FROM files f JOIN libraries l ON l.id=f.library_id
-			WHERE f.library_id<>? AND f.path>? AND f.path<?`, libID, dir+"/", dir+"0")
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		err := queryEach(s.db, `SELECT f.path, l.name FROM files f JOIN libraries l ON l.id=f.library_id
+			WHERE f.library_id<>? AND f.path>? AND f.path<?`, []any{libID, dir + "/", dir + "0"}, func(r *sql.Rows) error {
 			var p, name string
-			if err := rows.Scan(&p, &name); err != nil {
-				rows.Close()
-				return nil, err
+			if err := r.Scan(&p, &name); err != nil {
+				return err
 			}
 			out[p] = name
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
+			return nil
+		})
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -207,6 +237,17 @@ func (s *Store) OtherLibraryFiles(libID int64, roots []string) (map[string]strin
 // AllFiles returns every title's files (not extras).
 func (s *Store) AllFiles() ([]*File, error) {
 	return s.queryFiles(`SELECT ` + fileCols + ` FROM files WHERE extra=''`)
+}
+
+// VideoFiles returns the probed title files (not extras) at least
+// minDuration seconds long that have a video stream, without their Info
+// (File loads it).
+func (s *Store) VideoFiles(minDuration float64) ([]*File, error) {
+	// vcodec is the first video stream's codec, so the JSON is only read
+	// for files without one (audio only, or a codec ffprobe can't name).
+	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE extra='' AND info<>'' AND duration>=?
+		AND (vcodec<>'' OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(info) THEN info ELSE '{}' END, '$.streams') s
+			WHERE json_extract(s.value, '$.type')='video'))`, minDuration)
 }
 
 // Failed probes are retried with a growing delay (1h, 2h, 4h, ... up to a
@@ -254,38 +295,30 @@ func (s *Store) MarkFileChanged(id, size, mtime int64) error {
 // FileMtimes maps every file id to its mtime (what derived files such as
 // subtitle conversions and seek previews are keyed on).
 func (s *Store) FileMtimes() (map[int64]int64, error) {
-	rows, err := s.db.Query(`SELECT id,mtime FROM files`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[int64]int64{}
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT id,mtime FROM files`, nil, func(r *sql.Rows) error {
 		var id, mtime int64
-		if err := rows.Scan(&id, &mtime); err != nil {
-			return nil, err
+		if err := r.Scan(&id, &mtime); err != nil {
+			return err
 		}
 		out[id] = mtime
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // ItemIDs returns the ids of all items.
 func (s *Store) ItemIDs() (map[int64]bool, error) {
-	rows, err := s.db.Query(`SELECT id FROM items`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[int64]bool{}
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT id FROM items`, nil, func(r *sql.Rows) error {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		if err := r.Scan(&id); err != nil {
+			return err
 		}
 		out[id] = true
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // MoveFile re-points a file at another item (its name or folder now parses
@@ -422,24 +455,14 @@ func (s *Store) AddHistory(h *HistoryEntry) error {
 func (s *Store) History(limit, offset int) ([]HistoryEntry, error) {
 	// history.title is the show for episodes; the episode comes from items,
 	// so older rows get it too.
-	rows, err := s.db.Query(`SELECT h.id,h.user_id,h.user_name,h.item_id,h.title,
+	return queryAll(s.db, func(r scanner) (h HistoryEntry, err error) {
+		err = r.Scan(&h.ID, &h.UserID, &h.UserName, &h.ItemID, &h.Title, &h.Subtitle, &h.FileID, &h.StartedAt, &h.EndedAt, &h.Watched, &h.Method, &h.Reasons,
+			&h.Client, &h.IP, &h.Remote, &h.Bytes, &h.VideoOut, &h.AudioOut, &h.BufferEvents, &h.BufferSeconds)
+		return h, err
+	}, `SELECT h.id,h.user_id,h.user_name,h.item_id,h.title,
 		CASE WHEN i.kind='episode' THEN 'S' || i.season || ' E' || i.episode || CASE WHEN i.episode_end > i.episode THEN '–' || i.episode_end ELSE '' END || ' · ' || i.title ELSE '' END,
 		h.file_id,h.started_at,h.ended_at,h.watched,h.method,h.reasons,h.client,h.ip,h.remote,h.bytes,h.video_out,h.audio_out,h.buffer_events,h.buffer_seconds
 		FROM history h LEFT JOIN items i ON i.id = h.item_id ORDER BY h.started_at DESC, h.id DESC LIMIT ? OFFSET ?`, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []HistoryEntry
-	for rows.Next() {
-		var h HistoryEntry
-		if err := rows.Scan(&h.ID, &h.UserID, &h.UserName, &h.ItemID, &h.Title, &h.Subtitle, &h.FileID, &h.StartedAt, &h.EndedAt, &h.Watched, &h.Method, &h.Reasons,
-			&h.Client, &h.IP, &h.Remote, &h.Bytes, &h.VideoOut, &h.AudioOut, &h.BufferEvents, &h.BufferSeconds); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }
 
 // PruneHistory deletes plays that started more than days days ago and

@@ -34,11 +34,15 @@ needs a transcode everywhere.
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr webhooks trigger instant rescans.
 - Admins get a list of unmatched titles and unreadable files.
+- A file ffprobe can't read (damaged or still downloading) says so on its page
+  instead of offering Play, and stays out of Recently Added until it reads.
 
 ## Metadata
 
 - TMDB (free key), TVmaze for shows, or a local Radarr.
-- Artwork is cached and served by lex.
+- Artwork is cached and served by lex. Titles no provider knows (home videos,
+  obscure releases) get a frame of the video as backdrop and a crop of it as
+  poster (Settings › Metadata › Generate missing thumbnails and artwork).
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
 - **Edit details** (admins, ⋯ on a movie or show, or Edit in the unmatched
@@ -67,6 +71,8 @@ needs a transcode everywhere.
   another player app, which decodes HEVC, DTS, ASS and PGS itself, so the server
   just sends bytes.
 - The link is signed and stops working when that device is signed out.
+- On Android, Play can start the player where you stopped. A shared or copied
+  link starts at 0:00, so the page says where you stopped instead.
 
 ## Subtitles
 
@@ -103,7 +109,10 @@ needs a transcode everywhere.
 ## Raspberry Pi
 
 - Hardware HEVC decoding and H.264 encoding when available.
-- Transcode limits you control.
+- Transcode limits you control. When every slot is busy, a new video that
+  needs converting waits on a "Waiting for the server" screen and starts on
+  its own once a slot frees up. Admins see who holds the slots and can stop
+  one from there.
 - Optional SSD cache that copies what you're watching off a slow hard drive.
   The copy starts at the play position, playback switches to it once it's
   ahead, and it pauses while another stream waits on the drive.

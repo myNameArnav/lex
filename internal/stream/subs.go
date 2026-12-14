@@ -32,11 +32,10 @@ type Subs struct {
 	log     *logx.Logger
 	mu      sync.Mutex
 	flight  map[string]*extraction
-	// Resolve maps a file to the path to read (e.g. an SSD cache copy).
-	Resolve func(*store.File) string
-	// Busy reports playback in progress; background extraction (Prefetch,
-	// Index) then leaves the hard drive alone (see subs_background.go).
-	Busy func() bool
+	// Source resolves the path to read; while it's Busy, background
+	// extraction (Prefetch, Index) leaves the hard drive alone (see
+	// subs_background.go).
+	store.Source
 
 	indexQ     map[int64]*store.File // guarded by mu
 	indexOrder []int64
@@ -128,10 +127,7 @@ func (s *Subs) Fonts(ctx context.Context, f *store.File) (string, []string, erro
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		src := f.Path
-		if s.Resolve != nil {
-			src = s.Resolve(f)
-		}
+		src := s.Path(f)
 		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		fonts, err := s.fontAttachments(cctx, src)
@@ -385,6 +381,21 @@ func (s *Subs) run(ctx context.Context, key string, fn func() error) error {
 	}
 }
 
+// wait waits up to d for e to finish. done reports that it did; err is
+// its error, or ctx's if ctx ended first.
+func (e *extraction) wait(ctx context.Context, d time.Duration) (done bool, err error) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-e.done:
+		return true, e.err
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-t.C:
+		return false, nil
+	}
+}
+
 // start begins fn under key unless it's already running.
 func (s *Subs) start(key string, fn func() error) *extraction {
 	s.mu.Lock()
@@ -482,17 +493,10 @@ func (s *Subs) Serve(ctx context.Context, f *store.File, idx int, format string,
 		return finish()
 	}
 	e := s.extractNow(f)
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case <-e.done:
-		if e.err != nil {
-			return "", nil, e.err
-		}
+	if done, err := e.wait(ctx, wait); err != nil {
+		return "", nil, err
+	} else if done {
 		return finish()
-	case <-ctx.Done():
-		return "", nil, ctx.Err()
-	case <-t.C:
 	}
 	// Still extracting: hand out the complete part of what's there.
 	for {
@@ -513,15 +517,10 @@ func (s *Subs) Serve(ctx context.Context, f *store.File, idx int, format string,
 			return "", []byte("WEBVTT\n\n"), nil
 		}
 		// The ASS header arrives with the first subtitle event.
-		select {
-		case <-e.done:
-			if e.err != nil {
-				return "", nil, e.err
-			}
+		if done, err := e.wait(ctx, 500*time.Millisecond); err != nil {
+			return "", nil, err
+		} else if done {
 			return finish()
-		case <-ctx.Done():
-			return "", nil, ctx.Err()
-		case <-time.After(500 * time.Millisecond):
 		}
 	}
 }
@@ -556,10 +555,7 @@ func cutAt(b []byte, sep string) []byte {
 // lowest CPU and I/O priority, and stopped (proc.ErrYielded) as soon as
 // yield reports that playback needs the disk. Cancelling ctx stops it too.
 func (s *Subs) extractAll(ctx context.Context, f *store.File, yield func() bool) error {
-	src := f.Path
-	if s.Resolve != nil {
-		src = s.Resolve(f)
-	}
+	src := s.Path(f)
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-i", src}
 	type out struct{ tmp, dst string }
 	var outs []out

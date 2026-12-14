@@ -181,15 +181,15 @@ func TestPlaybackGate(t *testing.T) {
 	pollEvery = 10 * time.Millisecond
 	var busy atomic.Bool
 	busy.Store(true)
-	d := &Detector{Busy: busy.Load, Resolve: func(f *store.File) string {
+	d := &Detector{Source: store.Source{Busy: busy.Load, Resolve: func(f *store.File) string {
 		if f.ID == 2 {
 			return "/ssd/2.mkv"
 		}
 		return f.Path
-	}}
+	}}}
 	hdd, ssd := &store.File{ID: 1, Path: "/hdd/1.mkv"}, &store.File{ID: 2, Path: "/hdd/2.mkv"}
-	if d.canRun(hdd) || !d.canRun(ssd) {
-		t.Fatalf("busy: canRun(hdd)=%v canRun(ssd)=%v", d.canRun(hdd), d.canRun(ssd))
+	if d.CanRun(hdd) || !d.CanRun(ssd) {
+		t.Fatalf("busy: CanRun(hdd)=%v CanRun(ssd)=%v", d.CanRun(hdd), d.CanRun(ssd))
 	}
 	go func() {
 		time.Sleep(50 * time.Millisecond)
@@ -221,7 +221,7 @@ func TestQuietGate(t *testing.T) {
 	s := quiet.Settings{Enabled: true, Start: clock(2), End: clock(3), Timezone: "UTC"}
 	var busy atomic.Bool
 	busy.Store(true)
-	d := &Detector{Busy: busy.Load, kick: make(chan struct{}, 1),
+	d := &Detector{Source: store.Source{Busy: busy.Load}, kick: make(chan struct{}, 1),
 		Gate: &quiet.Gate{Settings: func() quiet.Settings { return s }, Busy: busy.Load}}
 	if d.quietOK() {
 		t.Fatal("outside quiet hours: run should wait")
@@ -254,7 +254,7 @@ func TestQuietGate(t *testing.T) {
 		t.Fatal("still waiting after Detect now")
 	}
 	// ...but a file on the hard drive still waits for playback to end.
-	if d.canRun(&store.File{ID: 1, Path: "/hdd/1.mkv"}) {
+	if d.CanRun(&store.File{ID: 1, Path: "/hdd/1.mkv"}) {
 		t.Fatal("Detect now must not skip the playback yield")
 	}
 }
