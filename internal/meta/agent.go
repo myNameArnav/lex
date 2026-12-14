@@ -150,6 +150,7 @@ func (a *Agent) Run(ctx context.Context) {
 			}
 			a.bump(ok)
 		}
+		a.refreshStaleGuides(ctx)
 		a.mu.Lock()
 		again := a.queued
 		a.queued = false
@@ -457,6 +458,95 @@ type showSource interface {
 	EpisodesByDate(ctx context.Context, id string, dates []string) (map[string]EpisodeMeta, error)
 }
 
+// guideSource is a showSource that can list a show's whole episode guide.
+type guideSource interface {
+	// Guide lists the show's regular episodes, specials left out. known
+	// holds seasons already fetched, which needn't be fetched again.
+	Guide(ctx context.Context, id string, known map[int]*SeasonMeta) ([]EpisodeMeta, error)
+}
+
+// refreshGuide fetches and stores a matched show's episode guide, which
+// the show page compares with the library for missing and coming episodes.
+func (a *Agent) refreshGuide(ctx context.Context, show *store.Item, src showSource, id string, known map[int]*SeasonMeta) error {
+	gs, ok := src.(guideSource)
+	key := store.GuideSource(show.ProviderIDs)
+	if !ok || key == "" || id == "" {
+		return nil
+	}
+	eps, err := gs.Guide(ctx, id, known)
+	if err != nil {
+		return err
+	}
+	out := make([]store.GuideEpisode, 0, len(eps))
+	for _, e := range eps {
+		out = append(out, store.GuideEpisode{Season: e.Season, Episode: e.Episode, Title: e.Title, AirDate: e.Premiere})
+	}
+	return a.st.SetShowGuide(show.ID, key, out)
+}
+
+// guideBatch caps the guides one agent run refreshes, so a large library's
+// first run after an upgrade is spread over a few.
+const guideBatch = 200
+
+// guideDue reports whether a show's episode guide should be fetched again:
+// it has none from its current match, or it's a day old while the show has
+// episodes from the last three months or announced ones, else a week old
+// (for a new season being announced).
+func guideDue(g store.GuideState, now time.Time) bool {
+	key := store.GuideSource(g.ProviderIDs)
+	if key == "" {
+		return false
+	}
+	if g.Source != key || g.FetchedAt == 0 {
+		return true
+	}
+	age := time.Duration(now.Unix()-g.FetchedAt) * time.Second
+	// A few hours' slack, so the daily run never just misses one.
+	if g.LastAir >= now.AddDate(0, 0, -90).Format("2006-01-02") {
+		return age >= 20*time.Hour
+	}
+	return age >= 7*24*time.Hour-4*time.Hour
+}
+
+// refreshStaleGuides refreshes the episode guides that are due, oldest first.
+func (a *Agent) refreshStaleGuides(ctx context.Context) {
+	states, err := a.st.GuideStates()
+	if err != nil {
+		a.log.Warnf("metadata: episode guides: %v", err)
+		return
+	}
+	n := 0
+	for _, g := range states {
+		if ctx.Err() != nil || n >= guideBatch {
+			return
+		}
+		if !guideDue(g, time.Now()) {
+			continue
+		}
+		show, err := a.st.Item(g.ShowID)
+		if err != nil {
+			continue
+		}
+		src, id := a.showSource(show)
+		if src == nil {
+			continue // its provider is turned off
+		}
+		n++
+		a.mu.Lock()
+		a.status.Current = show.Title
+		a.mu.Unlock()
+		err = a.refreshGuide(ctx, show, src, id, nil)
+		// Episode lists are cached for a run's season lookups; these
+		// are only needed once.
+		a.tvmaze.ResetCache()
+		if err != nil && !errors.Is(err, ErrNoMatch) {
+			// Most likely offline: the rest would fail the same way.
+			a.log.Warnf("metadata %q: episode guide: %v", show.Title, err)
+			return
+		}
+	}
+}
+
 var reDatedKey = regexp.MustCompile(`\|D(\d{4})-(\d{2})-(\d{2})$`)
 
 // unplacedDate returns the air date of a date-named episode the scanner
@@ -655,6 +745,7 @@ func (a *Agent) refreshChildren(ctx context.Context, show *store.Item, pendingOn
 		}
 	}
 	sort.Slice(seasons, func(i, j int) bool { return seasons[i].Season < seasons[j].Season })
+	known := map[int]*SeasonMeta{}
 	for _, season := range seasons {
 		eps := bySeason[season.ID]
 		if pendingOnly {
@@ -689,6 +780,7 @@ func (a *Agent) refreshChildren(ctx context.Context, show *store.Item, pendingOn
 			poster = localSeasonArt(show.Path, season.Season)
 		}
 		if sm != nil {
+			known[season.Season] = sm
 			if sm.Title != "" {
 				season.Title = sm.Title
 			}
@@ -746,6 +838,13 @@ func (a *Agent) refreshChildren(ctx context.Context, show *store.Item, pendingOn
 			if err := a.save(e, g); errors.Is(err, errSuperseded) {
 				return err
 			}
+		}
+	}
+	// A match or refresh also renews the episode guide; the seasons on
+	// disk were just fetched, so only the others are.
+	if !pendingOnly && src != nil {
+		if err := a.refreshGuide(ctx, show, src, id, known); err != nil && !errors.Is(err, ErrNoMatch) {
+			a.log.Warnf("metadata %q: episode guide: %v", show.Title, err)
 		}
 	}
 	return fetchErr

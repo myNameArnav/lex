@@ -83,3 +83,29 @@ func TestListResponsesAreCards(t *testing.T) {
 		t.Errorf("detail: %s", body)
 	}
 }
+
+// A show's missing episodes come from its guide once it has one from its
+// current match; other kinds are refused.
+func TestMissingEpisodesEndpoint(t *testing.T) {
+	s, h := cacheServer(t)
+	token := tvLibrary(t, s)
+	var m MissingEpisodes
+	if code := getJSON(t, h, token, "/api/items/2/missing", &m); code != 200 || m.Guide || len(m.Episodes) != 0 {
+		t.Fatalf("no guide: %d %+v", code, m)
+	}
+	show, _ := s.St.Item(2)
+	show.ProviderIDs = map[string]string{"tmdb": "3", "source": "tmdb"}
+	show.MetaStatus = store.MetaMatched
+	s.St.SaveMetadata(show)
+	// Show 2 has S01E01-E03 (items 6-8); the guide adds E04 and season 2.
+	guide := []store.GuideEpisode{{Season: 1, Episode: 1}, {Season: 1, Episode: 2}, {Season: 1, Episode: 3}, {Season: 1, Episode: 4, Title: "Four", AirDate: "2024-02-01"}, {Season: 2, Episode: 1}}
+	if err := s.St.SetShowGuide(2, "tmdb:3", guide); err != nil {
+		t.Fatal(err)
+	}
+	if code := getJSON(t, h, token, "/api/items/2/missing", &m); code != 200 || !m.Guide || len(m.Episodes) != 2 || m.Episodes[0].Title != "Four" || m.Episodes[1].Season != 2 {
+		t.Fatalf("with a guide: %d %+v", code, m)
+	}
+	if code := getJSON(t, h, token, "/api/items/6/missing", &m); code != 400 {
+		t.Errorf("episode: %d, want 400", code)
+	}
+}

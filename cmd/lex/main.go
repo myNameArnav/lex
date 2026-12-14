@@ -260,6 +260,9 @@ func main() {
 					srv.SweepDerived()
 				}
 				st.Optimize()
+				// Renews show episode guides that are due (new air dates,
+				// newly announced seasons) and retries pending matches.
+				agent.Trigger()
 			}
 		}
 	}()

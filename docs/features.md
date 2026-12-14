@@ -42,6 +42,9 @@ needs a transcode everywhere.
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
 - Search covers titles and people.
+- Show pages list missing episodes (dimmed) and upcoming ones with their air
+  date, from the show's TMDB or TVmaze episode guide (renewed daily for airing
+  shows). Specials are left out; turn it off in Settings → Interface.
 
 ## Player
 
