@@ -381,6 +381,21 @@ func (s *Subs) run(ctx context.Context, key string, fn func() error) error {
 	}
 }
 
+// wait waits up to d for e to finish. done reports that it did; err is
+// its error, or ctx's if ctx ended first.
+func (e *extraction) wait(ctx context.Context, d time.Duration) (done bool, err error) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-e.done:
+		return true, e.err
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-t.C:
+		return false, nil
+	}
+}
+
 // start begins fn under key unless it's already running.
 func (s *Subs) start(key string, fn func() error) *extraction {
 	s.mu.Lock()
@@ -478,17 +493,10 @@ func (s *Subs) Serve(ctx context.Context, f *store.File, idx int, format string,
 		return finish()
 	}
 	e := s.extractNow(f)
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case <-e.done:
-		if e.err != nil {
-			return "", nil, e.err
-		}
+	if done, err := e.wait(ctx, wait); err != nil {
+		return "", nil, err
+	} else if done {
 		return finish()
-	case <-ctx.Done():
-		return "", nil, ctx.Err()
-	case <-t.C:
 	}
 	// Still extracting: hand out the complete part of what's there.
 	for {
@@ -509,15 +517,10 @@ func (s *Subs) Serve(ctx context.Context, f *store.File, idx int, format string,
 			return "", []byte("WEBVTT\n\n"), nil
 		}
 		// The ASS header arrives with the first subtitle event.
-		select {
-		case <-e.done:
-			if e.err != nil {
-				return "", nil, e.err
-			}
+		if done, err := e.wait(ctx, 500*time.Millisecond); err != nil {
+			return "", nil, err
+		} else if done {
 			return finish()
-		case <-ctx.Done():
-			return "", nil, ctx.Err()
-		case <-time.After(500 * time.Millisecond):
 		}
 	}
 }

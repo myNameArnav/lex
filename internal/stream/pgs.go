@@ -42,20 +42,13 @@ func (s *Subs) ServeSup(ctx context.Context, f *store.File, idx int, wait time.D
 		return dst, nil, false, nil
 	}
 	e := s.start(fmt.Sprintf("sup-%d-%d", f.ID, idx), func() error { return s.extractSup(f, idx, dst) })
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case <-e.done:
-		if e.err != nil {
-			return "", nil, false, e.err
-		}
+	if done, err := e.wait(ctx, wait); err != nil {
+		return "", nil, false, err
+	} else if done {
 		if !exists(dst) {
 			return "", nil, false, nil // no subtitles at all: nothing to draw
 		}
 		return dst, nil, false, nil
-	case <-ctx.Done():
-		return "", nil, false, ctx.Err()
-	case <-t.C:
 	}
 	b, _ := os.ReadFile(dst + ".tmp")
 	return "", CompleteDisplaySets(b), true, nil
