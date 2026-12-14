@@ -31,6 +31,11 @@ func (s *Server) FileChanged(f *store.File) {
 	if s.Images != nil && f.ItemID > 0 {
 		s.Images.ForgetThumb(f.ItemID)
 		thumbFailed.Delete(f.ItemID)
+		// A show's frame artwork may come from this episode.
+		if it, err := s.St.Item(f.ItemID); err == nil && it.ShowID > 0 {
+			s.Images.ForgetThumb(it.ShowID)
+			thumbFailed.Delete(it.ShowID)
+		}
 		s.Images.ForgetExtraThumb(f.ID)
 		thumbFailed.Delete(extraThumbKey(f.ID))
 	}

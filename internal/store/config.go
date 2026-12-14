@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -702,22 +704,18 @@ func (s *Store) UpdateConfig(edit func(*Config) error) (Config, error) {
 
 func (s *Store) saveConfig(c Config) (Config, error) {
 	c.normalize()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return c, err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO kv(key,value) VALUES('config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, jsonString(c)); err != nil {
-		return c, err
-	}
-	// Most saves leave the streams alone; a Live TV edit writes the rows it
-	// changed.
-	if !sameStreams(s.Config().TVStreams, c.TVStreams) {
-		if err := syncTVStreams(tx, c.TVStreams); err != nil {
-			return c, err
+	err := s.Tx(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO kv(key,value) VALUES('config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, jsonString(c)); err != nil {
+			return err
 		}
-	}
-	if err := tx.Commit(); err != nil {
+		// Most saves leave the streams alone; a Live TV edit writes the
+		// rows it changed.
+		if !sameStreams(s.Config().TVStreams, c.TVStreams) {
+			return syncTVStreams(tx, c.TVStreams)
+		}
+		return nil
+	})
+	if err != nil {
 		return c, err
 	}
 	s.cfgMu.Lock()

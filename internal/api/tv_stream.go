@@ -41,6 +41,11 @@ func liveItem(title, sub, desc string) *store.Item {
 	return it
 }
 
+// guideView is a live channel's guide program as the guide shows it.
+func guideView(p tv.GuideProgram) programView {
+	return programView{Item: liveItem(p.Title, p.Subtitle, p.Description), Start: p.Start.UnixMilli(), End: p.End.UnixMilli()}
+}
+
 // streamPrograms are a live channel's programs in [from, to): its guide's,
 // with what the guide leaves out (all of it, without one) as blocks named
 // after the channel, so there's always something on to tune into. limit
@@ -63,7 +68,7 @@ func (s *Server) streamPrograms(ch tv.Channel, from, to time.Time, limit int) []
 			return out
 		}
 		if p.End.After(at) {
-			if !add(programView{Item: liveItem(p.Title, p.Subtitle, p.Description), Start: p.Start.UnixMilli(), End: p.End.UnixMilli()}) {
+			if !add(guideView(p)) {
 				return out
 			}
 			at = p.End
@@ -84,14 +89,11 @@ func (s *Server) tuneStream(w http.ResponseWriter, ch tv.Channel, now time.Time)
 	}}
 	// Now is the guide's program airing now (none in a gap of the guide);
 	// next is the one after.
-	pv := func(p tv.GuideProgram) programView {
-		return programView{Item: liveItem(p.Title, p.Subtitle, p.Description), Start: p.Start.UnixMilli(), End: p.End.UnixMilli()}
-	}
 	for _, p := range s.TV.StreamPrograms(ch, now, now.Add(12*time.Hour)) {
 		if !p.Start.After(now) && out["now"] == nil {
-			out["now"] = pv(p)
+			out["now"] = guideView(p)
 		} else if p.Start.After(now) {
-			out["next"] = pv(p)
+			out["next"] = guideView(p)
 			break
 		}
 	}
@@ -177,12 +179,9 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		msg := strings.TrimSpace(lastLine(stderr.String()))
+		msg := ffmpegMsg(lastLine(stderr.String()), err)
 		if ctx.Err() != nil {
 			msg = "the stream didn't answer in time"
-		}
-		if msg == "" {
-			msg = err.Error()
 		}
 		return streamProbe{}, errors.New(msg)
 	}
@@ -277,6 +276,29 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
+// ffmpegMsg says why ffmpeg failed: what it wrote to stderr, else err
+// ("" for neither).
+func ffmpegMsg(stderr string, err error) string {
+	if msg := strings.TrimSpace(stderr); msg != "" || err == nil {
+		return msg
+	}
+	return err.Error()
+}
+
+// streamChannel is the live channel {id}, answering 404 for none.
+func (s *Server) streamChannel(w http.ResponseWriter, r *http.Request) (tv.Channel, bool) {
+	ch, ok, err := s.TV.Channel(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return tv.Channel{}, false
+	}
+	if !ok || ch.Stream == nil {
+		writeErr(w, 404, "no such live channel")
+		return tv.Channel{}, false
+	}
+	return ch, true
+}
+
 // maxLiveStreams is how many channels may be fetched at once; everyone
 // watching one shares its fetch (restream).
 const maxLiveStreams = 8
@@ -294,13 +316,8 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 // tvStreamOnce is one try of tvStream. It reports retry when ffmpeg sent
 // nothing using a cached probe (and nothing has been written to w).
 func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool) (retry bool) {
-	ch, ok, err := s.TV.Channel(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if !ok || ch.Stream == nil {
-		writeErr(w, 404, "no such live channel")
+	ch, ok := s.streamChannel(w, r)
+	if !ok {
 		return
 	}
 	st := *ch.Stream
@@ -404,12 +421,9 @@ func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool)
 	if n == 0 {
 		cancel()
 		_ = cmd.Wait()
-		msg := strings.TrimSpace(lastLine(stderr.String()))
+		msg := ffmpegMsg(lastLine(stderr.String()), nil)
 		if msg == "" {
-			msg = strings.TrimSpace(lastLine(rs.stderr.String()))
-		}
-		if msg == "" && rerr != nil {
-			msg = rerr.Error()
+			msg = ffmpegMsg(lastLine(rs.stderr.String()), rerr)
 		}
 		writeErr(w, 502, "The stream stopped: "+msg)
 		return
@@ -490,13 +504,8 @@ func (l *lockedBuffer) String() string {
 // does with it, and how much it has sent. Without a stream being sent, the
 // probe alone.
 func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
-	ch, ok, err := s.TV.Channel(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if !ok || ch.Stream == nil {
-		writeErr(w, 404, "no such live channel")
+	ch, ok := s.streamChannel(w, r)
+	if !ok {
 		return
 	}
 	out := map[string]any{"host": streamHost(ch.Stream.URL), "playing": false}
@@ -516,6 +525,7 @@ func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
 			out["warning"] = msg
 		}
 	} else {
+		var err error
 		if p, err = s.probeStream(r.Context(), *ch.Stream); err != nil {
 			writeErr(w, 502, "Couldn’t open the stream: "+err.Error())
 			return
@@ -566,10 +576,10 @@ func (s *Server) tvStreamProbe(w http.ResponseWriter, r *http.Request) {
 
 func checkStream(st store.TVStream) error {
 	if st.Name == "" {
-		return errBadChannel("Give the channel a name")
+		return userErr("Give the channel a name")
 	}
 	if !store.WebURL(st.URL) {
-		return errBadChannel("Enter the stream’s http(s) address")
+		return userErr("Enter the stream’s http(s) address")
 	}
 	return nil
 }
@@ -603,15 +613,11 @@ func (s *Server) tvStreamsAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	var saved string
 	_, err = s.St.UpdateConfig(func(c *store.Config) error {
-		order := []string{}
-		for _, o := range chs {
-			order = append(order, o.ID)
-		}
+		order := lineupIDs(chs)
 		for _, st := range in {
-			st.ID = store.RandomToken(4)
-			for slices.ContainsFunc(c.TVStreams, func(o store.TVStream) bool { return o.ID == st.ID }) {
-				st.ID = store.RandomToken(4)
-			}
+			st.ID = uniqueID(func(id string) bool {
+				return slices.ContainsFunc(c.TVStreams, func(o store.TVStream) bool { return o.ID == id })
+			})
 			if saved == "" {
 				saved = "stream-" + st.ID
 			}

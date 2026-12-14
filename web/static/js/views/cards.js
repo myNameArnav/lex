@@ -1,9 +1,10 @@
 // Poster and landscape cards, their ⋯ menus, and the scrolling shelves
 // they sit in. Shared by every page that lists titles.
 
-import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft } from '../ui.js';
+import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { focusAfterRoute, play, refreshSoft } from '../app.js';
+import { addToPlaylist } from './playlists.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').UserData} UserData */
@@ -15,7 +16,7 @@ import { focusAfterRoute, play, refreshSoft } from '../app.js';
 // (overview, cast, genres, studios, ratings…) comes from /api/items/:id.
 /** @param {Item} it */
 function subtitleFor(it) {
-  if (it.kind === 'show') return it.childCount ? `${it.childCount} episode${it.childCount === 1 ? '' : 's'}` : (it.year || '');
+  if (it.kind === 'show') return it.childCount ? plural(it.childCount, 'episode') : (it.year || '');
   if (it.kind === 'episode') return fmtEpisode(it);
   if (it.kind === 'season') return it.childCount ? `${it.childCount} episodes` : '';
   return it.year || '';
@@ -36,7 +37,7 @@ export function posterCard(it, { sub } = {}) {
   const art = h('div', { class: 'art' }, placeholder(it), lazyImg(img(it, 'poster', 320), ''));
   const parent = it.kind === 'show' || it.kind === 'season';
   const watched = parent ? !it.unplayedCount && it.childCount > 0 : !!ud.played;
-  if (parent && it.unplayedCount > 0) art.appendChild(h('div', { class: 'badge', 'aria-hidden': 'true', title: `${it.unplayedCount} unwatched episode${it.unplayedCount === 1 ? '' : 's'}` }, it.unplayedCount));
+  if (parent && it.unplayedCount > 0) art.appendChild(h('div', { class: 'badge', 'aria-hidden': 'true', title: plural(it.unplayedCount, 'unwatched episode') }, it.unplayedCount));
   else if (watched) art.appendChild(h('div', { class: 'badge check', 'aria-hidden': 'true', title: 'Watched', html: icons.check }));
   const left = timeLeft(ud.position, it.duration);
   if (left) art.appendChild(progressBar(ud.position, it.duration));
@@ -48,22 +49,25 @@ export function posterCard(it, { sub } = {}) {
   return h('div', { class: `card poster${more ? ' has-more' : ''}` }, link, more);
 }
 
-// setWatchlist adds a movie or show to the watchlist or takes it off, and
-// says so (the toast is the undo hint). Resolves to whether it worked.
-/** @param {Item} it */
-async function setWatchlist(it, on) {
-  const ok = await run(null, () => api(`/api/items/${it.id}/watchlist`, { method: 'POST', body: { watchlist: on } }), on ? 'Added to Watchlist' : 'Removed from Watchlist');
-  if (ok) (it.userData ||= /** @type {UserData} */ ({})).watchlist = on;
-  return !!ok;
+// The per-user flags a movie or show can be toggled on and off: the
+// userData field (also its API path and body key), the list's name, its
+// icons off and on, its colour when on, and its focus key prefix.
+export const FLAGS = {
+  watchlist: { name: 'Watchlist', icon: 'bookmark', iconOn: 'bookmarkFill', color: 'var(--accent)', key: 'watchlist' },
+  favorite: { name: 'Favorites', icon: 'heart', iconOn: 'heartFill', color: 'var(--bad)', key: 'fav' },
+};
+
+// putFlag sets flag (a FLAGS key) on it, on the server and then in its userData.
+/** @param {Item} it @param {keyof typeof FLAGS} flag @param {boolean} on */
+export async function putFlag(it, flag, on) {
+  await api(`/api/items/${it.id}/${flag}`, { method: 'POST', body: { [flag]: on } });
+  (it.userData ||= /** @type {UserData} */ ({}))[flag] = on;
 }
 
-// setFavorite marks a title as a favorite or not, like setWatchlist.
-/** @param {Item} it */
-async function setFavorite(it, on) {
-  const ok = await run(null, () => api(`/api/items/${it.id}/favorite`, { method: 'POST', body: { favorite: on } }), on ? 'Added to Favorites' : 'Removed from Favorites');
-  if (ok) (it.userData ||= /** @type {UserData} */ ({})).favorite = on;
-  return !!ok;
-}
+// setFlag is putFlag that says so (the toast is the undo hint). Resolves to
+// whether it worked.
+/** @param {Item} it @param {keyof typeof FLAGS} flag @param {boolean} on */
+const setFlag = (it, flag, on) => run(null, () => putFlag(it, flag, on), `${on ? 'Added to' : 'Removed from'} ${FLAGS[flag].name}`);
 
 // The ⋯ on a movie or show poster: Watchlist, Favorites and watched
 // toggles. The view re-renders in place afterwards (Watchlist and Favorites
@@ -72,17 +76,16 @@ async function setFavorite(it, on) {
 function posterMenuButton(it) {
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
-  const items = [ud.watchlist
-    ? { label: 'Remove from Watchlist', icon: 'bookmarkFill', onClick: async () => { if (await setWatchlist(it, false)) refreshSoft(); } }
-    : { label: 'Add to Watchlist', icon: 'bookmark', onClick: async () => { if (await setWatchlist(it, true)) refreshSoft(); } },
-  ud.favorite
-    ? { label: 'Remove from Favorites', icon: 'heartFill', onClick: async () => { if (await setFavorite(it, false)) refreshSoft(); } }
-    : { label: 'Add to Favorites', icon: 'heart', onClick: async () => { if (await setFavorite(it, true)) refreshSoft(); } }];
+  const items = Object.entries(FLAGS).map(([flag, f]) => {
+    const on = !!ud[flag];
+    return { label: `${on ? 'Remove from' : 'Add to'} ${f.name}`, icon: on ? f.iconOn : f.icon, onClick: async () => { if (await setFlag(it, /** @type {keyof typeof FLAGS} */ (flag), !on)) refreshSoft(); } };
+  });
   if (it.kind === 'movie') {
     items.push(ud.played
       ? { label: 'Mark unwatched', icon: 'check', onClick: async () => { if (await run(null, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: false } }), 'Marked unwatched')) refreshSoft(); } }
       : { label: 'Mark watched', icon: 'check', onClick: async () => { if (await run(null, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: true } }), 'Marked watched')) refreshSoft(); } });
   }
+  items.push({ label: 'Add to playlist…', icon: 'listPlus', onClick: () => addToPlaylist(it) });
   return h('button', { class: 'btn icon ghost sm card-more', type: 'button', title: 'More', 'aria-label': `More for ${it.title}`, dataset: { focusKey: `card-more-${it.id}` }, html: icons.more, onclick: (e) => popupMenu(e.currentTarget, items) });
 }
 

@@ -231,6 +231,23 @@ CREATE TABLE IF NOT EXISTS user_libraries (
 	library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
 	PRIMARY KEY (user_id, library_id)
 );
+
+-- A user's playlists (playlists.go): movies and episodes in an order.
+CREATE TABLE IF NOT EXISTS playlists (
+	id INTEGER PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS playlists_user ON playlists(user_id);
+CREATE TABLE IF NOT EXISTS playlist_items (
+	playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+	item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+	pos INTEGER NOT NULL,
+	PRIMARY KEY (playlist_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS playlist_items_item ON playlist_items(item_id);
 `
 
 func Open(dataDir string) (*Store, error) {
@@ -327,6 +344,8 @@ var lateColumns = []struct{ table, column, def string }{
 	{"files", "vdepth", "INTEGER NOT NULL DEFAULT 0"},
 	// A local extra's type ("" for a title's own files); see File.Extra.
 	{"files", "extra", "TEXT NOT NULL DEFAULT ''"},
+	// Details edited by hand, with their values from before (edits.go).
+	{"items", "locked_fields", "TEXT NOT NULL DEFAULT '{}'"},
 }
 
 func addLateColumns(db dbtx) error {
@@ -384,7 +403,15 @@ func jsonInto(s string, v any) {
 
 // Tx runs fn inside a transaction.
 func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	return inTx(ctx, s.db, fn)
+}
+
+// inTx runs fn inside a transaction on db (a *sql.DB or *sql.Conn),
+// committing if it returns nil and rolling back otherwise.
+func inTx(ctx context.Context, db interface {
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -393,6 +420,68 @@ func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// mustAffect turns an Exec result that changed no rows into ErrNotFound.
+func mustAffect(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// queryEach runs q and calls fn for each row.
+func queryEach(db dbtx, q string, args []any, fn func(*sql.Rows) error) error {
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := fn(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// queryAll runs q and returns each row as scan reads it (nil if none).
+func queryAll[T any](db dbtx, scan func(scanner) (T, error), q string, args ...any) ([]T, error) {
+	var out []T
+	err := queryEach(db, q, args, func(r *sql.Rows) error {
+		v, err := scan(r)
+		if err != nil {
+			return err
+		}
+		out = append(out, v)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// scanOne reads a single-column row.
+func scanOne[T any](r scanner) (T, error) {
+	var v T
+	err := r.Scan(&v)
+	return v, err
+}
+
+// nonNil returns v, or an empty slice for nil, so it encodes as [] not null.
+func nonNil[S ~[]E, E any](v S) S {
+	if v == nil {
+		return S{}
+	}
+	return v
 }
 
 // SortTitle strips leading articles for natural sorting.

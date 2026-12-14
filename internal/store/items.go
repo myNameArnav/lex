@@ -1,9 +1,11 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -54,7 +56,11 @@ type Item struct {
 	UpdatedAt     int64             `json:"updatedAt"`
 	MetaStatus    int               `json:"metaStatus"`
 	MetaLocked    bool              `json:"metaLocked,omitempty"`
-	Hint          Hint              `json:"-"`
+	// LockedFields lists the details an admin edited by hand (edits.go),
+	// and HandSortTitle is the sort title when it's one of them.
+	LockedFields  []string `json:"lockedFields,omitempty"`
+	HandSortTitle string   `json:"sortTitle,omitempty"`
+	Hint          Hint     `json:"-"`
 
 	// Populated by some queries.
 	UserData      *UserData `json:"userData,omitempty"`
@@ -73,29 +79,29 @@ const (
 
 const itemCols = `i.id,i.library_id,i.kind,COALESCE(i.parent_id,0),i.show_id,i.title,i.sort_title,i.original_title,i.year,i.season,i.episode,i.episode_end,
 	i.overview,i.tagline,i.rating,i.content_rating,i.genres,i.cast_json,i.studios,i.runtime,i.premiere,i.poster,i.backdrop,i.thumb,
-	i.provider_ids,i.path,i.added_at,i.updated_at,i.meta_status,i.meta_locked,i.hint`
+	i.provider_ids,i.path,i.added_at,i.updated_at,i.meta_status,i.meta_locked,i.hint,i.locked_fields`
 
 // cardCols is itemCols for list responses (grids, home rows, search): just
 // what cards render. The columns cards don't use read as zero values in the
 // same positions, so scanItem reads both, and the JSON leaves them out.
 const cardCols = `i.id,i.library_id,i.kind,COALESCE(i.parent_id,0),i.show_id,i.title,i.sort_title,'',i.year,i.season,i.episode,i.episode_end,
 	'','',0,'','','','',0,'','','','',
-	'','',i.added_at,i.updated_at,i.meta_status,0,'{}'`
+	'','',i.added_at,i.updated_at,i.meta_status,0,'{}',''`
 
 // childCols is cardCols plus what a show's season tabs and a season's
 // episode rows show: the overview and the air date.
 const childCols = `i.id,i.library_id,i.kind,COALESCE(i.parent_id,0),i.show_id,i.title,i.sort_title,'',i.year,i.season,i.episode,i.episode_end,
 	i.overview,'',0,'','','','',0,i.premiere,'','','',
-	'','',i.added_at,i.updated_at,i.meta_status,0,'{}'`
+	'','',i.added_at,i.updated_at,i.meta_status,0,'{}',''`
 
 type scanner interface{ Scan(...any) error }
 
 func scanItem(r scanner, extra ...any) (*Item, error) {
 	it := &Item{}
-	var genres, cast, studios, pids, hint string
+	var genres, cast, studios, pids, hint, locked string
 	dest := []any{&it.ID, &it.LibraryID, &it.Kind, &it.ParentID, &it.ShowID, &it.Title, &it.SortTitle, &it.OriginalTitle, &it.Year, &it.Season, &it.Episode, &it.EpisodeEnd,
 		&it.Overview, &it.Tagline, &it.Rating, &it.ContentRating, &genres, &cast, &studios, &it.Runtime, &it.Premiere, &it.Poster, &it.Backdrop, &it.Thumb,
-		&pids, &it.Path, &it.AddedAt, &it.UpdatedAt, &it.MetaStatus, &it.MetaLocked, &hint}
+		&pids, &it.Path, &it.AddedAt, &it.UpdatedAt, &it.MetaStatus, &it.MetaLocked, &hint, &locked}
 	dest = append(dest, extra...)
 	if err := r.Scan(dest...); err != nil {
 		return nil, err
@@ -105,6 +111,12 @@ func scanItem(r scanner, extra ...any) (*Item, error) {
 	jsonInto(studios, &it.Studios)
 	jsonInto(pids, &it.ProviderIDs)
 	jsonInto(hint, &it.Hint)
+	if locked != "" && locked != "{}" {
+		it.LockedFields = lockedNames(locked)
+		if slices.Contains(it.LockedFields, "sortTitle") {
+			it.HandSortTitle = it.SortTitle
+		}
+	}
 	return it, nil
 }
 
@@ -175,10 +187,13 @@ func (s *Store) saveMetadata(it *Item, g *MatchGuard) (bool, error) {
 		it.SortTitle = SortTitle(it.Title)
 	}
 	it.UpdatedAt = now()
-	q := `UPDATE items SET title=?,sort_title=?,original_title=?,year=?,overview=?,tagline=?,rating=?,content_rating=?,
-		genres=?,cast_json=?,studios=?,runtime=?,premiere=?,poster=?,backdrop=?,thumb=?,provider_ids=?,updated_at=?,meta_status=?,meta_locked=?,hint=? WHERE id=?`
+	// Fields edited by hand stay as they are (edits.go).
+	q := `UPDATE items SET ` + keepLocked("title", "title") + `,` + keepLocked("sort_title", "title", "sortTitle") + `,original_title=?,` +
+		keepLocked("year", "year") + `,` + keepLocked("overview", "overview") + `,tagline=?,rating=?,content_rating=?,` +
+		keepLocked("genres", "genres") + `,cast_json=?,studios=?,runtime=?,premiere=?,` + keepLocked("poster", "poster") + `,` +
+		keepLocked("backdrop", "backdrop") + `,thumb=?,provider_ids=?,updated_at=?,meta_status=?,meta_locked=?,hint=? WHERE id=?`
 	args := []any{it.Title, it.SortTitle, it.OriginalTitle, it.Year, it.Overview, it.Tagline, it.Rating, it.ContentRating,
-		jsonString(nonNil(it.Genres)), jsonString(nonNilP(it.Cast)), jsonString(nonNil(it.Studios)), it.Runtime, it.Premiere, it.Poster, it.Backdrop, it.Thumb,
+		jsonString(nonNil(it.Genres)), jsonString(nonNil(it.Cast)), jsonString(nonNil(it.Studios)), it.Runtime, it.Premiere, it.Poster, it.Backdrop, it.Thumb,
 		jsonString(nonNilM(it.ProviderIDs)), it.UpdatedAt, it.MetaStatus, it.MetaLocked, jsonString(it.Hint), it.ID}
 	if g != nil {
 		q += ` AND EXISTS (SELECT 1 FROM items g WHERE g.id=? AND g.meta_locked=? AND (CASE WHEN g.provider_ids IN ('','null') THEN '{}' ELSE g.provider_ids END)=?)`
@@ -192,18 +207,6 @@ func (s *Store) saveMetadata(it *Item, g *MatchGuard) (bool, error) {
 	return n > 0, nil
 }
 
-func nonNil(v []string) []string {
-	if v == nil {
-		return []string{}
-	}
-	return v
-}
-func nonNilP(v []Person) []Person {
-	if v == nil {
-		return []Person{}
-	}
-	return v
-}
 func nonNilM(v map[string]string) map[string]string {
 	if v == nil {
 		return map[string]string{}
@@ -212,14 +215,10 @@ func nonNilM(v map[string]string) map[string]string {
 }
 
 func (s *Store) SetItemStructure(id int64, title string, year, season, episode, episodeEnd int, hint Hint) error {
-	_, err := s.db.Exec(`UPDATE items SET year=CASE WHEN meta_status=1 THEN year ELSE ? END, season=?,episode=?,episode_end=?,hint=?,
-		title=CASE WHEN meta_status=1 THEN title ELSE ? END, sort_title=CASE WHEN meta_status=1 THEN sort_title ELSE ? END WHERE id=?`,
+	_, err := s.db.Exec(`UPDATE items SET year=CASE WHEN meta_status=1 OR `+lockedSQL("year")+` THEN year ELSE ? END, season=?,episode=?,episode_end=?,hint=?,
+		title=CASE WHEN meta_status=1 OR `+lockedSQL("title")+` THEN title ELSE ? END,
+		sort_title=CASE WHEN meta_status=1 OR `+lockedSQL("title", "sortTitle")+` THEN sort_title ELSE ? END WHERE id=?`,
 		year, season, episode, episodeEnd, jsonString(hint), title, SortTitle(title), id)
-	return err
-}
-
-func (s *Store) ResetMetadata(id int64) error {
-	_, err := s.db.Exec(`UPDATE items SET meta_status=0 WHERE id=? OR parent_id=? OR show_id=?`, id, id, id)
 	return err
 }
 
@@ -248,60 +247,51 @@ func SeasonKey(showKey string, season int) string {
 // grouped by year until their provider's episode list places them. It
 // reports false, changing nothing, if the show already has an episode at
 // that place.
-func (s *Store) PlaceEpisode(epID int64, season, episode int) (bool, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	var libID, showID, oldSeason int64
-	var showPath string
-	err = tx.QueryRow(`SELECT e.library_id, e.show_id, COALESCE(e.parent_id,0), sh.path FROM items e JOIN items sh ON sh.id=e.show_id
-		WHERE e.id=? AND e.kind='episode'`, epID).Scan(&libID, &showID, &oldSeason, &showPath)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
-	} else if err != nil {
-		return false, err
-	}
-	var taken int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM items WHERE show_id=? AND kind='episode' AND season=? AND episode=? AND id<>?`,
-		showID, season, episode, epID).Scan(&taken); err != nil || taken > 0 {
-		return false, err
-	}
-	var seasonID int64
-	err = tx.QueryRow(`SELECT id FROM items WHERE parent_id=? AND kind='season' AND season=?`, showID, season).Scan(&seasonID)
-	if errors.Is(err, sql.ErrNoRows) {
-		title := fmt.Sprintf("Season %d", season)
-		if season == 0 {
-			title = "Specials"
+func (s *Store) PlaceEpisode(epID int64, season, episode int) (placed bool, err error) {
+	err = s.Tx(context.Background(), func(tx *sql.Tx) error {
+		var libID, showID, oldSeason int64
+		var showPath string
+		err := tx.QueryRow(`SELECT e.library_id, e.show_id, COALESCE(e.parent_id,0), sh.path FROM items e JOIN items sh ON sh.id=e.show_id
+			WHERE e.id=? AND e.kind='episode'`, epID).Scan(&libID, &showID, &oldSeason, &showPath)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
 		}
-		t := now()
-		res, err := tx.Exec(`INSERT INTO items(library_id,kind,parent_id,show_id,title,sort_title,season,path,added_at,updated_at,meta_status)
-			VALUES(?,'season',?,?,?,?,?,?,?,?,?)`, libID, showID, showID, title, SortTitle(title), season, SeasonKey(showPath, season), t, t, MetaPending)
-		if err != nil {
-			return false, err
+		var taken int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM items WHERE show_id=? AND kind='episode' AND season=? AND episode=? AND id<>?`,
+			showID, season, episode, epID).Scan(&taken); err != nil || taken > 0 {
+			return err
 		}
-		seasonID, _ = res.LastInsertId()
-	} else if err != nil {
-		return false, err
-	}
-	if _, err := tx.Exec(`UPDATE items SET parent_id=?, season=?, episode=?, episode_end=0 WHERE id=?`, seasonID, season, episode, epID); err != nil {
-		return false, err
-	}
-	if oldSeason != seasonID {
-		if _, err := tx.Exec(`DELETE FROM items WHERE id=? AND kind='season' AND NOT EXISTS (SELECT 1 FROM items e WHERE e.parent_id=?)`, oldSeason, oldSeason); err != nil {
-			return false, err
+		var seasonID int64
+		err = tx.QueryRow(`SELECT id FROM items WHERE parent_id=? AND kind='season' AND season=?`, showID, season).Scan(&seasonID)
+		if errors.Is(err, sql.ErrNoRows) {
+			title := fmt.Sprintf("Season %d", season)
+			if season == 0 {
+				title = "Specials"
+			}
+			t := now()
+			res, err := tx.Exec(`INSERT INTO items(library_id,kind,parent_id,show_id,title,sort_title,season,path,added_at,updated_at,meta_status)
+				VALUES(?,'season',?,?,?,?,?,?,?,?,?)`, libID, showID, showID, title, SortTitle(title), season, SeasonKey(showPath, season), t, t, MetaPending)
+			if err != nil {
+				return err
+			}
+			seasonID, _ = res.LastInsertId()
+		} else if err != nil {
+			return err
 		}
-	}
-	return true, tx.Commit()
-}
-
-func (s *Store) FindSeason(showID int64, season int) (*Item, error) {
-	it, err := scanItem(s.db.QueryRow(`SELECT `+itemCols+` FROM items i WHERE i.parent_id=? AND i.kind='season' AND i.season=?`, showID, season))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return it, err
+		if _, err := tx.Exec(`UPDATE items SET parent_id=?, season=?, episode=?, episode_end=0 WHERE id=?`, seasonID, season, episode, epID); err != nil {
+			return err
+		}
+		if oldSeason != seasonID {
+			if _, err := tx.Exec(`DELETE FROM items WHERE id=? AND kind='season' AND NOT EXISTS (SELECT 1 FROM items e WHERE e.parent_id=?)`, oldSeason, oldSeason); err != nil {
+				return err
+			}
+		}
+		placed = true
+		return nil
+	})
+	return placed, err
 }
 
 // ItemsByKind returns items of a kind for a library (or all libraries if libID==0).
@@ -321,37 +311,18 @@ func (s *Store) ItemsNeedingMetadata() ([]*Item, error) {
 }
 
 func (s *Store) queryItems(q string, args ...any) ([]*Item, error) {
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*Item
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, it)
-	}
-	return out, rows.Err()
+	return queryAll(s.db, func(r scanner) (*Item, error) { return scanItem(r) }, q, args...)
 }
 
 // queryItemsUD is like queryItems but expects the user_data columns and
 // aggregate columns appended to each row.
 func (s *Store) queryItemsUD(q string, args ...any) ([]*Item, error) {
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*Item
-	for rows.Next() {
+	return queryAll(s.db, func(r scanner) (*Item, error) {
 		ud := &UserData{}
 		var childCount, unplayed int
 		var showTitle string
 		var duration float64
-		it, err := scanItem(rows, &ud.Position, &ud.Played, &ud.PlayCount, &ud.LastPlayed, &ud.Favorite, &childCount, &unplayed, &showTitle, &duration)
+		it, err := scanItem(r, &ud.Position, &ud.Played, &ud.PlayCount, &ud.LastPlayed, &ud.Favorite, &childCount, &unplayed, &showTitle, &duration)
 		if err != nil {
 			return nil, err
 		}
@@ -360,9 +331,8 @@ func (s *Store) queryItemsUD(q string, args ...any) ([]*Item, error) {
 		it.UnplayedCount = unplayed
 		it.ShowTitle = showTitle
 		it.Duration = duration
-		out = append(out, it)
-	}
-	return out, rows.Err()
+		return it, nil
+	}, q, args...)
 }
 
 // libAccess limits items i to the libraries user :uid may see: all of them

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -123,25 +124,16 @@ func (s *Store) User(id int64) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.Libraries = nonNilIDs(libs[u.ID])
+	u.Libraries = nonNil(libs[u.ID])
 	return u, nil
 }
 
 func (s *Store) Users() ([]User, error) {
-	rows, err := s.db.Query(`SELECT id,name,is_admin,created_at,prefs,all_libraries FROM users ORDER BY id`)
+	out, err := queryAll(s.db, func(r scanner) (u User, err error) {
+		err = r.Scan(&u.ID, &u.Name, &u.IsAdmin, &u.CreatedAt, &u.Prefs, &u.AllLibraries)
+		return u, err
+	}, `SELECT id,name,is_admin,created_at,prefs,all_libraries FROM users ORDER BY id`)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []User
-	for rows.Next() {
-		var u User
-		if err := rows.Scan(&u.ID, &u.Name, &u.IsAdmin, &u.CreatedAt, &u.Prefs, &u.AllLibraries); err != nil {
-			return nil, err
-		}
-		out = append(out, u)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	libs, err := s.userLibraries(0)
@@ -149,7 +141,7 @@ func (s *Store) Users() ([]User, error) {
 		return nil, err
 	}
 	for i := range out {
-		out[i].Libraries = nonNilIDs(libs[out[i].ID])
+		out[i].Libraries = nonNil(libs[out[i].ID])
 	}
 	return out, nil
 }
@@ -157,58 +149,38 @@ func (s *Store) Users() ([]User, error) {
 // userLibraries maps restricted users (uid, or everyone for 0) to the
 // libraries they may see.
 func (s *Store) userLibraries(uid int64) (map[int64][]int64, error) {
-	rows, err := s.db.Query(`SELECT user_id,library_id FROM user_libraries WHERE ?=0 OR user_id=? ORDER BY user_id,library_id`, uid, uid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[int64][]int64{}
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT user_id,library_id FROM user_libraries WHERE ?=0 OR user_id=? ORDER BY user_id,library_id`, []any{uid, uid}, func(r *sql.Rows) error {
 		var uid, lib int64
-		if err := rows.Scan(&uid, &lib); err != nil {
-			return nil, err
+		if err := r.Scan(&uid, &lib); err != nil {
+			return err
 		}
 		out[uid] = append(out[uid], lib)
-	}
-	return out, rows.Err()
-}
-
-func nonNilIDs(v []int64) []int64 {
-	if v == nil {
-		return []int64{}
-	}
-	return v
+		return nil
+	})
+	return out, err
 }
 
 // SetLibraryAccess lets a user see every library (all), or only libs. Ids
 // of libraries that don't exist are ignored. It has no effect on what an
 // admin sees, but is kept should they become a regular user.
 func (s *Store) SetLibraryAccess(id int64, all bool, libs []int64) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE users SET all_libraries=? WHERE id=?`, all, id)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return ErrNotFound
-	}
-	if _, err := tx.Exec(`DELETE FROM user_libraries WHERE user_id=?`, id); err != nil {
-		return err
-	}
-	if !all {
-		for _, lib := range libs {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO user_libraries(user_id,library_id) SELECT ?,id FROM libraries WHERE id=?`, id, lib); err != nil {
-				return err
+	return s.Tx(context.Background(), func(tx *sql.Tx) error {
+		if err := mustAffect(tx.Exec(`UPDATE users SET all_libraries=? WHERE id=?`, all, id)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM user_libraries WHERE user_id=?`, id); err != nil {
+			return err
+		}
+		if !all {
+			for _, lib := range libs {
+				if _, err := tx.Exec(`INSERT OR IGNORE INTO user_libraries(user_id,library_id) SELECT ?,id FROM libraries WHERE id=?`, id, lib); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	return tx.Commit()
+		return nil
+	})
 }
 
 var (
@@ -242,24 +214,13 @@ func (s *Store) SetPassword(id int64, password string) error {
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.Begin()
-	if err != nil {
+	return s.Tx(context.Background(), func(tx *sql.Tx) error {
+		if err := mustAffect(tx.Exec(`UPDATE users SET pass_hash=? WHERE id=?`, h, id)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM tokens WHERE user_id=?`, id)
 		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE users SET pass_hash=? WHERE id=?`, h, id)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return ErrNotFound
-	}
-	if _, err := tx.Exec(`DELETE FROM tokens WHERE user_id=?`, id); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
 func (s *Store) SetAdmin(id int64, admin bool) error {
@@ -291,12 +252,6 @@ func (s *Store) checkAdminChange(id int64, res sql.Result, err error) error {
 	return errors.New("can't remove the last admin")
 }
 
-func (s *Store) CountAdmins() (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_admin=1`).Scan(&n)
-	return n, err
-}
-
 // ---- tokens ----
 
 // Session tokens are bearer secrets, so only their SHA-256 is stored: a
@@ -326,23 +281,21 @@ func (s *Store) DeviceKeys(deviceID string) (keys []string, users []int64, err e
 	if !validDeviceID(deviceID) {
 		return nil, nil, errBadDeviceID
 	}
-	rows, err := s.db.Query(`SELECT token,user_id,created_at,last_seen FROM tokens WHERE substr(token,1,?)=?`, DeviceIDLen, deviceID)
+	err = queryEach(s.db, `SELECT token,user_id,created_at,last_seen FROM tokens WHERE substr(token,1,?)=?`, []any{DeviceIDLen, deviceID}, func(r *sql.Rows) error {
+		var k string
+		var uid, created, seen int64
+		if err := r.Scan(&k, &uid, &created, &seen); err != nil {
+			return err
+		}
+		if !sessionExpired(created, seen, now()) {
+			keys, users = append(keys, k), append(users, uid)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var k string
-		var uid, created, seen int64
-		if err := rows.Scan(&k, &uid, &created, &seen); err != nil {
-			return nil, nil, err
-		}
-		if sessionExpired(created, seen, now()) {
-			continue
-		}
-		keys, users = append(keys, k), append(users, uid)
-	}
-	return keys, users, rows.Err()
+	return keys, users, nil
 }
 
 // Sessions expire when unused for a while: 90 days for a device in regular
@@ -439,24 +392,23 @@ func (s *Store) tokens(userID int64) ([]TokenInfo, error) {
 		q += ` WHERE t.user_id=?`
 		args = append(args, userID)
 	}
-	rows, err := s.db.Query(q+` ORDER BY t.last_seen DESC`, args...)
+	var out []TokenInfo
+	n := now()
+	err := queryEach(s.db, q+` ORDER BY t.last_seen DESC`, args, func(r *sql.Rows) error {
+		var t TokenInfo
+		if err := r.Scan(&t.Prefix, &t.UserID, &t.UserName, &t.Created, &t.LastSeen, &t.Client, &t.IP); err != nil {
+			return err
+		}
+		// Expired ones are refused when used and pruned within the hour.
+		if !sessionExpired(t.Created, t.LastSeen, n) {
+			out = append(out, t)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []TokenInfo
-	n := now()
-	for rows.Next() {
-		var t TokenInfo
-		if err := rows.Scan(&t.Prefix, &t.UserID, &t.UserName, &t.Created, &t.LastSeen, &t.Client, &t.IP); err != nil {
-			return nil, err
-		}
-		if sessionExpired(t.Created, t.LastSeen, n) {
-			continue // refused when used; pruned within the hour
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 var errBadDeviceID = errors.New("bad device id")
@@ -481,14 +433,7 @@ func (s *Store) DeleteUserToken(userID int64, prefix string) error {
 	if !validDeviceID(prefix) {
 		return errBadDeviceID
 	}
-	res, err := s.db.Exec(`DELETE FROM tokens WHERE user_id=? AND substr(token,1,?)=?`, userID, DeviceIDLen, prefix)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return mustAffect(s.db.Exec(`DELETE FROM tokens WHERE user_id=? AND substr(token,1,?)=?`, userID, DeviceIDLen, prefix))
 }
 
 // DeleteOtherTokens signs userID out everywhere except the session keep.
@@ -504,39 +449,21 @@ func (s *Store) DeleteOtherTokens(userID int64, keep string) (int64, error) {
 // hashes, once, so upgrading signs nobody out. A kv marker records that it
 // ran, since a raw token and a hash are both hex strings.
 func migrateTokens(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var done int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM kv WHERE key='tokens_hashed'`).Scan(&done); err != nil || done > 0 {
-		return err
-	}
-	rows, err := tx.Query(`SELECT token FROM tokens`)
-	if err != nil {
-		return err
-	}
-	var raw []string
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
-			rows.Close()
+	return inTx(context.Background(), db, func(tx *sql.Tx) error {
+		var done int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM kv WHERE key='tokens_hashed'`).Scan(&done); err != nil || done > 0 {
 			return err
 		}
-		raw = append(raw, t)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, t := range raw {
-		if _, err := tx.Exec(`UPDATE tokens SET token=? WHERE token=?`, hashToken(t), t); err != nil {
+		raw, err := queryAll(tx, scanOne[string], `SELECT token FROM tokens`)
+		if err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(`INSERT INTO kv(key,value) VALUES('tokens_hashed','1')`); err != nil {
+		for _, t := range raw {
+			if _, err := tx.Exec(`UPDATE tokens SET token=? WHERE token=?`, hashToken(t), t); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`INSERT INTO kv(key,value) VALUES('tokens_hashed','1')`)
 		return err
-	}
-	return tx.Commit()
+	})
 }

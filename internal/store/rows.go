@@ -5,17 +5,6 @@ import (
 	"fmt"
 )
 
-// RecentlyAdded returns top-level movies or recently added episodes.
-func (s *Store) RecentlyAdded(uid int64, libID int64, kind string, limit int) ([]*Item, error) {
-	cond := "i.kind=:kind"
-	args := []any{sql.Named("uid", uid), sql.Named("kind", kind)}
-	if libID > 0 {
-		cond += " AND i.library_id=:lib"
-		args = append(args, sql.Named("lib", libID))
-	}
-	return s.queryItemsUD(udSelect(fmt.Sprintf("WHERE %s ORDER BY i.added_at DESC, i.id DESC LIMIT %d", cond, limit)), args...)
-}
-
 // ContinueWatching returns items with a resume position, most recent first.
 // A watched title with one is being rewatched: marking a title watched or
 // unwatched, or finishing it, resets its position.

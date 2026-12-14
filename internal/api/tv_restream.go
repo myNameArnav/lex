@@ -350,11 +350,7 @@ func (rs *restream) pump(out io.Reader) {
 	}
 	rs.mu.Unlock()
 	if !got {
-		msg := strings.TrimSpace(lastLine(rs.stderr.String()))
-		if msg == "" {
-			msg = "no output"
-		}
-		rs.err = errors.New(msg)
+		rs.err = errors.New(ffmpegMsg(lastLine(rs.stderr.String()), errors.New("no output")))
 		close(rs.ready)
 	}
 }

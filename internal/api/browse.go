@@ -45,7 +45,7 @@ func (s *Server) watchlist(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"items": nonNilItems(items)})
+	writeJSON(w, map[string]any{"items": nonNil(items)})
 }
 
 // favorites lists the user's favorite movies and shows across the libraries
@@ -58,7 +58,7 @@ func (s *Server) favorites(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.withWatchlist(uid, items...)
-	writeJSON(w, map[string]any{"items": nonNilItems(items)})
+	writeJSON(w, map[string]any{"items": nonNil(items)})
 }
 
 func (s *Server) collection(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +79,7 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.withWatchlist(uid, items...)
-	writeJSON(w, map[string]any{"collection": c, "items": nonNilItems(items)})
+	writeJSON(w, map[string]any{"collection": c, "items": nonNil(items)})
 }
 
 // personImage points at a portrait of the person in some title's cast list
@@ -129,5 +129,5 @@ func (s *Server) person(w http.ResponseWriter, r *http.Request) {
 	if display == "" {
 		display = name
 	}
-	writeJSON(w, map[string]any{"name": display, "image": image, "roles": roles, "items": nonNilItems(items)})
+	writeJSON(w, map[string]any{"name": display, "image": image, "roles": roles, "items": nonNil(items)})
 }

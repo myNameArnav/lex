@@ -90,13 +90,6 @@ func fileForUser(f *store.File, admin bool) *store.File {
 	return &c
 }
 
-func nonNilItems(v []*store.Item) []*store.Item {
-	if v == nil {
-		return []*store.Item{}
-	}
-	return v
-}
-
 type homeRow struct {
 	ID        string        `json:"id"`
 	Title     string        `json:"title"`
@@ -124,20 +117,17 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	libs, _ := s.St.Libraries()
 	libs = visibleLibraries(libs, u)
 	for _, l := range libs {
-		items, _, err := s.St.ListItems(uid, store.ListQuery{LibraryID: l.ID, Sort: "latest", Desc: true, Limit: 24, NoTotal: true})
+		items, _, err := s.St.ListItems(uid, store.ListQuery{LibraryID: l.ID, Sort: "latest", Desc: true, Limit: 24, NoTotal: true, Readable: true})
 		if err == nil && len(items) > 0 {
 			rows = append(rows, homeRow{ID: "lib-" + strconv.FormatInt(l.ID, 10), Title: "Recently Added in " + l.Name, Kind: "poster", LibraryID: l.ID, Items: items})
 		}
-	}
-	if rows == nil {
-		rows = []homeRow{}
 	}
 	for _, row := range rows {
 		if row.ID != "watchlist" {
 			s.withWatchlist(uid, row.Items...)
 		}
 	}
-	writeJSON(w, map[string]any{"rows": rows, "libraries": libraryViews(libs, u.IsAdmin)})
+	writeJSON(w, map[string]any{"rows": nonNil(rows), "libraries": libraryViews(libs, u.IsAdmin)})
 }
 
 func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +148,7 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.withWatchlist(userOf(r).ID, items...)
-	writeJSON(w, map[string]any{"items": nonNilItems(items), "total": total})
+	writeJSON(w, map[string]any{"items": nonNil(items), "total": total})
 }
 
 // letters counts the titles of a title-sorted /api/items listing by first
@@ -179,14 +169,7 @@ func (s *Server) letters(w http.ResponseWriter, r *http.Request) {
 func (s *Server) genres(w http.ResponseWriter, r *http.Request) {
 	lib, _ := strconv.ParseInt(r.URL.Query().Get("library"), 10, 64)
 	g, err := s.St.Genres(userOf(r).ID, lib)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if g == nil {
-		g = []string{}
-	}
-	writeJSON(w, g)
+	writeList(w, g, err)
 }
 
 // searchPerson is a cast or crew match: the name, how many titles list them
@@ -232,7 +215,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	lim := map[string]int{"movie": limit("movies"), "show": limit("shows"), "episode": limit("episodes")}
 	if res, err := s.St.Search(uid, q, lim); err == nil {
-		out.Movies, out.Shows, out.Episodes = nonNilItems(res.Movies), nonNilItems(res.Shows), nonNilItems(res.Episodes)
+		out.Movies, out.Shows, out.Episodes = nonNil(res.Movies), nonNil(res.Shows), nonNil(res.Episodes)
 		out.Totals = searchTotals{Movies: res.Totals["movie"], Shows: res.Totals["show"], Episodes: res.Totals["episode"]}
 	} else {
 		s.Log.Warnf("search: %v", err)
@@ -257,6 +240,10 @@ type fileView struct {
 	Part      int            `json:"part,omitempty"`    // cd1/part 2…: one part of a split film
 	Subtitles []store.Stream `json:"subtitles"`
 	Cached    bool           `json:"cached"`
+	// Unreadable: ffprobe couldn't read the file and it has no media info
+	// (damaged or still downloading), so it can't play. Viewers get this
+	// flag but not the probe error.
+	Unreadable bool `json:"unreadable,omitempty"`
 }
 
 func (s *Server) fileViews(itemID int64, admin bool) []fileView {
@@ -268,16 +255,8 @@ func (s *Server) viewsOf(files []*store.File, admin bool) []fileView {
 	out := []fileView{}
 	for _, f := range files {
 		fv := fileView{File: f, Name: filepath.Base(f.Path), Edition: library.Edition(f.Path), Part: library.Part(f.Path),
-			Subtitles: []store.Stream{}, Cached: s.Cache.IsCached(f.ID)}
-		if f.Info != nil {
-			for _, st := range f.Info.Streams {
-				if st.Type == "subtitle" {
-					fv.Subtitles = append(fv.Subtitles, st)
-				}
-			}
-		}
-		fv.Subtitles = append(fv.Subtitles, library.ExternalSubs(f.Path)...)
-		fv.Subtitles = append(fv.Subtitles, s.downloadedStreams(f.ID)...)
+			Cached: s.Cache.IsCached(f.ID), Unreadable: f.Unreadable()}
+		fv.Subtitles = s.subtitleStreams(f)
 		fv.File = fileForUser(f, admin)
 		out = append(out, fv)
 	}
@@ -365,7 +344,7 @@ func (s *Server) itemDetail(w http.ResponseWriter, r *http.Request) {
 		out["files"] = s.fileViews(it.ID, u.IsAdmin)
 	case "show", "season":
 		ch, _ := s.St.ChildCards(it.ID, u.ID)
-		out["children"] = nonNilItems(ch)
+		out["children"] = nonNil(ch)
 	}
 	if it.ShowID > 0 {
 		if show, err := s.St.ItemForUser(it.ShowID, u.ID); err == nil {
@@ -405,11 +384,7 @@ func (s *Server) itemChildren(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ch, err := s.St.ChildCards(it.ID, userOf(r).ID)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	writeJSON(w, nonNilItems(ch))
+	writeList(w, ch, err)
 }
 
 func (s *Server) setPlayed(w http.ResponseWriter, r *http.Request) {
@@ -524,5 +499,5 @@ func (s *Server) shuffle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rand.Shuffle(len(eps), func(i, j int) { eps[i], eps[j] = eps[j], eps[i] })
-	writeJSON(w, nonNilItems(eps))
+	writeJSON(w, nonNil(eps))
 }

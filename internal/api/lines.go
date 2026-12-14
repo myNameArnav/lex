@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"lex/internal/library"
 	"lex/internal/store"
 	"lex/internal/stream"
 )
@@ -42,16 +41,7 @@ type linesResult struct {
 // in lang, else English, else any. Among equals, one that's ready to read
 // (a sidecar, a download or already extracted) wins.
 func (s *Server) searchSubtitle(f *store.File, lang string) *store.Stream {
-	var subs []store.Stream
-	if f.Info != nil {
-		for _, st := range f.Info.Streams {
-			if st.Type == "subtitle" {
-				subs = append(subs, st)
-			}
-		}
-	}
-	subs = append(subs, library.ExternalSubs(f.Path)...)
-	subs = append(subs, s.downloadedStreams(f.ID)...)
+	subs := s.subtitleStreams(f)
 	for _, want := range []string{lang, "eng", ""} {
 		var first *store.Stream
 		for i := range subs {
@@ -81,7 +71,7 @@ func (s *Server) subtitleCues(ctx context.Context, f *store.File, st *store.Stre
 	switch {
 	case st.Index >= store.DownloadedSubBase:
 		var d *store.DownloadedSub
-		if d, err = s.St.DownloadedSub(int64(st.Index - store.DownloadedSubBase)); err == nil {
+		if d, err = s.downloadedSub(f, st.Index); err == nil {
 			path, err = s.Subs.GetFile(ctx, f, st.Index, d.Path)
 		}
 	case stream.IsExternal(st.Index):
