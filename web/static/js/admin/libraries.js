@@ -22,6 +22,14 @@ function libraryNote(l) {
   return l.lastScan && !l.itemCount ? h('div', { class: 'help warn' }, 'No media found. Check the folder and the type.') : null;
 }
 
+// Why new files in a library wait for the periodic scan, when folder
+// watching is on but can't cover it.
+/** @param {adminLibrary} l */
+function watchNote(l) {
+  if (!l.watch || l.watch.watching) return null;
+  return h('div', { class: 'help' }, `New files show up at the next scan: ${l.watch.reason || 'its folders aren’t watched'}.`);
+}
+
 // The list shows each library's scan progress while the scanner works on it
 // (from /api/admin/tasks) and reloads when a scan finishes. The scanning
 // settings sit below it.
@@ -31,9 +39,10 @@ export async function librariesSection(ctx) {
   const scanForm = await configForm(({ num, tg }) => [
     h('div', { class: 'form-section' }, h('h2', null, 'Library scanning'),
       h('div', { class: 'form-grid' },
-        field('Rescan every (minutes)', num('scanIntervalMin', { min: 0 }), '0 disables periodic scans. While Sonarr and Radarr call the rescan webhook, Lex scans at most every 6 hours, so the drive can sleep.'),
+        field('Rescan every (minutes)', num('scanIntervalMin', { min: 0 }), '0 disables periodic scans. While Sonarr and Radarr call the rescan webhook, or every library’s folders are watched, Lex scans at most every 6 hours, so the drive can sleep.'),
         field('Probe workers', num('probeWorkers', { min: 1, max: 8 }), 'Parallel ffprobe processes for new files. 1 is best on a Pi.')),
-      tg('scanOnStartup', 'Scan on startup')),
+      tg('scanOnStartup', 'Scan on startup'),
+      tg('watchFolders', 'Watch folders for new files', 'Scans a library a few seconds after files are added, renamed or deleted in its folders, instead of at the next periodic scan. Not for network shares (NFS, SMB) or FUSE mounts, which don’t report changes.')),
   ]);
   const box = h('div', { class: 'form' });
   box.appendChild(h('div', { class: 'row' }, h('div', { class: 'spacer' }),
@@ -45,13 +54,14 @@ export async function librariesSection(ctx) {
   }
   const status = new Map();
   for (const l of libs) {
-    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${l.itemCount} item${l.itemCount === 1 ? '' : 's'} · scanned ${timeAgo(l.lastScan)}`);
+    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${l.itemCount} item${l.itemCount === 1 ? '' : 's'} · scanned ${timeAgo(l.lastScan)}${l.watch?.watching ? ' · watched' : ''}`);
     const live = h('span', { class: 'row small muted', hidden: true });
     status.set(l.name, { meta, live });
     box.appendChild(h('div', { class: 'form-section' },
       // The name keeps its line; the meta wraps below it on phones.
       h('div', { class: 'row wrap' }, h('h2', { style: { flex: '1 1 auto' } }, l.name), meta, live),
       libraryNote(l),
+      watchNote(l),
       h('div', { class: 'chips' }, l.paths.map((p) => h('span', { class: 'chip mono', style: { paddingRight: '12px' } }, p))),
       h('div', { class: 'row' },
         h('button', { class: 'btn sm', 'aria-label': `Scan ${l.name}`, dataset: { focusKey: `lib-scan-${l.id}` }, onclick: (e) => run(e.currentTarget, () => api('/api/admin/scan', { method: 'POST', body: { libraryId: l.id } }), `Scanning ${l.name}`) }, 'Scan'),

@@ -140,6 +140,7 @@ export interface Config {
   generateThumbs: boolean;
   scanIntervalMin: number;
   scanOnStartup: boolean;
+  watchFolders: boolean;
   probeWorkers: number;
   extractSubsOnScan: boolean;
   enableDirectPlay: boolean;
@@ -629,6 +630,13 @@ export interface Snapshot {
   swapSince?: number;
 }
 
+// watch.State
+export interface State {
+  watching: boolean;
+  reason?: string;
+  folders?: number;
+}
+
 // arr.Status
 export interface Status {
   app: string;
@@ -797,6 +805,7 @@ export interface UserData {
 // api.adminLibrary
 export interface adminLibrary {
   elsewhere?: libraryShare[];
+  watch?: State | null;
   id: number;
   name: string;
   kind: string;

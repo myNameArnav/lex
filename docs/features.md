@@ -33,6 +33,9 @@ needs a transcode everywhere.
 - Parses release-style names, `.plexmatch`/`.nfo` ids, local artwork and local
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr webhooks trigger instant rescans.
+- Watched library folders pick up files added by hand (a copy, an SMB share)
+  about ten seconds after the copy ends. Folders on NFS, SMB or FUSE mounts fall back to
+  the periodic scan.
 - Admins get a list of unmatched titles and unreadable files.
 
 ## Metadata

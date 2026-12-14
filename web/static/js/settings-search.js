@@ -100,6 +100,7 @@ const INDEX = {
       ['Rescan every (minutes)', 'scan interval periodic schedule'],
       ['Probe workers', 'ffprobe parallel threads'],
       ['Scan on startup', 'boot start'],
+      ['Watch folders for new files', 'inotify instant realtime detect new files copy smb automatic'],
     ]],
   ],
   metadata: [
