@@ -7,8 +7,8 @@
 
 import { fxLabel } from '../audio-fx.js';
 import { prefs } from '../prefs.js';
-import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock } from '../ui.js';
-import { secs, plural, copied } from './format.js';
+import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock, plural } from '../ui.js';
+import { secs, copied } from './format.js';
 import { diskLevel } from '../buffering.js';
 
 export const stats = {

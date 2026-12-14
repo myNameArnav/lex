@@ -1,7 +1,7 @@
 // Settings › Live TV, channels from the internet (IPTV): a stream's dialog
 // (with a test), a playlist's dialog, and picking channels from a playlist.
 
-import { h, fill, icons, run, modal, confirmDialog } from '../ui.js';
+import { h, fill, icons, run, modal, confirmDialog, plural } from '../ui.js';
 import { api } from '../api.js';
 import { field, formErrors, submitInline } from './forms.js';
 
@@ -131,7 +131,7 @@ export function sourceDialog(sources, src, onSaved) {
         if (!res.ok) { status.textContent = ''; throw new Error(r.error || `Upload failed (${res.status})`); }
         d[fileKey] = r.file; d[urlKey] = '';
         if (!d.name.trim()) { d.name = f.name.replace(/\.[^.]+$/, '').replaceAll('_', ' '); name.value = d.name; }
-        show(`${f.name}${r.channels != null ? ` · ${r.channels.toLocaleString()} channel${r.channels === 1 ? '' : 's'}` : ''}`);
+        show(`${f.name}${r.channels != null ? ` · ${plural(r.channels, 'channel')}` : ''}`);
       }, null, { busyLabel: 'Uploading…' });
     } });
     const upBtn = h('button', { type: 'button', class: 'btn sm', onclick: () => fileIn.click() }, 'Upload file');
@@ -191,9 +191,9 @@ export function browseDialog(src, have, onAdded) {
       const l = await api('/api/admin/tv/streams', { method: 'POST', body });
       m.close();
       onAdded(l);
-    }, `Added ${picked.size} channel${picked.size === 1 ? '' : 's'}`);
+    }, `Added ${plural(picked.size, 'channel')}`);
   } }, 'Add channels');
-  const count = () => { addBtn.disabled = !picked.size; addBtn.textContent = picked.size ? `Add ${picked.size.toLocaleString()} channel${picked.size === 1 ? '' : 's'}` : 'Add channels'; };
+  const count = () => { addBtn.disabled = !picked.size; addBtn.textContent = picked.size ? `Add ${plural(picked.size, 'channel')}` : 'Add channels'; };
   // Every channel matching the search and group, not only those shown.
   let matched = 0;
   const allBtn = h('button', { type: 'button', class: 'btn sm', hidden: true, onclick: () => run(allBtn, async () => {

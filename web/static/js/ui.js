@@ -237,6 +237,9 @@ export function fmtProgram(it) {
 // fmtClock: a time of day (Unix ms) in the viewer's locale, e.g. "9:30 PM".
 export const fmtClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
+// plural: a count and its noun, e.g. "1 file", "1,024 files".
+export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
 // The A–Z rail's letters: "#" stands for titles that sort before "a"
 // (digits, punctuation).
 export const RAIL_LETTERS = ['#', ...'abcdefghijklmnopqrstuvwxyz'];

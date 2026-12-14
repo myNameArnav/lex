@@ -2,7 +2,7 @@
 // (history and charts) and Library (counts, playback compatibility, titles
 // that need attention) tabs.
 
-import { h, clear, fill, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState } from '../ui.js';
+import { h, clear, fill, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { state, refreshSoft, focusAfterRoute, fixMatch } from '../app.js';
 import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../charts.js';
@@ -251,7 +251,7 @@ function sessionCard(s0, refresh) {
       Bitrate: `${fmtBitrate((s.srcBitrate || 0) * 1000)} source${s.method === 'transcode' ? ` → ${fmtBitrate((s.outBitrate || 0) * 1000)}` : ''} · ${fmtBytes(s.bytes)} sent`,
       Client: `${s.client} · ${s.ip}${s.remote ? ' (remote)' : ' (local)'}${c.bandwidth ? ` · ${fmtBitrate(c.bandwidth)} download` : ''}`,
       Picture: `${c.resolution || '—'}${c.totalFrames ? ` · ${c.droppedFrames} of ${c.totalFrames} frames dropped` : ''}`,
-      ffmpeg: j ? (j.exited ? (j.error ? `exited: ${j.error}` : 'finished') : `${j.throttled ? 'waiting (client buffer full)' : `${(j.speed || 0).toFixed(2)}x · ${Math.round(j.fps || 0)} fps`} · CPU ${Math.round(j.cpu || 0)}% · ${s.restarts} restart${s.restarts === 1 ? '' : 's'}`) : null,
+      ffmpeg: j ? (j.exited ? (j.error ? `exited: ${j.error}` : 'finished') : `${j.throttled ? 'waiting (client buffer full)' : `${(j.speed || 0).toFixed(2)}x · ${Math.round(j.fps || 0)} fps`} · CPU ${Math.round(j.cpu || 0)}% · ${plural(s.restarts, 'restart')}`) : null,
     };
     for (const f of facts) {
       const v = vals[f.k];
@@ -343,9 +343,9 @@ async function playbackTab(ctx) {
         st.reasons?.length ? [h('h3', { class: 'panel-sub' }, 'Why streams were converted'),
           h('p', { class: 'small dim', style: { margin: '-4px 0 8px' } }, 'A play can count toward several reasons.'),
           barList(st.reasons.map((m) => ({ label: reasonLabel(m.key), value: m.count })), (v) => `${v}`, null, { wrap: true })] : null),
-      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count, href: m.id ? `#/item/${m.id}` : null })), (v) => `${v} play${v === 1 ? '' : 's'}`)),
+      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count, href: m.id ? `#/item/${m.id}` : null })), (v) => plural(v, 'play'))),
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Who’s watching'), barList((st.users || []).map((m) => ({ label: m.key, value: m.value })), (v) => fmtHours(v)),
-        h('h3', { class: 'panel-sub' }, 'Clients'), barList((st.clients || []).map((m) => ({ label: m.key || 'unknown', value: m.count })), (v) => `${v} play${v === 1 ? '' : 's'}`))),
+        h('h3', { class: 'panel-sub' }, 'Clients'), barList((st.clients || []).map((m) => ({ label: m.key || 'unknown', value: m.count })), (v) => plural(v, 'play')))),
     history);
   requestAnimationFrame(() => {
     const day = (i) => new Date(Date.now() - i * 86400000).toLocaleDateString(undefined, { dateStyle: 'medium' });
@@ -391,7 +391,7 @@ function methodsTable(st) {
 async function libraryTab() {
   const st = await api('/api/admin/stats/library');
   const bucketList = (dim, b, fmtKey = (k) => k) => barList([...(b || [])].sort((x, y) => y.value - x.value)
-    .map((x) => ({ label: fmtKey(x.key), note: `${x.count.toLocaleString()} file${x.count === 1 ? '' : 's'}`, value: x.value, onClick: () => libraryTitles(dim, x.key, `${DIM_LABEL[dim]}: ${fmtKey(x.key)}`) })), (v) => fmtBytes(v));
+    .map((x) => ({ label: fmtKey(x.key), note: plural(x.count, 'file'), value: x.value, onClick: () => libraryTitles(dim, x.key, `${DIM_LABEL[dim]}: ${fmtKey(x.key)}`) })), (v) => fmtBytes(v));
   const panel = (title, list) => h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, title), list);
   return h('div', null,
     h('div', { class: 'stats-grid' },
@@ -426,7 +426,7 @@ export async function unmatchedModal() {
   const count = h('div', { class: 'small muted' });
   const m = modal({ title: 'Unmatched titles', wide: true, body: [
     h('p', { class: 'help', style: { marginTop: 0 } }, 'No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match.'), count, list] });
-  const counted = (n) => { count.textContent = `${n} title${n === 1 ? '' : 's'}`; };
+  const counted = (n) => { count.textContent = plural(n, 'title'); };
   try {
     const rows = await api('/api/admin/stats/library/unmatched');
     counted(rows.length);
@@ -460,7 +460,7 @@ async function unreadableModal() {
   const count = h('div', { class: 'small muted' });
   modal({ title: 'Unreadable files', wide: true, body: [
     h('p', { class: 'help', style: { marginTop: 0 } }, 'ffprobe couldn’t read these files, so they have no duration or codecs and may not play. A damaged or still-copying file, or a share that timed out, are the usual causes. lex retries them by itself with a growing delay.'), count, list] });
-  const counted = (n) => { count.textContent = `${n} file${n === 1 ? '' : 's'}`; };
+  const counted = (n) => { count.textContent = plural(n, 'file'); };
   try {
     const rows = await api('/api/admin/stats/library/unreadable');
     counted(rows.length);
@@ -470,7 +470,7 @@ async function unreadableModal() {
     for (const r of rows) {
       const title = r.show ? `${r.show} · S${r.season} E${r.episode}` : r.title;
       const err = h('div', { class: 'small bad', style: { overflowWrap: 'anywhere' } }, r.error);
-      const when = h('div', { class: 'small dim' }, `Tried ${r.attempts} time${r.attempts === 1 ? '' : 's'}, last ${timeAgo(r.probedAt)} · ${fmtBytes(r.size)}`);
+      const when = h('div', { class: 'small dim' }, `Tried ${plural(r.attempts, 'time')}, last ${timeAgo(r.probedAt)} · ${fmtBytes(r.size)}`);
       const btn = h('button', { class: 'btn sm', type: 'button' }, 'Probe again');
       const row = h('div', { class: 'title-row', style: { alignItems: 'flex-start' } },
         h('div', { class: 'grow', style: { minWidth: 0 } },
@@ -506,12 +506,12 @@ export async function titlesModal(label, load, intro = null) {
     const rows = await load();
     const total = rows.reduce((a, r) => a + r.bytes, 0);
     clear(list).append(
-      h('div', { class: 'small muted' }, `${rows.length} title${rows.length === 1 ? '' : 's'} · ${fmtBytes(total)}`),
+      h('div', { class: 'small muted' }, `${plural(rows.length, 'title')} · ${fmtBytes(total)}`),
       ...rows.map((r) => h('a', { class: 'title-row', href: `#/item/${r.itemId}`, onclick: () => m.close() },
         h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' }),
         h('div', { class: 'grow', style: { minWidth: 0 } },
           h('div', { class: 'ellipsis' }, r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null),
-          h('div', { class: 'small dim' }, r.kind === 'show' ? `${r.files} episode${r.files === 1 ? '' : 's'}` : r.files > 1 ? `${r.files} files` : 'Movie')),
+          h('div', { class: 'small dim' }, r.kind === 'show' ? plural(r.files, 'episode') : r.files > 1 ? `${r.files} files` : 'Movie')),
         h('span', { class: 'muted small nowrap' }, fmtBytes(r.bytes)))));
     if (!rows.length) list.append(h('div', { class: 'dim' }, 'Nothing here.'));
   } catch (e) {

@@ -1,7 +1,7 @@
 // Poster and landscape cards, their ⋯ menus, and the scrolling shelves
 // they sit in. Shared by every page that lists titles.
 
-import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft } from '../ui.js';
+import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { focusAfterRoute, play, refreshSoft } from '../app.js';
 
@@ -15,7 +15,7 @@ import { focusAfterRoute, play, refreshSoft } from '../app.js';
 // (overview, cast, genres, studios, ratings…) comes from /api/items/:id.
 /** @param {Item} it */
 function subtitleFor(it) {
-  if (it.kind === 'show') return it.childCount ? `${it.childCount} episode${it.childCount === 1 ? '' : 's'}` : (it.year || '');
+  if (it.kind === 'show') return it.childCount ? plural(it.childCount, 'episode') : (it.year || '');
   if (it.kind === 'episode') return fmtEpisode(it);
   if (it.kind === 'season') return it.childCount ? `${it.childCount} episodes` : '';
   return it.year || '';
@@ -36,7 +36,7 @@ export function posterCard(it, { sub } = {}) {
   const art = h('div', { class: 'art' }, placeholder(it), lazyImg(img(it, 'poster', 320), ''));
   const parent = it.kind === 'show' || it.kind === 'season';
   const watched = parent ? !it.unplayedCount && it.childCount > 0 : !!ud.played;
-  if (parent && it.unplayedCount > 0) art.appendChild(h('div', { class: 'badge', 'aria-hidden': 'true', title: `${it.unplayedCount} unwatched episode${it.unplayedCount === 1 ? '' : 's'}` }, it.unplayedCount));
+  if (parent && it.unplayedCount > 0) art.appendChild(h('div', { class: 'badge', 'aria-hidden': 'true', title: plural(it.unplayedCount, 'unwatched episode') }, it.unplayedCount));
   else if (watched) art.appendChild(h('div', { class: 'badge check', 'aria-hidden': 'true', title: 'Watched', html: icons.check }));
   const left = timeLeft(ud.position, it.duration);
   if (left) art.appendChild(progressBar(ud.position, it.duration));

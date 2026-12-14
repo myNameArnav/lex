@@ -1,7 +1,7 @@
 // "Find a line": search what's said in a movie, an episode or a whole show
 // (its subtitles) and jump straight to that moment.
 
-import { h, clear, icons, fmtTime, modal, langName } from '../ui.js';
+import { h, clear, icons, fmtTime, modal, langName, plural } from '../ui.js';
 import { api } from '../api.js';
 import { prefs } from '../prefs.js';
 import { trackKey, trackPrefs } from '../track-memory.js';
@@ -99,10 +99,10 @@ function summary(r, show) {
   const bits = [];
   if (!r.total) bits.push('No lines match');
   else if (r.total > r.hits.length) bits.push(`First ${r.hits.length} of ${r.total} lines`);
-  else bits.push(`${r.total} line${r.total === 1 ? '' : 's'}`);
+  else bits.push(plural(r.total, 'line'));
   if (!show && r.lang) bits.push(`${langName(r.lang)} subtitles`);
   const searched = r.titles - r.noSubs - r.pending;
-  if (show && r.pending) bits.push(`still reading ${r.pending} episode${r.pending === 1 ? '' : 's'} (${searched} of ${r.titles} searched)`);
+  if (show && r.pending) bits.push(`still reading ${plural(r.pending, 'episode')} (${searched} of ${r.titles} searched)`);
   else if (!show && r.pending) bits.push('still reading the subtitles');
   if (show && r.noSubs) bits.push(`${r.noSubs} episode${r.noSubs === 1 ? ' has' : 's have'} no text subtitles`);
   if (!show && r.noSubs) return 'This title has no text subtitles to search';

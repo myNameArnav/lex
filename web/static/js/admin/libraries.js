@@ -1,6 +1,6 @@
 // Library settings: the library list, adding or editing a library, and the folder browser.
 
-import { h, icons, modal, confirmDialog, timeAgo, run, staleBanner, KIND_LABELS, emptyState } from '../ui.js';
+import { h, icons, modal, confirmDialog, timeAgo, run, staleBanner, KIND_LABELS, emptyState, plural } from '../ui.js';
 import { api } from '../api.js';
 import { state, loadLibraries, refreshSoft, focusAfterRoute } from '../app.js';
 import { field, select, configForm, upper } from './forms.js';
@@ -45,7 +45,7 @@ export async function librariesSection(ctx) {
   }
   const status = new Map();
   for (const l of libs) {
-    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${l.itemCount} item${l.itemCount === 1 ? '' : 's'} · scanned ${timeAgo(l.lastScan)}`);
+    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${plural(l.itemCount, 'item')} · scanned ${timeAgo(l.lastScan)}`);
     const live = h('span', { class: 'row small muted', hidden: true });
     status.set(l.name, { meta, live });
     box.appendChild(h('div', { class: 'form-section' },

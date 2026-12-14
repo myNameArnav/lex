@@ -2,7 +2,7 @@
 // on or off), and a dialog that edits one of your own channels with a
 // preview of what it airs. Every change saves on its own.
 
-import { h, icons, toggle, run, modal, confirmDialog, fmtClock, fmtProgram } from '../ui.js';
+import { h, icons, toggle, run, modal, confirmDialog, fmtClock, fmtProgram, plural } from '../ui.js';
 import { api } from '../api.js';
 import { state, renderNav } from '../app.js';
 import { heading, field, select, toggleRow, formErrors, submitInline } from './forms.js';
@@ -13,7 +13,6 @@ import { matcher, commonWords, toggleWord, wordState } from '../channel-filter.j
 /** @typedef {import('../../../types/api.gen').tvLineupChannel} LineupChannel */
 /** @typedef {import('../../../types/api.gen').TVChannel} TVChannel */
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // titlePicker edits a list of movies and shows (item ids): chips for the
 // picked ones, and a search box that adds more. get() reads the list and

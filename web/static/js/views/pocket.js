@@ -3,7 +3,7 @@
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft } from '../ui.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { detectPlatform, playIntent } from '../play-links.js';
 
@@ -107,7 +107,7 @@ function row(/** @type {Item} */ it, { wide = false } = {}) {
   const title = it.kind === 'episode' && it.showTitle ? it.showTitle : it.title;
   const sub = it.kind === 'episode'
     ? `${fmtEpisode(it)} · ${it.title}`
-    : it.kind === 'show' ? [it.year, it.childCount ? `${it.childCount} episode${it.childCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+    : it.kind === 'show' ? [it.year, it.childCount ? plural(it.childCount, 'episode') : ''].filter(Boolean).join(' · ')
     : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
   const left = pct ? timeLeft(ud.position, dur) : '';
   const thumb = h('img', { class: wide ? 'pk-thumb wide' : 'pk-thumb', src: img(it, wide ? 'thumb' : 'poster', wide ? 240 : 120), alt: '', loading: 'lazy', onerror: (e) => { e.target.style.visibility = 'hidden'; } });

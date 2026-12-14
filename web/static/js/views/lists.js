@@ -1,6 +1,6 @@
 // Pages that are a plain grid of titles: My list (Watchlist and Favorites), a collection, a person.
 
-import { h, lazyImg, emptyState } from '../ui.js';
+import { h, lazyImg, emptyState, plural } from '../ui.js';
 import { api, castImg } from '../api.js';
 import { notFound, focusAfterRoute } from '../app.js';
 import { posterCard, rove } from './cards.js';
@@ -17,7 +17,7 @@ function titlesPage({ kind, title, count, head, items, sub, empty }) {
   const n = items.length;
   const text = h('div', { style: { minWidth: 0 } },
     h('h1', { class: 'page-title' }, title),
-    count !== false ? h('span', { class: 'count' }, [kind, `${n} title${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ')) : null);
+    count !== false ? h('span', { class: 'count' }, [kind, plural(n, 'title')].filter(Boolean).join(' · ')) : null);
   return h('div', { class: 'page' },
     h('div', { class: 'browse-head' }, head || null, text),
     n ? rove(h('div', { class: 'grid' }, items.map((it) => posterCard(it, { sub: sub?.(it) }))), { grid: true, label: title }) : emptyState({ level: 'h2', ...empty }));
