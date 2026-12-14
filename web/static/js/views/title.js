@@ -8,7 +8,7 @@ import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
-import { scroller, rove } from './cards.js';
+import { scroller, rove, FLAGS, putFlag } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
 
@@ -132,50 +132,19 @@ export function watchedButton(it) {
   } });
 }
 
-// favButton toggles in place (no toast: it is undone with the same button).
-/** @param {Item} it */
-export function favButton(it) {
-  let fav = !!it.userData?.favorite, busy = false;
-  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `fav-${it.id}` }, onclick: async () => {
-    if (busy) return;
-    busy = true;
-    fav = !fav;
-    show();
-    try {
-      await api(`/api/items/${it.id}/favorite`, { method: 'POST', body: { favorite: fav } });
-      (it.userData ||= /** @type {UserData} */ ({})).favorite = fav;
-    } catch (ex) {
-      fav = !fav;
-      show();
-      toast(ex.message, 'error');
-    } finally {
-      busy = false;
-    }
-  } });
-  const show = () => {
-    const label = fav ? 'Remove from Favorites' : 'Add to Favorites';
-    b.innerHTML = fav ? icons.heartFill : icons.heart;
-    b.style.color = fav ? 'var(--bad)' : '';
-    b.setAttribute('aria-pressed', String(fav));
-    b.setAttribute('aria-label', label);
-    b.title = label;
-  };
-  show();
-  return b;
-}
-
-// watchlistButton toggles "Watch later" in place, like favButton.
-/** @param {Item} it */
-export function watchlistButton(it) {
-  let on = !!it.userData?.watchlist, busy = false;
-  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `watchlist-${it.id}` }, onclick: async () => {
+// flagButton toggles a FLAGS flag in place (no toast: it is undone with the
+// same button).
+/** @param {Item} it @param {keyof typeof FLAGS} flag */
+function flagButton(it, flag) {
+  const f = FLAGS[flag];
+  let on = !!it.userData?.[flag], busy = false;
+  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `${f.key}-${it.id}` }, onclick: async () => {
     if (busy) return;
     busy = true;
     on = !on;
     show();
     try {
-      await api(`/api/items/${it.id}/watchlist`, { method: 'POST', body: { watchlist: on } });
-      (it.userData ||= /** @type {UserData} */ ({})).watchlist = on;
+      await putFlag(it, flag, on);
     } catch (ex) {
       on = !on;
       show();
@@ -185,9 +154,9 @@ export function watchlistButton(it) {
     }
   } });
   const show = () => {
-    const label = on ? 'Remove from Watchlist' : 'Add to Watchlist';
-    b.innerHTML = on ? icons.bookmarkFill : icons.bookmark;
-    b.style.color = on ? 'var(--accent)' : '';
+    const label = `${on ? 'Remove from' : 'Add to'} ${f.name}`;
+    b.innerHTML = icons[on ? f.iconOn : f.icon];
+    b.style.color = on ? f.color : '';
     b.setAttribute('aria-pressed', String(on));
     b.setAttribute('aria-label', label);
     b.title = label;
@@ -195,6 +164,10 @@ export function watchlistButton(it) {
   show();
   return b;
 }
+/** @param {Item} it */
+export const favButton = (it) => flagButton(it, 'favorite');
+/** @param {Item} it */
+export const watchlistButton = (it) => flagButton(it, 'watchlist');
 
 // Genre chips open the title's library filtered by that genre.
 /** @param {Item} it */
