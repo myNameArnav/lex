@@ -62,10 +62,7 @@ func (s *Subs) ServeSup(ctx context.Context, f *store.File, idx int, wait time.D
 }
 
 func (s *Subs) extractSup(f *store.File, idx int, dst string) error {
-	src := f.Path
-	if s.Resolve != nil {
-		src = s.Resolve(f)
-	}
+	src := s.Path(f)
 	tmp := dst + ".tmp"
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()

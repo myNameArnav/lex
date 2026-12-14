@@ -110,7 +110,36 @@ type File struct {
 	Extra string `json:"extra,omitempty"`
 }
 
+// Source says where background work (subtitle extraction, seek previews,
+// intro fingerprints) reads a file from, and whether it may now.
+type Source struct {
+	// Resolve maps a file to the path to read (e.g. an SSD cache copy);
+	// nil reads the file itself.
+	Resolve func(*File) string
+	// Busy reports playback in progress. Background work then only reads
+	// files Resolve finds elsewhere, leaving the hard drive to playback.
+	Busy func() bool
+}
+
+// Path is the path to read f from.
+func (s Source) Path(f *File) string {
+	if s.Resolve != nil {
+		return s.Resolve(f)
+	}
+	return f.Path
+}
+
+// CanRun reports whether background work may read f now.
+func (s Source) CanRun(f *File) bool {
+	return s.Busy == nil || !s.Busy() || s.Path(f) != f.Path
+}
+
 const fileCols = `id,item_id,library_id,path,size,mtime,container,duration,bitrate,width,height,vcodec,acodec,hdr,info,probed_at,probe_error,added_at,extra`
+
+// fileColsNoInfo is fileCols without the probe JSON (Info stays nil), for
+// lists that don't need the streams: decoding it for every file is most of
+// the cost of reading a big library.
+const fileColsNoInfo = `id,item_id,library_id,path,size,mtime,container,duration,bitrate,width,height,vcodec,acodec,hdr,'',probed_at,probe_error,added_at,extra`
 
 func scanFile(r scanner) (*File, error) {
 	f := &File{}
@@ -156,8 +185,9 @@ func (s *Store) SetExtra(fileID, itemID int64, kind string) error {
 	return err
 }
 
+// LibraryFiles returns a library's files, without their Info.
 func (s *Store) LibraryFiles(libID int64) ([]*File, error) {
-	return s.queryFiles(`SELECT `+fileCols+` FROM files WHERE library_id=?`, libID)
+	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE library_id=?`, libID)
 }
 
 // OtherLibraryFiles maps the paths of files inside roots that belong to a
@@ -189,6 +219,17 @@ func (s *Store) OtherLibraryFiles(libID int64, roots []string) (map[string]strin
 // AllFiles returns every title's files (not extras).
 func (s *Store) AllFiles() ([]*File, error) {
 	return s.queryFiles(`SELECT ` + fileCols + ` FROM files WHERE extra=''`)
+}
+
+// VideoFiles returns the probed title files (not extras) at least
+// minDuration seconds long that have a video stream, without their Info
+// (File loads it).
+func (s *Store) VideoFiles(minDuration float64) ([]*File, error) {
+	// vcodec is the first video stream's codec, so the JSON is only read
+	// for files without one (audio only, or a codec ffprobe can't name).
+	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE extra='' AND info<>'' AND duration>=?
+		AND (vcodec<>'' OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(info) THEN info ELSE '{}' END, '$.streams') s
+			WHERE json_extract(s.value, '$.type')='video'))`, minDuration)
 }
 
 // Failed probes are retried with a growing delay (1h, 2h, 4h, ... up to a

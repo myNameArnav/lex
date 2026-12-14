@@ -67,88 +67,83 @@ var YieldEvery = 5 * time.Second
 // it (ErrYielded) as soon as yield, checked every few seconds, reports that
 // it should make way, e.g. for playback reading the same disk.
 func RunYielding(cmd *exec.Cmd, yield func() bool) error {
-	if err := StartBackground(cmd); err != nil {
-		return err
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	t := time.NewTicker(YieldEvery)
-	defer t.Stop()
-	for {
-		select {
-		case err := <-done:
-			return err
-		case <-t.C:
-			if yield() {
-				cmd.Process.Kill()
-				<-done
-				return ErrYielded
-			}
-		}
-	}
+	return RunBackground(cmd, 0, yield)
 }
 
 // RunBackground starts cmd (an ffmpeg with ProgressArgs) at the lowest
 // priority and waits for it, killing it if no progress line arrives for
 // stall. A slow disk then only makes the job take longer; a stuck one
-// still ends. The command's context sets the hard limit. A non-nil yield,
-// checked every few seconds, also stops the job (ErrYielded) when it
-// reports that it should make way, e.g. for playback reading the same disk.
+// still ends. stall <= 0 turns that off (cmd then needs no ProgressArgs).
+// The command's context sets the hard limit. A non-nil yield, checked
+// every few seconds, also stops the job (ErrYielded) when it reports that
+// it should make way, e.g. for playback reading the same disk.
 func RunBackground(cmd *exec.Cmd, stall time.Duration, yield func() bool) error {
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		return err
-	}
-	cmd.ExtraFiles = append(cmd.ExtraFiles, pw)
-	if err := StartBackground(cmd); err != nil {
-		pr.Close()
-		pw.Close()
-		return err
-	}
-	pw.Close()
-	progress := make(chan struct{}, 1)
-	go func() {
-		defer pr.Close()
-		sc := bufio.NewScanner(pr)
-		for sc.Scan() {
-			select {
-			case progress <- struct{}{}:
-			default:
-			}
+	var pr, pw *os.File
+	if stall > 0 {
+		var err error
+		if pr, pw, err = os.Pipe(); err != nil {
+			return err
 		}
-	}()
+		cmd.ExtraFiles = append(cmd.ExtraFiles, pw)
+	}
+	if err := StartBackground(cmd); err != nil {
+		if pr != nil {
+			pr.Close()
+			pw.Close()
+		}
+		return err
+	}
+	var progress chan struct{}
+	var timer *time.Timer
+	var stalled <-chan time.Time
+	if pr != nil {
+		pw.Close()
+		progress = make(chan struct{}, 1)
+		go func() {
+			defer pr.Close()
+			sc := bufio.NewScanner(pr)
+			for sc.Scan() {
+				select {
+				case progress <- struct{}{}:
+				default:
+				}
+			}
+		}()
+		timer = time.NewTimer(stall)
+		defer timer.Stop()
+		stalled = timer.C
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	t := time.NewTimer(stall)
-	defer t.Stop()
 	var tick <-chan time.Time
 	if yield != nil {
 		tk := time.NewTicker(YieldEvery)
 		defer tk.Stop()
 		tick = tk.C
 	}
+	stop := func(err error) error {
+		cmd.Process.Kill()
+		<-done
+		return err
+	}
 	for {
 		select {
 		case err := <-done:
 			return err
 		case <-progress:
-			if !t.Stop() {
+			if !timer.Stop() {
 				select {
-				case <-t.C:
+				case <-timer.C:
 				default:
 				}
 			}
-			t.Reset(stall)
+			timer.Reset(stall)
 		case <-tick:
 			if yield() {
-				cmd.Process.Kill()
-				<-done
-				return ErrYielded
+				return stop(ErrYielded)
 			}
-		case <-t.C:
-			cmd.Process.Kill()
-			<-done
-			return ErrStalled
+		case <-stalled:
+			return stop(ErrStalled)
 		}
 	}
 }

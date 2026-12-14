@@ -32,11 +32,10 @@ type Subs struct {
 	log     *logx.Logger
 	mu      sync.Mutex
 	flight  map[string]*extraction
-	// Resolve maps a file to the path to read (e.g. an SSD cache copy).
-	Resolve func(*store.File) string
-	// Busy reports playback in progress; background extraction (Prefetch,
-	// Index) then leaves the hard drive alone (see subs_background.go).
-	Busy func() bool
+	// Source resolves the path to read; while it's Busy, background
+	// extraction (Prefetch, Index) leaves the hard drive alone (see
+	// subs_background.go).
+	store.Source
 
 	indexQ     map[int64]*store.File // guarded by mu
 	indexOrder []int64
@@ -128,10 +127,7 @@ func (s *Subs) Fonts(ctx context.Context, f *store.File) (string, []string, erro
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		src := f.Path
-		if s.Resolve != nil {
-			src = s.Resolve(f)
-		}
+		src := s.Path(f)
 		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		fonts, err := s.fontAttachments(cctx, src)
@@ -556,10 +552,7 @@ func cutAt(b []byte, sep string) []byte {
 // lowest CPU and I/O priority, and stopped (proc.ErrYielded) as soon as
 // yield reports that playback needs the disk. Cancelling ctx stops it too.
 func (s *Subs) extractAll(ctx context.Context, f *store.File, yield func() bool) error {
-	src := f.Path
-	if s.Resolve != nil {
-		src = s.Resolve(f)
-	}
+	src := s.Path(f)
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-i", src}
 	type out struct{ tmp, dst string }
 	var outs []out
