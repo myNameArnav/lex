@@ -48,6 +48,7 @@ type Config struct {
 	// Scanning
 	ScanIntervalMin   int  `json:"scanIntervalMin"`
 	ScanOnStartup     bool `json:"scanOnStartup"`
+	WatchFolders      bool `json:"watchFolders"` // scan a library soon after its files change (watch.Watcher)
 	ProbeWorkers      int  `json:"probeWorkers"`
 	ExtractSubsOnScan bool `json:"extractSubsOnScan"`
 
@@ -323,6 +324,7 @@ func DefaultConfig() Config {
 		GenerateThumbs:     true,
 		ScanIntervalMin:    30,
 		ScanOnStartup:      true,
+		WatchFolders:       true,
 		ProbeWorkers:       1,
 		EnableDirectPlay:   true,
 		EnableRemux:        true,

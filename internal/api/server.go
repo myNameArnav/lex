@@ -36,6 +36,7 @@ import (
 	"lex/internal/sysstats"
 	"lex/internal/trickplay"
 	"lex/internal/tv"
+	"lex/internal/watch"
 )
 
 type Server struct {
@@ -59,7 +60,8 @@ type Server struct {
 	HLS        *stream.HLS
 	TV         *tv.Guide // Live TV; New(St) if nil
 	Web        fs.FS
-	ListenAddr string // -addr, used to suggest LAN webhook URLs
+	Watch      *watch.Watcher // library folder watching; nil in tests
+	ListenAddr string         // -addr, used to suggest LAN webhook URLs
 
 	static    map[string]*asset
 	buildID   string // content hash of the UI files; assets are also served under /b/<buildID>/

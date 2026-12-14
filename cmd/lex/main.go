@@ -29,6 +29,7 @@ import (
 	"lex/internal/sysstats"
 	"lex/internal/trickplay"
 	ver "lex/internal/version"
+	"lex/internal/watch"
 	"lex/web"
 )
 
@@ -115,6 +116,26 @@ func main() {
 	images := meta.NewImageCache(filepath.Join(abs, "images"))
 	agent := meta.NewAgent(st, images, log)
 	scanner := library.NewScanner(st, *ffprobe, log)
+	// New and changed files in watched library folders are scanned a few
+	// seconds after the copy ends, not at the next periodic scan.
+	watcher := watch.New(log, func(libID int64) {
+		log.Infof("watch: files changed in library %d; scanning it", libID)
+		scanner.Trigger(libID)
+	})
+	defer watcher.Close()
+	syncWatch := func() {
+		var libs []watch.Lib
+		if st.Config().WatchFolders {
+			all, err := st.Libraries()
+			if err != nil {
+				return
+			}
+			for _, l := range all {
+				libs = append(libs, watch.Lib{ID: l.ID, Paths: l.Paths})
+			}
+		}
+		watcher.Sync(libs)
+	}
 	sessions := stream.NewManager(st, log)
 	subs := stream.NewSubs(filepath.Join(abs, "subs"), *ffmpeg, *ffprobe, log)
 	mediaCache := cache.New(st, log, abs)
@@ -149,7 +170,7 @@ func main() {
 	srv := &api.Server{
 		Version: version, DataDir: abs, St: st, Log: log, Scanner: scanner, Agent: agent, Images: images,
 		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, Quiet: gate, HLS: hls,
-		ListenAddr: *addr,
+		ListenAddr: *addr, Watch: watcher,
 	}
 	// Derived files (subtitles, previews, thumbnails) of removed or replaced
 	// media go right away, and a sweep after each scan (and daily) catches
@@ -169,6 +190,9 @@ func main() {
 	// below still runs either way.
 	var firstScanDone atomic.Bool
 	scanner.OnDone = func(changed bool) {
+		// A library just added or edited (which starts a scan) gets its
+		// folders watched.
+		syncWatch()
 		if !changed && firstScanDone.Swap(true) {
 			return
 		}
@@ -226,6 +250,9 @@ func main() {
 	}
 	last := time.Now()
 	go every(ctx, time.Minute, time.Minute, func() {
+		// Picks up the setting being changed and libraries added
+		// or edited (a no-op when nothing did).
+		syncWatch()
 		// Any scan (a webhook's, one started by hand) restarts the wait.
 		if fin := time.Unix(scanner.Status().FinishedAt, 0); fin.After(last) {
 			last = fin
@@ -234,9 +261,10 @@ func main() {
 		if iv <= 0 || time.Since(last) < iv {
 			return
 		}
-		// Sonarr/Radarr report their imports through the webhook:
-		// then only scan every WebhookRescan, for files added by hand.
-		if time.Since(last) < api.WebhookRescan && srv.ArrWebhooksConnected(ctx) {
+		// Sonarr/Radarr report their imports through the webhook, and
+		// watched folders report every change: then only scan every
+		// WebhookRescan, for what they missed, so the drive can sleep.
+		if time.Since(last) < api.WebhookRescan && (watcher.AllWatched() || srv.ArrWebhooksConnected(ctx)) {
 			return
 		}
 		last = time.Now()

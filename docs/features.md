@@ -33,6 +33,9 @@ needs a transcode everywhere.
 - Parses release-style names, `.plexmatch`/`.nfo` ids, local artwork and local
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr webhooks trigger instant rescans.
+- Watched library folders pick up files added by hand (a copy, an SMB share)
+  about ten seconds after the copy ends. Folders on NFS, SMB or FUSE mounts fall back to
+  the periodic scan.
 - Admins get a list of unmatched titles and unreadable files.
 - A file ffprobe can't read (damaged or still downloading) says so on its page
   instead of offering Play, and stays out of Recently Added until it reads.

@@ -11,6 +11,7 @@ import (
 
 	"lex/internal/library"
 	"lex/internal/store"
+	"lex/internal/watch"
 )
 
 func (s *Server) libraries(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +31,9 @@ type adminLibrary struct {
 	// library has (a file can only be in one): a library nested in another's
 	// folder stays empty.
 	Elsewhere []libraryShare `json:"elsewhere,omitempty"`
+	// Watch is whether new files in its folders are picked up right away
+	// (and why not); absent when folder watching is off.
+	Watch *watch.State `json:"watch,omitempty"`
 }
 
 type libraryShare struct {
@@ -46,6 +50,9 @@ func (s *Server) adminLibraries(w http.ResponseWriter, r *http.Request) {
 	out := make([]adminLibrary, 0, len(libs))
 	for _, l := range libs {
 		al := adminLibrary{Library: l}
+		if st, ok := s.Watch.State(l.ID); ok && s.St.Config().WatchFolders {
+			al.Watch = &st
+		}
 		others, err := s.St.OtherLibraryFiles(l.ID, l.Paths)
 		if err != nil {
 			writeErr(w, 500, err.Error())
