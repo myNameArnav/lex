@@ -1,6 +1,6 @@
 // Server settings pages: General, Network, Transcoding, Metadata, Previews & intros, Sonarr & Radarr.
 
-import { h, toast, confirmDialog, run } from '../ui.js';
+import { h, toast, confirmDialog, run, debounce, latest } from '../ui.js';
 import { api } from '../api.js';
 import { unmatchedModal } from './dashboard.js';
 import { heading, field, select, configForm, toggleRow } from './forms.js';
@@ -37,23 +37,23 @@ function arrRow(name, draft, urlKey, keyKey, missing) {
     btn.textContent = 'Reconnect';
     show(['Connected', h('span', { class: 'muted' }, ` · ${st.app || name} calls ${st.url}`)], 'good');
   };
-  let seq = 0;
+  const next = latest();
   const check = async () => {
-    const n = ++seq;
+    const signal = next();
     if (!ready()) { btn.disabled = true; btn.textContent = 'Connect'; show(missing); return; }
     btn.disabled = false;
     show('Checking…');
     try {
-      const st = await api(`/api/admin/arr/${app}/status`, { method: 'POST', body: body() });
-      if (n !== seq) return;
+      const st = await api(`/api/admin/arr/${app}/status`, { method: 'POST', body: body(), signal });
+      if (signal.aborted) return;
       if (st.connected) connected(st);
       else { btn.textContent = 'Connect'; show('Not connected'); }
     } catch (e) {
-      if (n === seq) show(`Can’t check ${name}: ${e.message}`, 'bad');
+      if (!signal.aborted) show(`Can’t check ${name}: ${e.message}`, 'bad');
     }
   };
   btn.onclick = () => run(btn, async () => {
-    ++seq;
+    next();
     show(`Connecting… ${name} is testing each address lex has`);
     try {
       const st = await api(`/api/admin/arr/${app}/connect`, { method: 'POST', body: body() });
@@ -87,7 +87,7 @@ export function arrPage() {
   return configForm(({ text, info, draft }) => {
     const radarr = arrRow('Radarr', draft, 'radarrUrl', 'radarrKey', 'Enter Radarr’s address and API key above');
     const sonarr = arrRow('Sonarr', draft, 'sonarrUrl', 'sonarrKey', 'Enter Sonarr’s address and API key above');
-    const later = (row) => { let t = 0; return () => { clearTimeout(t); t = setTimeout(row.recheck, 600); }; };
+    const later = (row) => debounce(() => row.recheck(), 600);
     return [h('div', { class: 'form-section', dataset: { searchSection: 'Sonarr & Radarr' } }, heading('Sonarr & Radarr', 'Connect them so lex rescans the moment they import, upgrade, rename or delete something, instead of waiting for the next scheduled scan. Radarr is also used as a keyless TMDB source for movies (matched by folder name).'),
       h('div', { class: 'form-grid', oninput: later(radarr) },
         field('Radarr URL', text('radarrUrl', { placeholder: 'http://127.0.0.1:7878' })),

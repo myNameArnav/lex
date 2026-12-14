@@ -2,7 +2,7 @@
 // (history and charts) and Library (counts, playback compatibility, titles
 // that need attention) tabs.
 
-import { h, clear, fill, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState } from '../ui.js';
+import { h, clear, fill, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { state, refreshSoft, focusAfterRoute, fixMatch } from '../app.js';
 import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../charts.js';
@@ -251,7 +251,7 @@ function sessionCard(s0, refresh) {
       Bitrate: `${fmtBitrate((s.srcBitrate || 0) * 1000)} source${s.method === 'transcode' ? ` → ${fmtBitrate((s.outBitrate || 0) * 1000)}` : ''} · ${fmtBytes(s.bytes)} sent`,
       Client: `${s.client} · ${s.ip}${s.remote ? ' (remote)' : ' (local)'}${c.bandwidth ? ` · ${fmtBitrate(c.bandwidth)} download` : ''}`,
       Picture: `${c.resolution || '—'}${c.totalFrames ? ` · ${c.droppedFrames} of ${c.totalFrames} frames dropped` : ''}`,
-      ffmpeg: j ? (j.exited ? (j.error ? `exited: ${j.error}` : 'finished') : `${j.throttled ? 'waiting (client buffer full)' : `${(j.speed || 0).toFixed(2)}x · ${Math.round(j.fps || 0)} fps`} · CPU ${Math.round(j.cpu || 0)}% · ${s.restarts} restart${s.restarts === 1 ? '' : 's'}`) : null,
+      ffmpeg: j ? (j.exited ? (j.error ? `exited: ${j.error}` : 'finished') : `${j.throttled ? 'waiting (client buffer full)' : `${(j.speed || 0).toFixed(2)}x · ${Math.round(j.fps || 0)} fps`} · CPU ${Math.round(j.cpu || 0)}% · ${plural(s.restarts, 'restart')}`) : null,
     };
     for (const f of facts) {
       const v = vals[f.k];
@@ -343,9 +343,9 @@ async function playbackTab(ctx) {
         st.reasons?.length ? [h('h3', { class: 'panel-sub' }, 'Why streams were converted'),
           h('p', { class: 'small dim', style: { margin: '-4px 0 8px' } }, 'A play can count toward several reasons.'),
           barList(st.reasons.map((m) => ({ label: reasonLabel(m.key), value: m.count })), (v) => `${v}`, null, { wrap: true })] : null),
-      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count, href: m.id ? `#/item/${m.id}` : null })), (v) => `${v} play${v === 1 ? '' : 's'}`)),
+      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count, href: m.id ? `#/item/${m.id}` : null })), (v) => plural(v, 'play'))),
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Who’s watching'), barList((st.users || []).map((m) => ({ label: m.key, value: m.value })), (v) => fmtHours(v)),
-        h('h3', { class: 'panel-sub' }, 'Clients'), barList((st.clients || []).map((m) => ({ label: m.key || 'unknown', value: m.count })), (v) => `${v} play${v === 1 ? '' : 's'}`))),
+        h('h3', { class: 'panel-sub' }, 'Clients'), barList((st.clients || []).map((m) => ({ label: m.key || 'unknown', value: m.count })), (v) => plural(v, 'play')))),
     history);
   requestAnimationFrame(() => {
     const day = (i) => new Date(Date.now() - i * 86400000).toLocaleDateString(undefined, { dateStyle: 'medium' });
@@ -391,7 +391,7 @@ function methodsTable(st) {
 async function libraryTab() {
   const st = await api('/api/admin/stats/library');
   const bucketList = (dim, b, fmtKey = (k) => k) => barList([...(b || [])].sort((x, y) => y.value - x.value)
-    .map((x) => ({ label: fmtKey(x.key), note: `${x.count.toLocaleString()} file${x.count === 1 ? '' : 's'}`, value: x.value, onClick: () => libraryTitles(dim, x.key, `${DIM_LABEL[dim]}: ${fmtKey(x.key)}`) })), (v) => fmtBytes(v));
+    .map((x) => ({ label: fmtKey(x.key), note: plural(x.count, 'file'), value: x.value, onClick: () => libraryTitles(dim, x.key, `${DIM_LABEL[dim]}: ${fmtKey(x.key)}`) })), (v) => fmtBytes(v));
   const panel = (title, list) => h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, title), list);
   return h('div', null,
     h('div', { class: 'stats-grid' },
@@ -419,58 +419,65 @@ function libraryTitles(dim, key, label) {
 
 const META_STATUS = { 2: 'Not found', 3: 'Local artwork only' };
 
-// unmatchedModal lists the movies and shows without a metadata match, each
-// with the folder it was parsed from (often why it missed) and Fix match.
-export async function unmatchedModal() {
+// listModal opens a wide dialog listing what load() resolves to, row(r, m,
+// gone) each, under intro. With noun, a count sits above the list and
+// gone(el) takes a fixed row off it; head(rows) leads the list itself. empty
+// shows when there are no rows (or none left).
+async function listModal({ title, intro = null, load, row, empty, noun = '', head = null }) {
   const list = h('div', { class: 'title-list' }, spinner());
-  const count = h('div', { class: 'small muted' });
-  const m = modal({ title: 'Unmatched titles', wide: true, body: [
-    h('p', { class: 'help', style: { marginTop: 0 } }, 'No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match.'), count, list] });
-  const counted = (n) => { count.textContent = `${n} title${n === 1 ? '' : 's'}`; };
+  const count = noun ? h('div', { class: 'small muted' }) : null;
+  const m = modal({ title, wide: true, body: [intro, count, list] });
+  let left = 0;
+  const none = () => list.append(h('div', { class: 'dim' }, empty));
+  const gone = (el) => { el.remove(); count.textContent = plural(--left, noun); if (!left) none(); };
   try {
-    const rows = await api('/api/admin/stats/library/unmatched');
-    counted(rows.length);
-    clear(list);
-    if (!rows.length) list.append(h('div', { class: 'dim' }, 'Every title has a match.'));
-    let left = rows.length;
-    for (const r of rows) {
-      const row = h('div', { class: 'title-row' },
-        h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' }),
-        h('div', { class: 'grow', style: { minWidth: 0 } },
-          h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null),
-          h('div', { class: 'small dim ellipsis', title: r.path }, `${r.kind === 'show' ? 'Show' : 'Movie'} · ${r.library} · `, h('span', { class: 'mono' }, r.path)),
-          h('div', { class: 'small muted' }, META_STATUS[r.metaStatus] || '')),
-        h('button', { class: 'btn sm', type: 'button', onclick: () => fixMatch({ id: r.itemId, kind: r.kind, title: r.title, year: r.year }, { onDone: () => {
-          row.remove();
-          counted(--left);
-          if (!left) list.append(h('div', { class: 'dim' }, 'Every title has a match.'));
-        } }) }, 'Fix match'));
-      list.append(row);
-    }
+    const rows = await load();
+    left = rows.length;
+    if (count) count.textContent = plural(left, noun);
+    clear(list).append(...(head ? [head(rows)] : []), ...rows.map((r) => row(r, m, gone)));
+    if (!rows.length) none();
   } catch (e) {
     clear(list).append(h('div', { class: 'bad' }, e.message));
   }
   return m;
 }
 
+const poster = (r) => h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' });
+// titleHead: "Title (Year)", the year dimmed.
+const titleHead = (r) => [r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null];
+const help = (text) => h('p', { class: 'help', style: { marginTop: 0 } }, text);
+
+// unmatchedModal lists the movies and shows without a metadata match, each
+// with the folder it was parsed from (often why it missed) and Fix match.
+export function unmatchedModal() {
+  return listModal({
+    title: 'Unmatched titles', noun: 'title', empty: 'Every title has a match.',
+    intro: help('No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match.'),
+    load: () => api('/api/admin/stats/library/unmatched'),
+    row: (r, m, gone) => {
+      const row = h('div', { class: 'title-row' },
+        poster(r),
+        h('div', { class: 'grow', style: { minWidth: 0 } },
+          h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, titleHead(r)),
+          h('div', { class: 'small dim ellipsis', title: r.path }, `${r.kind === 'show' ? 'Show' : 'Movie'} · ${r.library} · `, h('span', { class: 'mono' }, r.path)),
+          h('div', { class: 'small muted' }, META_STATUS[r.metaStatus] || '')),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => fixMatch({ id: r.itemId, kind: r.kind, title: r.title, year: r.year }, { onDone: () => gone(row) }) }, 'Fix match'));
+      return row;
+    },
+  });
+}
+
 // unreadableModal lists the files ffprobe couldn't read with the error, each
 // with Probe again (failed files are otherwise retried with a growing delay).
-async function unreadableModal() {
-  const list = h('div', { class: 'title-list' }, spinner());
-  const count = h('div', { class: 'small muted' });
-  modal({ title: 'Unreadable files', wide: true, body: [
-    h('p', { class: 'help', style: { marginTop: 0 } }, 'ffprobe couldn’t read these files, so they have no duration or codecs and may not play. A damaged or still-copying file, or a share that timed out, are the usual causes. lex retries them by itself with a growing delay.'), count, list] });
-  const counted = (n) => { count.textContent = `${n} file${n === 1 ? '' : 's'}`; };
-  try {
-    const rows = await api('/api/admin/stats/library/unreadable');
-    counted(rows.length);
-    clear(list);
-    if (!rows.length) list.append(h('div', { class: 'dim' }, 'Every file is readable.'));
-    let left = rows.length;
-    for (const r of rows) {
+function unreadableModal() {
+  return listModal({
+    title: 'Unreadable files', noun: 'file', empty: 'Every file is readable.',
+    intro: help('ffprobe couldn’t read these files, so they have no duration or codecs and may not play. A damaged or still-copying file, or a share that timed out, are the usual causes. lex retries them by itself with a growing delay.'),
+    load: () => api('/api/admin/stats/library/unreadable'),
+    row: (r, _m, gone) => {
       const title = r.show ? `${r.show} · S${r.season} E${r.episode}` : r.title;
       const err = h('div', { class: 'small bad', style: { overflowWrap: 'anywhere' } }, r.error);
-      const when = h('div', { class: 'small dim' }, `Tried ${r.attempts} time${r.attempts === 1 ? '' : 's'}, last ${timeAgo(r.probedAt)} · ${fmtBytes(r.size)}`);
+      const when = h('div', { class: 'small dim' }, `Tried ${plural(r.attempts, 'time')}, last ${timeAgo(r.probedAt)} · ${fmtBytes(r.size)}`);
       const btn = h('button', { class: 'btn sm', type: 'button' }, 'Probe again');
       const row = h('div', { class: 'title-row', style: { alignItems: 'flex-start' } },
         h('div', { class: 'grow', style: { minWidth: 0 } },
@@ -482,41 +489,30 @@ async function unreadableModal() {
         if (!(await run(btn, async () => { res = await api(`/api/admin/files/${r.fileId}/probe`, { method: 'POST' }); }, undefined, { busyLabel: 'Probing…' }))) return;
         if (res.ok) {
           toast('The file is readable now', 'ok');
-          row.remove();
-          counted(--left);
-          if (!left) list.append(h('div', { class: 'dim' }, 'Every file is readable.'));
+          gone(row);
           return;
         }
         err.textContent = res.error;
         when.textContent = `Tried again just now · ${fmtBytes(r.size)}`;
         toast('Still unreadable', 'error');
       };
-      list.append(row);
-    }
-  } catch (e) {
-    clear(list).append(h('div', { class: 'bad' }, e.message));
-  }
+      return row;
+    },
+  });
 }
 
 // titlesModal lists the movies and shows load() resolves to (LibraryTitle).
-export async function titlesModal(label, load, intro = null) {
-  const list = h('div', { class: 'title-list' }, spinner());
-  const m = modal({ title: label, body: [intro, list], wide: true });
-  try {
-    const rows = await load();
-    const total = rows.reduce((a, r) => a + r.bytes, 0);
-    clear(list).append(
-      h('div', { class: 'small muted' }, `${rows.length} title${rows.length === 1 ? '' : 's'} · ${fmtBytes(total)}`),
-      ...rows.map((r) => h('a', { class: 'title-row', href: `#/item/${r.itemId}`, onclick: () => m.close() },
-        h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' }),
-        h('div', { class: 'grow', style: { minWidth: 0 } },
-          h('div', { class: 'ellipsis' }, r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null),
-          h('div', { class: 'small dim' }, r.kind === 'show' ? `${r.files} episode${r.files === 1 ? '' : 's'}` : r.files > 1 ? `${r.files} files` : 'Movie')),
-        h('span', { class: 'muted small nowrap' }, fmtBytes(r.bytes)))));
-    if (!rows.length) list.append(h('div', { class: 'dim' }, 'Nothing here.'));
-  } catch (e) {
-    clear(list).append(h('div', { class: 'bad' }, e.message));
-  }
+export function titlesModal(label, load, intro = null) {
+  return listModal({
+    title: label, intro, load, empty: 'Nothing here.',
+    head: (rows) => h('div', { class: 'small muted' }, `${plural(rows.length, 'title')} · ${fmtBytes(rows.reduce((a, r) => a + r.bytes, 0))}`),
+    row: (r, m) => h('a', { class: 'title-row', href: `#/item/${r.itemId}`, onclick: () => m.close() },
+      poster(r),
+      h('div', { class: 'grow', style: { minWidth: 0 } },
+        h('div', { class: 'ellipsis' }, titleHead(r)),
+        h('div', { class: 'small dim' }, r.kind === 'show' ? plural(r.files, 'episode') : r.files > 1 ? `${r.files} files` : 'Movie')),
+      h('span', { class: 'muted small nowrap' }, fmtBytes(r.bytes))),
+  });
 }
 
 // Every play, newest first, under the playback statistics. It covers all

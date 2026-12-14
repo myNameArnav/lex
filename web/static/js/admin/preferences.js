@@ -1,6 +1,6 @@
 // The "You" settings pages kept on this device: Playback, Audio & subtitles, Interface.
 
-import { h, toast, confirmDialog, LANG_OPTIONS } from '../ui.js';
+import { h, toast, confirmDialog, LANG_OPTIONS, plural } from '../ui.js';
 import { state, refreshSoft } from '../app.js';
 import { prefs, qualityOptions } from '../prefs.js';
 import { SUB_SIZES, SUB_POSITIONS, subPosPct, SUB_FONTS, SUB_COLORS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES, SUB_WEIGHTS, subStyleVars } from '../substyle.js';
@@ -53,7 +53,7 @@ function rememberedTracksRow() {
   const name = 'Per-title choices';
   const [btn, more] = infoPair(name, 'Audio and subtitle tracks you pick in the player are remembered for that show or movie on this device, and used instead of the languages above.', 'span');
   const forget = n ? h('button', { class: 'btn sm', type: 'button', onclick: async (e) => {
-    if (!(await confirmDialog(`Forget the audio and subtitle choices for ${n} title${n === 1 ? '' : 's'}? They’ll use the languages above again.`, 'Forget', false, 'Forget per-title choices?'))) return;
+    if (!(await confirmDialog(`Forget the audio and subtitle choices for ${plural(n, 'title')}? They’ll use the languages above again.`, 'Forget', false, 'Forget per-title choices?'))) return;
     forgetTracks();
     toast('Per-title choices forgotten', 'ok');
     e.target.closest('.remembered-tracks')?.replaceWith(rememberedTracksRow());
@@ -61,7 +61,7 @@ function rememberedTracksRow() {
   if (forget) forget.setAttribute('aria-label', `Forget per-title choices (${n})`);
   return h('div', { class: 'toggle-row remembered-tracks' },
     h('span', { class: 'lbl' }, h('span', { class: 'lbl-name' }, h('b', null, name), btn),
-      h('span', { class: 'help' }, n ? `Remembered for ${n} title${n === 1 ? '' : 's'}` : 'None yet'), more),
+      h('span', { class: 'help' }, n ? `Remembered for ${plural(n, 'title')}` : 'None yet'), more),
     forget);
 }
 

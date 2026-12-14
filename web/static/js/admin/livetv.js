@@ -2,7 +2,7 @@
 // on or off), and a dialog that edits one of your own channels with a
 // preview of what it airs. Every change saves on its own.
 
-import { h, icons, toggle, run, modal, confirmDialog, fmtClock, fmtProgram } from '../ui.js';
+import { h, icons, toggle, run, modal, confirmDialog, fmtClock, fmtProgram, plural, debounce, latest } from '../ui.js';
 import { api } from '../api.js';
 import { state, renderNav } from '../app.js';
 import { heading, field, select, toggleRow, formErrors, submitInline } from './forms.js';
@@ -13,7 +13,6 @@ import { matcher, commonWords, toggleWord, wordState } from '../channel-filter.j
 /** @typedef {import('../../../types/api.gen').tvLineupChannel} LineupChannel */
 /** @typedef {import('../../../types/api.gen').TVChannel} TVChannel */
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // titlePicker edits a list of movies and shows (item ids): chips for the
 // picked ones, and a search box that adds more. get() reads the list and
@@ -36,21 +35,22 @@ function titlePicker(label, help, get, set) {
   // Saved titles are only ids: look up their names once.
   const loading = new Set(get().filter((t) => !titleInfo.has(t)));
   Promise.all([...loading].map((t) => api(`/api/items/${t}`).then((d) => titleInfo.set(t, d.item), () => {}))).then(() => { loading.clear(); drawChips(); });
-  let found = [], seq = 0, timer = 0;
+  let found = [];
+  const next = latest();
   const pick = (t) => { set([...get(), t.id]); drawChips(); drawResults(); changed(); };
   const drawResults = () => results.replaceChildren(...found.filter((t) => !get().includes(t.id)).map((t) =>
     h('li', null, h('button', { type: 'button', onclick: () => { pick(t); input.focus(); } }, h('span', null, name(t)), h('span', { class: 'muted' }, t.kind === 'show' ? 'Show' : 'Movie')))));
   const search = async (q) => {
-    const mine = ++seq;
+    const signal = next();
     if (!q) { found = []; drawResults(); return; }
-    const r = await api(`/api/search?q=${encodeURIComponent(q)}`).catch(() => null);
-    if (mine !== seq || !r) return;
+    const r = await api(`/api/search?q=${encodeURIComponent(q)}`, { signal }).catch(() => null);
+    if (signal.aborted || !r) return;
     found = [...r.shows, ...r.movies].sort((x, y) => x.title.localeCompare(y.title));
     for (const t of found) titleInfo.set(t.id, t);
     drawResults();
   };
   const input = h('input', { type: 'search', placeholder: 'Search movies and shows', autocomplete: 'off', 'aria-labelledby': id, 'aria-describedby': `${id}-h`,
-    oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => search(e.target.value.trim()), 250); },
+    oninput: debounce((e) => search(e.target.value.trim()), 250),
     // Enter adds the first result rather than saving the dialog.
     onkeydown: (e) => {
       if (e.key === 'Enter') { e.preventDefault(); const first = found.find((t) => !get().includes(t.id)); if (first) pick(first); }
@@ -127,26 +127,23 @@ function channelDialog(ch, genres, { onSaved, onRemoved }) {
 
   // The preview follows every change, a moment after the last.
   const preview = h('div', { class: 'tv-preview', 'aria-live': 'polite' });
-  let seq = 0, timer = 0;
-  const refresh = () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const mine = ++seq;
-      let r;
-      try { r = await api('/api/admin/tv/preview', { method: 'POST', body: body() }); } catch (e) {
-        if (mine === seq) preview.replaceChildren(h('p', { class: 'help bad' }, `Couldn’t preview: ${e.message}`));
-        return;
-      }
-      if (mine !== seq || !preview.isConnected) return;
-      if (!r.titles) {
-        preview.replaceChildren(h('p', { class: 'warn' }, picked ? 'Nothing to air yet: pick some titles.' : 'Nothing to air: no titles match these choices.'));
-        return;
-      }
-      preview.replaceChildren(
-        h('p', null, h('b', null, plural(r.titles, 'title')), r.programs.length ? h('span', { class: 'muted' }, ' · coming up:') : h('span', { class: 'muted' }, ' · nothing coming up')),
-        h('ol', { class: 'tv-preview-list' }, r.programs.map((p) => h('li', null, h('span', { class: 'tv-time' }, fmtClock(p.start)), h('span', { class: 'tv-title' }, fmtProgram(p.item))))));
-    }, 300);
-  };
+  const next = latest();
+  const refresh = debounce(async () => {
+    const signal = next();
+    let r;
+    try { r = await api('/api/admin/tv/preview', { method: 'POST', body: body(), signal }); } catch (e) {
+      if (!signal.aborted) preview.replaceChildren(h('p', { class: 'help bad' }, `Couldn’t preview: ${e.message}`));
+      return;
+    }
+    if (signal.aborted || !preview.isConnected) return;
+    if (!r.titles) {
+      preview.replaceChildren(h('p', { class: 'warn' }, picked ? 'Nothing to air yet: pick some titles.' : 'Nothing to air: no titles match these choices.'));
+      return;
+    }
+    preview.replaceChildren(
+      h('p', null, h('b', null, plural(r.titles, 'title')), r.programs.length ? h('span', { class: 'muted' }, ' · coming up:') : h('span', { class: 'muted' }, ' · nothing coming up')),
+      h('ol', { class: 'tv-preview-list' }, r.programs.map((p) => h('li', null, h('span', { class: 'tv-time' }, fmtClock(p.start)), h('span', { class: 'tv-title' }, fmtProgram(p.item))))));
+  }, 300);
   const form = h('form', { class: 'form tv-channel-form', novalidate: true, oninput: refresh, onchange: refresh, onsubmit: (e) => { e.preventDefault(); submit(); } },
     field('Channel name', name),
     h('div', { class: 'field' }, h('span', null, 'What it plays'), mode),

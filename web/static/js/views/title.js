@@ -2,15 +2,17 @@
 // show page: hero, play / watched / favorite / watchlist buttons, cast, the
 // ⋯ menu, versions, playback compatibility, media info, extras and Fix match.
 
-import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate } from '../ui.js';
+import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
 import { api, img, castImg } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
-import { scroller, rove } from './cards.js';
+import { scroller, rove, FLAGS, putFlag } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { markAllConfirm } from '../season.js';
+import { resumeHint } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -126,56 +128,24 @@ export function watchedButton(it) {
   const label = played ? 'Mark unwatched' : 'Mark watched';
   return h('button', { class: 'btn lg icon', title: label, 'aria-label': label, 'aria-pressed': String(played), dataset: { focusKey: `watched-${it.id}` }, style: played ? { color: 'var(--good)' } : null, html: icons.check, onclick: async (e) => {
     const b = e.currentTarget;
-    if (show && !(await confirmDialog(`Mark all ${it.childCount} episodes of “${it.title}” as ${played ? 'unwatched' : 'watched'}? This clears resume points${played ? ' and watch history' : ''}.`,
-      played ? 'Mark unwatched' : 'Mark watched', played, played ? 'Mark show unwatched?' : 'Mark show watched?'))) return;
+    if (show && !(await confirmDialog(markAllConfirm(it.childCount, `“${it.title}”`, !played, 'show')))) return;
     if (await run(b, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }), played ? 'Marked unwatched' : 'Marked watched')) refreshSoft();
   } });
 }
 
-// favButton toggles in place (no toast: it is undone with the same button).
-/** @param {Item} it */
-export function favButton(it) {
-  let fav = !!it.userData?.favorite, busy = false;
-  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `fav-${it.id}` }, onclick: async () => {
-    if (busy) return;
-    busy = true;
-    fav = !fav;
-    show();
-    try {
-      await api(`/api/items/${it.id}/favorite`, { method: 'POST', body: { favorite: fav } });
-      (it.userData ||= /** @type {UserData} */ ({})).favorite = fav;
-    } catch (ex) {
-      fav = !fav;
-      show();
-      toast(ex.message, 'error');
-    } finally {
-      busy = false;
-    }
-  } });
-  const show = () => {
-    const label = fav ? 'Remove from Favorites' : 'Add to Favorites';
-    b.innerHTML = fav ? icons.heartFill : icons.heart;
-    b.style.color = fav ? 'var(--bad)' : '';
-    b.setAttribute('aria-pressed', String(fav));
-    b.setAttribute('aria-label', label);
-    b.title = label;
-  };
-  show();
-  return b;
-}
-
-// watchlistButton toggles "Watch later" in place, like favButton.
-/** @param {Item} it */
-export function watchlistButton(it) {
-  let on = !!it.userData?.watchlist, busy = false;
-  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `watchlist-${it.id}` }, onclick: async () => {
+// flagButton toggles a FLAGS flag in place (no toast: it is undone with the
+// same button).
+/** @param {Item} it @param {keyof typeof FLAGS} flag */
+function flagButton(it, flag) {
+  const f = FLAGS[flag];
+  let on = !!it.userData?.[flag], busy = false;
+  const b = h('button', { class: 'btn lg icon', dataset: { focusKey: `${f.key}-${it.id}` }, onclick: async () => {
     if (busy) return;
     busy = true;
     on = !on;
     show();
     try {
-      await api(`/api/items/${it.id}/watchlist`, { method: 'POST', body: { watchlist: on } });
-      (it.userData ||= /** @type {UserData} */ ({})).watchlist = on;
+      await putFlag(it, flag, on);
     } catch (ex) {
       on = !on;
       show();
@@ -185,9 +155,9 @@ export function watchlistButton(it) {
     }
   } });
   const show = () => {
-    const label = on ? 'Remove from Watchlist' : 'Add to Watchlist';
-    b.innerHTML = on ? icons.bookmarkFill : icons.bookmark;
-    b.style.color = on ? 'var(--accent)' : '';
+    const label = `${on ? 'Remove from' : 'Add to'} ${f.name}`;
+    b.innerHTML = icons[on ? f.iconOn : f.icon];
+    b.style.color = on ? f.color : '';
     b.setAttribute('aria-pressed', String(on));
     b.setAttribute('aria-label', label);
     b.title = label;
@@ -195,6 +165,10 @@ export function watchlistButton(it) {
   show();
   return b;
 }
+/** @param {Item} it */
+export const favButton = (it) => flagButton(it, 'favorite');
+/** @param {Item} it */
+export const watchlistButton = (it) => flagButton(it, 'watchlist');
 
 // Genre chips open the title's library filtered by that genre.
 /** @param {Item} it */
@@ -210,7 +184,7 @@ const personHref = (name) => `#/person?name=${encodeURIComponent(name)}`;
 function moreItems(it, d) {
   const items = [];
   if (d.files?.length) items.push({ label: 'Media info', icon: 'info', onClick: () => mediaInfoModal(d.files) });
-  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files))) });
+  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files)), it.userData?.position || 0) });
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   if (it.kind !== 'show' && ud.position > 0) {
@@ -242,7 +216,7 @@ function moreItems(it, d) {
     items.push({ label: 'Set up SSD cache…', icon: 'drive', onClick: () => { location.hash = '#/settings/cache'; } });
   } else {
     items.push({ label: it.kind === 'show' ? 'Cache all episodes on SSD' : 'Cache on SSD', icon: 'devices', onClick: async () => {
-      await run(null, () => api(`/api/admin/cache/items/${it.id}`, { method: 'POST' }), (r) => `Queued ${r.queued} file${r.queued === 1 ? '' : 's'} for the SSD cache`);
+      await run(null, () => api(`/api/admin/cache/items/${it.id}`, { method: 'POST' }), (r) => `Queued ${plural(r.queued, 'file')} for the SSD cache`);
     } });
   }
   if (it.kind === 'show' || it.kind === 'episode') {
@@ -254,9 +228,10 @@ function moreItems(it, d) {
 // copyStreamLink copies a signed link to the file for an outside player
 // (mpv, VLC, ...), the same link the phone view plays. The link is fetched
 // after the tap, so Safari gets it as a pending clipboard item: it only lets
-// a page write the clipboard from inside the tap.
-/** @param {fileView} file */
-async function copyStreamLink(file) {
+// a page write the clipboard from inside the tap. The player starts it at
+// 0:00, so the toast says where the viewer stopped (resumeAt, seconds).
+/** @param {fileView} file @param {number} resumeAt */
+async function copyStreamLink(file, resumeAt) {
   const url = api(`/api/files/${file.id}/link`, { method: 'POST' })
     .then((r) => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${r.query}`);
   try {
@@ -265,11 +240,11 @@ async function copyStreamLink(file) {
     } else {
       await navigator.clipboard.writeText(await url);
     }
-    toast('Stream link copied');
+    toast(resumeAt > 0 ? `Stream link copied. ${resumeHint(fmtTime(resumeAt))}` : 'Stream link copied');
   } catch {
     let u;
     try { u = await url; } catch (err) { toast(err.message, 'error'); return; }
-    window.prompt('Copy the stream link:', u);
+    window.prompt(resumeAt > 0 ? `Copy the stream link. ${resumeHint(fmtTime(resumeAt))}` : 'Copy the stream link:', u);
   }
 }
 
@@ -318,7 +293,7 @@ function mediaView(ctx, d, compatReq, compatNow) {
   info.push(h('h1', null, it.title));
   info.push(facts(it, [
     isEp && !datedEpisode(it) ? h('span', null, fmtEpisode(it)) : null, // a dated one's code is its air date, already shown
-    file ? h('span', { class: 'pill' }, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
+    file && !file.unreadable ? h('span', { class: 'pill' }, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
     compat?.pill,
     file?.cached ? h('span', { class: 'pill', title: 'Plays from the SSD cache' }, 'SSD') : null,
     d.segments?.find((s) => s.kind === 'intro') ? h('span', { class: 'pill pill-ic', title: 'Intro detected' }, h('span', { 'aria-hidden': 'true', html: icons.check }), 'Intro') : null,
@@ -327,8 +302,10 @@ function mediaView(ctx, d, compatReq, compatNow) {
   if (it.genres?.length) info.push(genreLinks(it));
   if (d.collection) info.push(h('p', { class: 'collection-link' }, 'Part of ', h('a', { href: `#/collection/${d.collection.id}` }, d.collection.name)));
   if (!file) info.push(h('p', { class: 'bad' }, 'No media file found for this item.'));
+  // Play picks a readable version when there is one (chosenFile).
+  if (file?.unreadable) info.push(unreadableNotice(files));
   info.push(h('div', { class: 'actions' },
-    file ? playButtons(it) : null,
+    file && !file.unreadable ? playButtons(it) : null,
     trailerButton(it, d.extras),
     watchedButton(it),
     it.kind === 'movie' ? favButton(it) : null,
@@ -354,6 +331,30 @@ function mediaView(ctx, d, compatReq, compatNow) {
   if (director.length) info.push(h('p', { class: 'muted small' }, 'Directed by ', director.map((p, i) => [i ? ', ' : '', h('a', { class: 'plain-link', href: personHref(p.name) }, p.name)])));
   if (it.studios?.length) info.push(h('p', { class: 'muted small', style: { marginTop: '4px' } }, it.studios.slice(0, 4).join(' · ')));
   return h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it), isEp ? seasonEpisodes(ctx, it) : null, extrasRow(it, d.extras), castRow(it, true));
+}
+
+// unreadableNotice stands in for Play when ffprobe couldn't read the file
+// (damaged or still downloading): Play would only fail. Admins see why, with
+// Probe again (lex also retries by itself, with a growing delay).
+/** @param {fileView[]} files */
+function unreadableNotice(files) {
+  const text = 'This file can’t be read. It may be damaged or still downloading.';
+  if (!state.me?.isAdmin) return h('p', { class: 'bad', role: 'status' }, text);
+  const bad = files.filter((f) => f.unreadable);
+  const err = h('p', { class: 'small mono dim', style: { overflowWrap: 'anywhere', margin: '4px 0 0' } }, bad[0]?.probeError || '');
+  const btn = h('button', { class: 'btn sm', type: 'button' }, 'Probe again');
+  btn.onclick = async () => {
+    /** @type {{ ok: boolean, error?: string }[]} */
+    let res = [];
+    if (!(await run(btn, async () => { res = await Promise.all(bad.map((f) => api(`/api/admin/files/${f.id}/probe`, { method: 'POST' }))); }, undefined, { busyLabel: 'Probing…' }))) return;
+    if (res.some((r) => r.ok)) { toast('The file is readable now', 'ok'); refreshSoft(); return; }
+    err.textContent = res[0]?.error || err.textContent;
+    toast('Still unreadable', 'error');
+  };
+  return h('div', { class: 'unreadable', role: 'status' },
+    h('p', { class: 'bad', style: { margin: 0 } }, text),
+    err,
+    h('div', { class: 'row wrap', style: { marginTop: '8px' } }, btn, h('a', { class: 'btn sm', href: '#/dashboard/library' }, 'Unreadable files')));
 }
 
 // versionPicker chooses which of a title's files Play plays: its versions
@@ -418,7 +419,7 @@ function fileSummary(f) {
     const langs = [...new Set(auds.filter((a) => a.language && a.language !== 'und').map((a) => langName(a.language)))].slice(0, 3);
     bits.push(`${auds.length} audio${langs.length ? ` (${langs.join(', ')})` : ''}`);
   }
-  if (f.subtitles?.length) bits.push(`${f.subtitles.length} subtitle${f.subtitles.length > 1 ? 's' : ''}`);
+  if (f.subtitles?.length) bits.push(plural(f.subtitles.length, 'subtitle'));
   bits.push(fmtBytes(f.size));
   if (f.bitrate) bits.push(fmtBitrate(f.bitrate));
   return h('p', { class: 'muted small', style: { marginTop: '10px' } }, bits.join(' · '));
@@ -461,7 +462,7 @@ function mediaInfoModal(files) {
     for (const s of (f.subtitles || []).filter((x) => x.external)) {
       blocks.push(h('div', { class: 'panel' }, h('h3', null, 'External subtitle'), h('p', { class: 'small', style: { margin: 0 } }, streamLabel(s))));
     }
-    if (info.chapters?.length) blocks.push(h('div', { class: 'panel' }, h('h3', null, `${info.chapters.length} chapter${info.chapters.length === 1 ? '' : 's'}`), h('dl', { class: 'kv' }, info.chapters.slice(0, 40).map((c) => [h('dt', null, fmtTime(c.start)), h('dd', null, c.title || '')]))));
+    if (info.chapters?.length) blocks.push(h('div', { class: 'panel' }, h('h3', null, plural(info.chapters.length, 'chapter')), h('dl', { class: 'kv' }, info.chapters.slice(0, 40).map((c) => [h('dt', null, fmtTime(c.start)), h('dd', null, c.title || '')]))));
     return h('div', { class: 'info-grid' }, blocks);
   });
   modal({ title: 'Media info', body, wide: true });

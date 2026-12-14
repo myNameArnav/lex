@@ -1,6 +1,6 @@
 // A library's page: the title grid with its sorting, filters, letter rail and paging.
 
-import { h, clear, icons, RAIL_LETTERS, letterOffsets, toast, run, emptyState, modal } from '../ui.js';
+import { h, clear, icons, RAIL_LETTERS, letterOffsets, toast, run, emptyState, modal, plural } from '../ui.js';
 import { api } from '../api.js';
 import { state, loadLibraries, focusAfterRoute, replaceHash, takeEarly } from '../app.js';
 import { posterCard, rove } from './cards.js';
@@ -229,7 +229,7 @@ export async function libraryView(ctx, id) {
         h('button', { class: 'btn primary', onclick: () => apply() }, 'Show titles')].filter(Boolean) });
   };
   const filtersBtn = h('button', { type: 'button', class: 'btn sm filters-btn', 'aria-haspopup': 'dialog', dataset: { focusKey: 'filters-btn' },
-    'aria-label': `Sort and filter: ${sorts.find(([v]) => v === opts.sort)?.[1] || ''}${dirLabel ? ` ${dirLabel[+opts.desc]}` : ''}${active ? `, ${active} filter${active === 1 ? '' : 's'} on` : ''}`,
+    'aria-label': `Sort and filter: ${sorts.find(([v]) => v === opts.sort)?.[1] || ''}${dirLabel ? ` ${dirLabel[+opts.desc]}` : ''}${active ? `, ${plural(active, 'filter')} on` : ''}`,
     onclick: filtersSheet },
   h('span', { 'aria-hidden': 'true', html: icons.sliders }), h('span', { class: 'ellipsis' }, 'Sort & filter'),
   active ? h('span', { class: 'filter-count', 'aria-hidden': 'true' }, String(active)) : null);
@@ -257,7 +257,7 @@ export async function libraryView(ctx, id) {
       if (!ctx.isCurrent()) return;
       total = r.total;
       random.disabled = total === 0;
-      count.textContent = `${total} item${total === 1 ? '' : 's'}`;
+      count.textContent = plural(total, 'item');
       r.items.forEach((it) => grid.appendChild(posterCard(it)));
       offset += r.items.length;
       if (!r.items.length) total = offset;
