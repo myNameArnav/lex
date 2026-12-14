@@ -314,6 +314,13 @@ func (c *ImageCache) ThumbPath(itemID int64) string {
 // behind it was replaced; it's generated again on the next request.
 func (c *ImageCache) ForgetThumb(itemID int64) {
 	fsx.Remove(c.Dir, filepath.Base(c.ThumbPath(itemID)))
+	fsx.Remove(c.Dir, filepath.Base(c.FramePosterPath(itemID)))
+}
+
+// FramePosterPath is where the poster cropped from an item's generated
+// thumbnail goes (titles no provider has artwork for).
+func (c *ImageCache) FramePosterPath(itemID int64) string {
+	return filepath.Join(c.Dir, fmt.Sprintf("frameposter-%d.jpg", itemID))
 }
 
 // ExtraThumbPath is where the generated thumbnail of a local extra (a file,
@@ -330,7 +337,8 @@ func (c *ImageCache) ForgetExtraThumb(fileID int64) {
 // SweepThumbs removes generated thumbnails (and leftover temporary files)
 // of items that no longer exist. Files modified after cutoff are kept.
 func (c *ImageCache) SweepThumbs(items map[int64]bool, cutoff time.Time) (removed int) {
-	return c.sweep("thumb-", func(id int64) bool { return items[id] }, cutoff)
+	keep := func(id int64) bool { return items[id] }
+	return c.sweep("thumb-", keep, cutoff) + c.sweep("frameposter-", keep, cutoff)
 }
 
 // SweepExtraThumbs removes the thumbnails of extras that no longer exist.

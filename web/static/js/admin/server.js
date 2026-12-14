@@ -174,7 +174,7 @@ export async function metadataSection() {
       tg('enableTvmaze', 'Use TVmaze for shows (no key)')),
     h('div', { class: 'form-section' }, h('h2', null, 'Local'),
       tg('useLocalMetadata', 'Use local artwork & hints', 'poster.jpg / fanart.jpg / *-thumb.jpg, .plexmatch and .nfo ids.'),
-      tg('generateThumbs', 'Generate missing episode thumbnails', 'Grabs one frame with ffmpeg when no still is available (cached).')),
+      tg('generateThumbs', 'Generate missing thumbnails and artwork', 'Grabs one frame with ffmpeg for episodes without a still, and for titles without a poster or backdrop (cached).')),
     h('div', { class: 'form-section' }, heading('Subtitle downloads', 'Search and download subtitles from the player (Subtitles › Search online). Needs a free API key: create an account at opensubtitles.com, then Profile › API consumers › New consumer. Username and password are optional but raise the daily download limit.'),
       field('OpenSubtitles API key', text('openSubtitlesKey', { type: 'password', autocomplete: 'off' })),
       h('div', { class: 'form-grid' },

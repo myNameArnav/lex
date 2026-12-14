@@ -111,7 +111,7 @@ const INDEX = {
     ]],
     ['Local', 'nfo artwork', [
       ['Use local artwork & hints', 'nfo poster fanart plexmatch artwork'],
-      ['Generate missing episode thumbnails', 'stills thumbnails ffmpeg'],
+      ['Generate missing thumbnails and artwork', 'stills thumbnails posters backdrops ffmpeg'],
     ]],
     ['Subtitle downloads', 'opensubtitles subtitles download', [
       ['OpenSubtitles API key', 'opensubtitles api key'],
