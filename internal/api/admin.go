@@ -818,8 +818,13 @@ func (s *Server) clearCache(w http.ResponseWriter, r *http.Request) {
 		s.Cache.Clear()
 	case "images":
 		// Remove downloaded/resized images; they're re-fetched on demand.
+		// Artwork uploaded with Edit details (edits.go) exists nowhere
+		// else, so it stays.
 		ents, _ := os.ReadDir(s.Images.Dir)
 		for _, e := range ents {
+			if isUpload(e.Name()) {
+				continue
+			}
 			os.RemoveAll(filepath.Join(s.Images.Dir, e.Name()))
 		}
 	default:

@@ -328,6 +328,8 @@ export interface Item {
   updatedAt: number;
   metaStatus: number;
   metaLocked?: boolean;
+  lockedFields?: string[];
+  sortTitle?: string;
   userData?: UserData | null;
   childCount?: number;
   unplayedCount?: number;
@@ -852,6 +854,16 @@ export interface compatSummary {
   causes: compatCause[];
 }
 
+// api.detailsReq
+export interface detailsReq {
+  title?: string | null;
+  sortTitle?: string | null;
+  year?: number | null;
+  overview?: string | null;
+  genres?: string[] | null;
+  reset?: string[];
+}
+
 // api.extraView
 export interface extraView {
   id: number;
@@ -1105,6 +1117,7 @@ export type ApiRoutes = [
   ["GET", `/api/files/${string}/subs/${string}`, any, any],
   ["GET", `/api/files/${string}/trickplay/${string}`, any, any],
   ["GET", `/api/items/${string}/image/${string}`, any, any],
+  ["PUT", `/api/items/${string}/image/${string}`, Item | null, any],
   ["POST", `/api/admin/cache/clear`, { ok: boolean; }, { Kind: string; }],
   ["POST", `/api/admin/compat/titles`, LibraryTitle[], compatReq],
   ["POST", `/api/admin/intro/scan`, { ok: boolean; }, any],
@@ -1139,6 +1152,7 @@ export type ApiRoutes = [
   ["GET", `/api/files/${string}/trickplay`, Meta | null, any],
   ["GET", `/api/items/${string}/children`, (Item | null)[], any],
   ["POST", `/api/items/${string}/compat`, { remote: boolean; files: fileVerdict[]; }, compatReq],
+  ["PUT", `/api/items/${string}/details`, Item | null, detailsReq],
   ["POST", `/api/items/${string}/favorite`, { ok: boolean; }, { Favorite: boolean; }],
   ["GET", `/api/items/${string}/lines`, linesResult, any],
   ["POST", `/api/items/${string}/match`, { ok: boolean; }, { Provider: string; ID: string; }],

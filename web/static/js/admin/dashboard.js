@@ -9,6 +9,7 @@ import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../char
 import { compatPanel } from './compat.js';
 import { every } from './poll.js';
 import { withInk } from '../motion.js';
+import { editDetails } from '../views/edit-details.js';
 
 /** @typedef {import('../../../types/api.gen').Session} Session */
 /** @typedef {import('../../../types/api.gen').PlaybackStats} PlaybackStats */
@@ -452,16 +453,22 @@ const help = (text) => h('p', { class: 'help', style: { marginTop: 0 } }, text);
 export function unmatchedModal() {
   return listModal({
     title: 'Unmatched titles', noun: 'title', empty: 'Every title has a match.',
-    intro: help('No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match.'),
+    intro: help('No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match. For home videos and titles no provider has, set the details yourself with Edit.'),
     load: () => api('/api/admin/stats/library/unmatched'),
     row: (r, m, gone) => {
+      const pic = poster(r);
+      const head = h('span', null, titleHead(r));
       const row = h('div', { class: 'title-row' },
-        poster(r),
+        pic,
         h('div', { class: 'grow', style: { minWidth: 0 } },
-          h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, titleHead(r)),
+          h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, head),
           h('div', { class: 'small dim ellipsis', title: r.path }, `${r.kind === 'show' ? 'Show' : 'Movie'} · ${r.library} · `, h('span', { class: 'mono' }, r.path)),
           h('div', { class: 'small muted' }, META_STATUS[r.metaStatus] || '')),
-        h('button', { class: 'btn sm', type: 'button', onclick: () => fixMatch({ id: r.itemId, kind: r.kind, title: r.title, year: r.year }, { onDone: () => gone(row) }) }, 'Fix match'));
+        h('button', { class: 'btn sm', type: 'button', onclick: () => fixMatch({ id: r.itemId, kind: r.kind, title: r.title, year: r.year }, { onDone: () => gone(row) }) }, 'Fix match'),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => editDetails(r.itemId, { onDone: (it) => {
+          head.replaceChildren(...titleHead(it).filter(Boolean));
+          pic.src = img(it, 'poster', 80);
+        } }) }, 'Edit'));
       return row;
     },
   });

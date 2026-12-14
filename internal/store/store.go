@@ -309,6 +309,8 @@ var lateColumns = []struct{ table, column, def string }{
 	{"files", "vdepth", "INTEGER NOT NULL DEFAULT 0"},
 	// A local extra's type ("" for a title's own files); see File.Extra.
 	{"files", "extra", "TEXT NOT NULL DEFAULT ''"},
+	// Details edited by hand, with their values from before (edits.go).
+	{"items", "locked_fields", "TEXT NOT NULL DEFAULT '{}'"},
 }
 
 func addLateColumns(db dbtx) error {
