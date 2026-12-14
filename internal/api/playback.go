@@ -123,6 +123,14 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, err.Error())
 		return
 	}
+	// Every transcode slot is taken by someone else: say so now, rather
+	// than let the stream request fail, and leave the session unopened
+	// until the player plans again (slots.go).
+	if plan.Method == "transcode" && s.Sess.Slots.Busy(plan.SessionID, cfg.MaxTranscodes) {
+		s.Log.Infof("play: %s waits for a transcode slot (%d in use)", u.Name, len(s.Sess.Slots.Owners()))
+		writeJSON(w, map[string]any{"plan": plan, "wait": s.slotsFor(plan.SessionID, u.IsAdmin)})
+		return
+	}
 	title, sub := s.displayTitle(it)
 	if f.Extra != "" {
 		sub = extraName(f)

@@ -28,6 +28,7 @@ import { audio } from './player/audio.js';
 import { stats } from './player/stats.js';
 import { menus } from './player/menus.js';
 import { explainError } from './player/errors.js';
+import { slotWait, isSlotLimit, SLOT_POLL_MS } from './player/slots.js';
 
 let current = null;
 
@@ -496,6 +497,12 @@ export class Player {
     }
     if (cancelled()) return false;
     this.setStatus('');
+    if (res.wait) {
+      // Every transcode slot is taken: wait for one, then plan again.
+      this.sessionId = res.plan.sessionId;
+      this.waitForSlot(res.wait, () => this.loadPlan(start, overrides));
+      return false;
+    }
     this.plan = res.plan;
     this.cached = !!res.cached;
     if (res.segments) this.segments = res.segments;
@@ -750,6 +757,8 @@ export class Player {
       return this.replan({ mode: this.plan.method });
     }
     if (decode) return this.fallback(msg);
+    // The slot went to someone else between the plan and the stream.
+    if (isSlotLimit(msg, status)) return this.waitForSlot(null, () => this.replan({ resume: true }));
     // 500: the server couldn't produce this stream (e.g. a remux), which a transcode may fix.
     this.showError(msg, { retry: status !== 503, transcode: status === 500 });
   }
@@ -860,6 +869,67 @@ export class Player {
     if (this.live) { this.resetForNext(); this.tune(this.live.channelId); return; }
     if (this.item && String(this.item.id) === String(this.itemId)) this.replan({ resume: true });
     else this.start(this.itemId, this.requestedStart);
+  }
+
+  // waitForSlot says the server is busy converting other videos (all its
+  // transcode slots are taken; player/slots.js) and asks again every few
+  // seconds, then runs resume once one is free. Admins see who holds the
+  // slots and can stop a session. Close, an error or a newer plan ends the
+  // wait. slots: the server's answer, or null to ask straight away.
+  waitForSlot(slots, resume) {
+    this.startupWatch = null;
+    this.showSpinner(false);
+    this.hideError();
+    this.video.pause();
+    const generation = this.planGeneration;
+    const admin = !!state.me?.isAdmin;
+    const el = h('div', { class: 'p-error p-wait', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'p-err-title', 'aria-describedby': 'p-err-msg' });
+    const waiting = () => !this.closed && generation === this.planGeneration && this.errEl === el;
+    let timer = 0;
+    const check = async () => {
+      clearTimeout(timer);
+      timer = 0;
+      if (!waiting()) return;
+      if (!document.hidden) {
+        try {
+          const s = await api(`/api/playback/slots?session=${encodeURIComponent(this.sessionId || '')}`);
+          if (!waiting()) return;
+          if (s.free) {
+            this.hideError();
+            try { await resume(); } catch (e) { if (!this.closed) this.planFailed(e); }
+            return;
+          }
+          render(s);
+        } catch {}
+      }
+      if (waiting()) timer = setTimeout(check, SLOT_POLL_MS);
+    };
+    const stop = async (b, id) => {
+      b.disabled = true;
+      try { await api(`/api/admin/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch (e) { toast(e.message, 'error'); b.disabled = false; return; }
+      // Its ffmpeg takes a moment to exit and free the slot.
+      clearTimeout(timer);
+      timer = setTimeout(check, 1000);
+    };
+    const render = (s) => {
+      const w = slotWait(s, admin);
+      const focused = el.contains(document.activeElement);
+      el.replaceChildren(h('div', null,
+        h('h2', { id: 'p-err-title', style: { margin: 0 } }, w.title),
+        h('p', { id: 'p-err-msg', class: 'muted', style: { margin: 0 } }, w.text),
+        w.holders.length ? h('ul', { class: 'p-wait-list' }, w.holders.map((x) => h('li', null, h('span', null, x.label),
+          x.sessionId ? h('button', { class: 'btn sm', type: 'button', onclick: (e) => stop(e.currentTarget, x.sessionId) }, 'Stop it') : null))) : null,
+        h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', type: 'button', onclick: () => this.close() }, 'Cancel'))));
+      if (focused || !el.contains(document.activeElement)) el.querySelector('.btn.primary')?.focus();
+    };
+    render(slots || { used: 1, limit: 0 });
+    this.errEl = el;
+    this.root.appendChild(el);
+    for (const x of this.root.querySelectorAll(':scope > .p-top, :scope > .p-bot')) x.inert = true;
+    this.closeMenu();
+    this.showUI(true);
+    el.querySelector('.btn.primary').focus();
+    timer = setTimeout(check, slots ? SLOT_POLL_MS : 0);
   }
 
   hideError() {
