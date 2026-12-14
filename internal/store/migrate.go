@@ -144,15 +144,3 @@ func migrate(ctx context.Context, db *sql.DB) (err error) {
 	}
 	return nil
 }
-
-func inTx(ctx context.Context, conn *sql.Conn, fn func(*sql.Tx) error) error {
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if err := fn(tx); err != nil {
-		tx.Rollback()
-		return err
-	}
-	return tx.Commit()
-}

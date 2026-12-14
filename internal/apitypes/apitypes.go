@@ -256,6 +256,10 @@ func (g *gen) collectBody(body *ast.BlockStmt, seen map[*types.Func]bool, r *rou
 			return true
 		}
 		switch {
+		// Read the concrete slice at the call site before writeList erases
+		// its element type to a generic parameter.
+		case callee.Name() == "writeList" && len(call.Args) == 3:
+			r.resp = appendNew(r.resp, g.ts(g.p.info.TypeOf(call.Args[1])))
 		case callee.Name() == "writeJSON" && len(call.Args) == 2:
 			if shape := g.mapShape(call.Args[1], body); shape != nil {
 				r.shapes = append(r.shapes, shape)

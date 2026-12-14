@@ -34,3 +34,12 @@ test('a live channel whose source refuses points elsewhere', () => {
 test('unknown errors keep their own text', () => {
   assert.equal(explainError('No playable file for this item'), null);
 });
+
+test('an unreadable file offers no retry and drops the admin-logs hint', () => {
+  const msg = "file can't be read (damaged or still downloading)";
+  const e = explainError(msg, { status: 422 });
+  assert.equal(e.noRetry, true);
+  assert.match(e.text, /damaged or still downloading/);
+  assert.doesNotMatch(e.text, /admin logs|Dashboard/);
+  assert.match(explainError(`${msg}: Invalid data found when processing input`, { admin: true }).text, /Dashboard › Library/);
+});

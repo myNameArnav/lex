@@ -41,11 +41,15 @@ function load() {
 }
 
 // chosenFile is the file to play for an item: the version last chosen on this
-// device if it still exists, else the first.
+// device if it still exists, else the first. A version that can't be read
+// (damaged or still downloading) gives way to one that can; the parts of a
+// split film don't, as they aren't alternatives.
 /** @param {number} itemId @param {fileView[]} files */
 export function chosenFile(itemId, files) {
   const id = load()[itemId];
-  return files.find((f) => f.id === id) || files[0];
+  const pick = (list) => list.find((f) => f.id === id) || list[0];
+  if (files.every((f) => f.part > 0)) return pick(files);
+  return pick(files.filter((f) => !f.unreadable)) || pick(files);
 }
 
 // rememberFile records the version chosen for an item (the first is the

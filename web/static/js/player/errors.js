@@ -17,6 +17,13 @@ export function explainError(raw, { status = 0, live = false, stream = false, ad
       retryHelps: false, noRetry: true,
     };
   }
+  if (/file can.t be read/i.test(s)) {
+    return {
+      title: 'Can’t play this',
+      text: `This file can’t be read. It may be damaged or still downloading.${admin ? ' Dashboard › Library lists unreadable files.' : ''}`,
+      retryHelps: false, noRetry: true,
+    };
+  }
   if (live && /upstream|source didn.t answer|source refused/i.test(s)) {
     return { title: 'This channel isn’t playing', text: 'The channel’s source isn’t answering right now. It may be down, or not available from here.', retryHelps: false };
   }

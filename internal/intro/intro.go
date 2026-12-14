@@ -71,11 +71,11 @@ type Detector struct {
 	log       *logx.Logger
 	ffmpeg    string
 	Available bool
-	Resolve   func(*store.File) string
-	// Busy reports playback in progress: fingerprinting then only reads
-	// files from the SSD cache, like trickplay, and a run reading the hard
-	// drive is stopped and redone once playback ends.
-	Busy func() bool
+	// Source resolves the path to read. While it's Busy (playback),
+	// fingerprinting only reads files from the SSD cache, like trickplay,
+	// and a run reading the hard drive is stopped and redone once playback
+	// ends.
+	store.Source
 	// Gate holds runs outside the admin's quiet hours, on top of Busy;
 	// nil runs any time. "Detect now" skips it but still yields to playback.
 	Gate *quiet.Gate
@@ -549,10 +549,7 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 			return nil
 		}
 		// Resolved now: the file may have reached the SSD cache meanwhile.
-		path := ep.file.Path
-		if d.Resolve != nil {
-			path = d.Resolve(ep.file)
-		}
+		path := d.Path(ep.file)
 		args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, proc.ProgressArgs...)
 		if from > 0 {
 			args = append(args, "-ss", strconv.FormatFloat(from, 'f', 3, 64))
@@ -572,7 +569,7 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 		// starts on the same drive (and is redone afterwards, so a
 		// fingerprint cut short is never taken for a missing one). It
 		// also stops when quiet hours end.
-		err = proc.RunBackground(cmd, stallLimit, func() bool { return !d.canRun(ep.file) || !d.quietOK() })
+		err = proc.RunBackground(cmd, stallLimit, func() bool { return !d.CanRun(ep.file) || !d.quietOK() })
 		cancel()
 		release()
 		if errors.Is(err, proc.ErrYielded) {
@@ -593,21 +590,12 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 	return fp
 }
 
-// canRun: while something is playing, only fingerprint files read from the
-// SSD cache, so the hard drive stays free for playback.
-func (d *Detector) canRun(f *store.File) bool {
-	if d.Busy == nil || !d.Busy() {
-		return true
-	}
-	return d.Resolve != nil && d.Resolve(f) != f.Path
-}
-
 // pollEvery is how often a paused detector checks whether playback ended.
 var pollEvery = 20 * time.Second
 
-// waitTurn waits until f may be read (see canRun); false if ctx ended.
+// waitTurn waits until f may be read (see store.Source.CanRun); false if ctx ended.
 func (d *Detector) waitTurn(ctx context.Context, f *store.File) bool {
-	for !d.canRun(f) {
+	for !d.CanRun(f) {
 		d.setPaused(true)
 		select {
 		case <-ctx.Done():

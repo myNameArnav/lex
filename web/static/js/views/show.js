@@ -1,6 +1,6 @@
 // A show's page: seasons, episodes, and the show's actions (shuffle, resume).
 
-import { h, clear, icons, fmtDuration, toast, spinner, lazyImg, popupMenu, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate } from '../ui.js';
+import { h, clear, icons, fmtDuration, toast, spinner, lazyImg, popupMenu, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { seasonMenuItems, seasonConfirm } from '../season.js';
@@ -43,7 +43,7 @@ function heroActions(d) {
 
 function seasonTabLabel(tab, s) {
   const n = s.unplayedCount || 0;
-  tab.setAttribute('aria-label', `${s.title}${n ? `, ${n} unwatched episode${n === 1 ? '' : 's'}` : ''}`);
+  tab.setAttribute('aria-label', `${s.title}${n ? `, ${plural(n, 'unwatched episode')}` : ''}`);
   tab.replaceChildren(s.title, n ? h('span', { class: 'dim', 'aria-hidden': 'true', style: { marginLeft: '8px', fontWeight: 600 } }, `${n} unwatched`) : '');
 }
 
@@ -55,7 +55,7 @@ export async function showView(ctx, d) {
   let cta = heroActions(d);
   const n = seasons.filter((s) => s.season > 0).length;
   const info = [h('h1', null, it.title),
-    facts(it, [n ? h('span', null, `${n} season${n === 1 ? '' : 's'}`) : null, it.studios?.length ? h('span', null, it.studios[0]) : null])];
+    facts(it, [n ? h('span', null, plural(n, 'season')) : null, it.studios?.length ? h('span', null, it.studios[0]) : null])];
   if (it.genres?.length) info.push(genreLinks(it));
   info.push(cta);
   info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));

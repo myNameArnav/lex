@@ -874,6 +874,7 @@ export interface fileView {
   part?: number;
   subtitles: Stream[];
   cached: boolean;
+  unreadable?: boolean;
   id: number;
   itemId: number;
   libraryId: number;
@@ -1022,6 +1023,22 @@ export interface serverCaps {
   transcode: boolean;
 }
 
+// api.slotHolder
+export interface slotHolder {
+  sessionId?: string;
+  user?: string;
+  title: string;
+  subtitle?: string;
+}
+
+// api.slotsView
+export interface slotsView {
+  free: boolean;
+  used: number;
+  limit: number;
+  holders?: slotHolder[];
+}
+
 // api.tvAvailable
 export interface tvAvailable {
   id: string;
@@ -1093,7 +1110,7 @@ export type ApiRoutes = [
   ["POST", `/api/admin/intro/scan`, { ok: boolean; }, any],
   ["GET", `/api/admin/metadata/poster`, any, any],
   ["POST", `/api/admin/metadata/refresh`, { ok: boolean; }, { missingOnly: boolean; }],
-  ["GET", `/api/admin/metadata/search`, any[] | Candidate[], any],
+  ["GET", `/api/admin/metadata/search`, Candidate[], any],
   ["GET", `/api/admin/stats/library`, LibraryStats | null, any],
   ["GET", `/api/admin/stats/playback`, PlaybackStats | null, any],
   ["GET", `/api/admin/stats/sessions`, Session[], any],
@@ -1161,8 +1178,9 @@ export type ApiRoutes = [
   ["PUT", `/api/me/password`, { user: User | null; token: string; caps: serverCaps; }, { Current: string; New: string; }],
   ["PUT", `/api/me/prefs`, { ok: boolean; }, any],
   ["POST", `/api/playback/event`, { ok: boolean; logged: boolean; }, { sessionId: string; event: string; detail: string; }],
-  ["POST", `/api/playback/plan`, { plan: Plan | null; item: Item | null; file: fileView; title: string; subtitle: string; cached: boolean; segments: Segment[]; }, planReq],
+  ["POST", `/api/playback/plan`, { plan: Plan | null; wait?: slotsView; item?: Item | null; file?: fileView; title?: string; subtitle?: string; cached?: boolean; segments?: Segment[]; }, planReq],
   ["POST", `/api/playback/progress`, { ok: boolean; serverRate: number; diskWait: number; job?: Progress | null; host?: Strain[]; load?: Record<string, any>; }, { sessionId: string; fileId: number; method: string; position: number; paused: boolean; stats: ClientStats; }],
+  ["GET", `/api/playback/slots`, slotsView, any],
   ["POST", `/api/playback/stop`, { ok: boolean; }, { sessionId: string; position: number; }],
   ["GET", `/api/public/info`, { serverName: string; version: string; setupRequired: boolean; }, any],
   ["GET", `/api/tv/logo`, any, any],

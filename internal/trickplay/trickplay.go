@@ -5,7 +5,9 @@ package trickplay
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -61,8 +63,9 @@ type Generator struct {
 	ffmpeg string
 	dir    string
 
-	Resolve  func(*store.File) string
-	Busy     func() bool // playback in progress: don't compete for the disk
+	// Source resolves the path to read; while it's Busy (playback), only
+	// files read from the SSD cache are worked on.
+	store.Source
 	HWDecode func() bool
 	Gate     *quiet.Gate // quiet hours; nil runs any time
 
@@ -160,20 +163,22 @@ func (g *Generator) Prioritize(fileID int64) {
 }
 
 // pending returns files that still need previews, prioritised ones first.
+// They come without their Info: loop loads the one it picks.
 func (g *Generator) pending() []*store.File {
-	files, err := g.st.AllFiles()
+	files, err := g.st.VideoFiles(60)
 	if err != nil {
 		return nil
 	}
+	// Forget (from API requests) changes failed, so read a copy.
+	g.mu.Lock()
+	failed := maps.Clone(g.failed)
+	g.mu.Unlock()
 	var out []*store.File
 	for _, f := range files {
-		if f.Info == nil || f.Duration < 60 || f.Info.Video() == nil {
-			continue
-		}
 		if _, err := os.Stat(filepath.Join(g.fileDir(f), "meta.json")); err == nil {
 			continue
 		}
-		if t, ok := g.failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
+		if t, ok := failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
 			continue
 		}
 		out = append(out, f)
@@ -223,7 +228,7 @@ func (g *Generator) loop() {
 		g.set(func(s *Status) { s.Waiting = false })
 		var f *store.File
 		for _, c := range files {
-			if g.canRun(c) {
+			if g.CanRun(c) {
 				f = c
 				break
 			}
@@ -233,6 +238,16 @@ func (g *Generator) loop() {
 			time.Sleep(20 * time.Second)
 			continue
 		}
+		// pending leaves Info out; generate needs it.
+		full, ferr := g.st.File(f.ID)
+		if ferr != nil || full.Info == nil || full.Info.Video() == nil {
+			// Removed or re-probed meanwhile: don't pick it again at once.
+			g.mu.Lock()
+			g.failed[f.ID] = time.Now()
+			g.mu.Unlock()
+			continue
+		}
+		f = full
 		g.set(func(s *Status) { s.Paused = false; s.Running = true; s.Current = filepath.Base(f.Path) })
 		start := time.Now()
 		err := g.generate(f, true)
@@ -256,15 +271,6 @@ func (g *Generator) loop() {
 			g.log.Debugf("trickplay %s in %s", filepath.Base(f.Path), time.Since(start).Round(time.Second))
 		}
 	}
-}
-
-// canRun: while something is playing, only work on files read from the SSD
-// cache, so the hard drive stays free for playback.
-func (g *Generator) canRun(f *store.File) bool {
-	if g.Busy == nil || !g.Busy() {
-		return true
-	}
-	return g.Resolve != nil && g.Resolve(f) != f.Path
 }
 
 func removeID(ids []int64, id int64) []int64 {
@@ -324,10 +330,7 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 	if done > 0 && float64(skip) >= f.Duration {
 		return finish(tmp, dir, p, count)
 	}
-	src := f.Path
-	if g.Resolve != nil {
-		src = g.Resolve(f)
-	}
+	src := g.Path(f)
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if hw && v.Codec == "hevc" && g.HWDecode != nil && g.HWDecode() {
 		args = append(args, "-hwaccel", "drm")
@@ -348,57 +351,43 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 	if err != nil {
 		return err
 	}
-	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), runLimit)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, g.ffmpeg, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	// Lowest CPU and I/O priority: it only reads the disk when playback
-	// doesn't.
-	if err := proc.StartBackground(cmd); err != nil {
+	// Lowest CPU and I/O priority, and stopped early if someone starts
+	// watching or quiet hours end; we'll carry on later.
+	err = proc.RunYielding(cmd, func() bool { return !g.CanRun(f) || !g.Gate.Open() })
+	timedOut := ctx.Err() != nil
+	cancel()
+	// Released before a software retry, which takes the slot again.
+	release()
+	if errors.Is(err, proc.ErrYielded) {
+		return errPaused
+	}
+	if cmd.Process == nil { // didn't start
 		return err
 	}
-	// Stop early if someone starts watching; we'll carry on later.
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	for {
-		select {
-		case err := <-exited:
-			stream.CheckHWFallback("trickplay", args, stderr.String())
-			if err != nil {
-				// Out of time: keep what's finished and carry on next
-				// time, unless this run finished nothing (it never will).
-				if ctx.Err() != nil {
-					if n, _ := resumeFrom(tmp, p); n > done {
-						return errPaused
-					}
-				}
-				os.RemoveAll(tmp)
-				if stream.HWDecodeAborted(args, stderr.String()) {
-					return g.generate(f, false)
-				}
-				return fmt.Errorf("%v %s", err, strings.TrimSpace(stderr.String()))
-			}
-			return finish(tmp, dir, p, count)
-		case <-time.After(pollEvery):
-			// Quiet hours over (or, outside them, someone started
-			// watching): stop too.
-			if !g.canRun(f) || !g.Gate.Open() {
-				cmd.Process.Kill()
-				<-exited
+	stream.CheckHWFallback("trickplay", args, stderr.String())
+	if err != nil {
+		// Out of time: keep what's finished and carry on next time, unless
+		// this run finished nothing (it never will).
+		if timedOut {
+			if n, _ := resumeFrom(tmp, p); n > done {
 				return errPaused
 			}
 		}
+		os.RemoveAll(tmp)
+		if stream.HWDecodeAborted(args, stderr.String()) {
+			return g.generate(f, false)
+		}
+		return fmt.Errorf("%v %s", err, strings.TrimSpace(stderr.String()))
 	}
+	return finish(tmp, dir, p, count)
 }
 
-// How often a running generation checks for playback and quiet hours, and
-// how long one run may take. Variables so tests can shorten them.
-var (
-	pollEvery = 5 * time.Second
-	runLimit  = 45 * time.Minute
-)
+// runLimit is how long one run may take.
+var runLimit = 45 * time.Minute
 
 // params are the settings a generation's sheets were made with; sheets left
 // from a run with other settings can't be resumed.

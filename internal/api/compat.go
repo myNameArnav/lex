@@ -49,7 +49,7 @@ func (s *Server) assessLibrary(r *http.Request, req compatReq, fn func(*store.Fi
 		return false, err
 	}
 	cfg := s.St.Config()
-	remote := s.isRemote(s.clientIP(r))
+	remote := s.remote(r)
 	for _, f := range files {
 		fn(f, stream.Assess(cfg, f, req.plan(f, stream.LikelyHLSCopy(f)), remote))
 	}
@@ -124,11 +124,7 @@ func (s *Server) compatTitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list, err := s.St.TitlesForFiles(ids)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	writeJSON(w, list)
+	writeList(w, list, err)
 }
 
 // itemCompat says how each of an item's files plays in the requesting
@@ -155,7 +151,7 @@ func (s *Server) itemCompat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.St.Config()
-	remote := s.isRemote(s.clientIP(r))
+	remote := s.remote(r)
 	type fileVerdict struct {
 		FileID int64 `json:"fileId"`
 		stream.Verdict

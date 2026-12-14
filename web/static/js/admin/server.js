@@ -1,6 +1,6 @@
 // Server settings pages: General, Network, Transcoding, Metadata, Previews & intros, Sonarr & Radarr.
 
-import { h, toast, confirmDialog, run } from '../ui.js';
+import { h, toast, confirmDialog, run, debounce, latest } from '../ui.js';
 import { api } from '../api.js';
 import { unmatchedModal } from './dashboard.js';
 import { heading, field, select, configForm, toggleRow } from './forms.js';
@@ -37,23 +37,23 @@ function arrRow(name, draft, urlKey, keyKey, missing) {
     btn.textContent = 'Reconnect';
     show(['Connected', h('span', { class: 'muted' }, ` · ${st.app || name} calls ${st.url}`)], 'good');
   };
-  let seq = 0;
+  const next = latest();
   const check = async () => {
-    const n = ++seq;
+    const signal = next();
     if (!ready()) { btn.disabled = true; btn.textContent = 'Connect'; show(missing); return; }
     btn.disabled = false;
     show('Checking…');
     try {
-      const st = await api(`/api/admin/arr/${app}/status`, { method: 'POST', body: body() });
-      if (n !== seq) return;
+      const st = await api(`/api/admin/arr/${app}/status`, { method: 'POST', body: body(), signal });
+      if (signal.aborted) return;
       if (st.connected) connected(st);
       else { btn.textContent = 'Connect'; show('Not connected'); }
     } catch (e) {
-      if (n === seq) show(`Can’t check ${name}: ${e.message}`, 'bad');
+      if (!signal.aborted) show(`Can’t check ${name}: ${e.message}`, 'bad');
     }
   };
   btn.onclick = () => run(btn, async () => {
-    ++seq;
+    next();
     show(`Connecting… ${name} is testing each address lex has`);
     try {
       const st = await api(`/api/admin/arr/${app}/connect`, { method: 'POST', body: body() });
@@ -87,7 +87,7 @@ export function arrPage() {
   return configForm(({ text, info, draft }) => {
     const radarr = arrRow('Radarr', draft, 'radarrUrl', 'radarrKey', 'Enter Radarr’s address and API key above');
     const sonarr = arrRow('Sonarr', draft, 'sonarrUrl', 'sonarrKey', 'Enter Sonarr’s address and API key above');
-    const later = (row) => { let t = 0; return () => { clearTimeout(t); t = setTimeout(row.recheck, 600); }; };
+    const later = (row) => debounce(() => row.recheck(), 600);
     return [h('div', { class: 'form-section', dataset: { searchSection: 'Sonarr & Radarr' } }, heading('Sonarr & Radarr', 'Connect them so lex rescans the moment they import, upgrade, rename or delete something, instead of waiting for the next scheduled scan. Radarr is also used as a keyless TMDB source for movies (matched by folder name).'),
       h('div', { class: 'form-grid', oninput: later(radarr) },
         field('Radarr URL', text('radarrUrl', { placeholder: 'http://127.0.0.1:7878' })),
@@ -126,7 +126,7 @@ export function transcodingSection() {
   let first = null;
   // With every method off nothing can play.
   const check = (d) => (!d.enableDirectPlay && !d.enableRemux && !d.enableTranscode ? ['Keep at least one playback method on', first] : null);
-  return configForm(({ draft, num, text, tg, bind, info }) => {
+  return configForm(({ draft, num, tg, info }) => {
     const encs = info.ffmpeg.encoders || [];
     const encOpts = [['libx264', `libx264 (software)${encs.includes('libx264') ? '' : ' (not available)'}`], ['h264_v4l2m2m', `h264_v4l2m2m (Raspberry Pi hardware)${encs.includes('h264_v4l2m2m') ? (info.ffmpeg.v4l2Device ? '' : ', no /dev/video11') : ', not in this ffmpeg'}`]];
     const direct = tg('enableDirectPlay', 'Direct Play', 'Send the original file untouched (range requests). Zero CPU.');
