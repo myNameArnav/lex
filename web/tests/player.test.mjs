@@ -109,6 +109,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
   deps['./ui.js'].fmtEpisode = it => `S${it.season} E${it.episode}`;
   deps['./ui.js'].fmtProgram = it => it.title;
   deps['./ui.js'].fmtClock = ms => String(ms);
+  deps['./ui.js'].plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   deps['./ui.js'].motionOK = () => false;
   // Imports listed in deps are stubbed; the player's own pieces
   // (static/js/player/) load for real, with their imports stubbed the same way.
@@ -711,13 +712,13 @@ test('Live TV channel switching wraps around and Next means next channel', async
 test('shuffle plays its own order: Next is the next shuffled episode, then nothing', async () => {
   const { player } = await fixture();
   Object.assign(player, {
-    shuffle: { items: [{ id: 1 }, { id: 7 }], pos: 0 },
+    queue: { items: [{ id: 1 }, { id: 7 }], pos: 0, label: 'Shuffle' },
     titleEl: { append() {} }, nextBtn: { classList: classes() },
     loadPlan: async () => {}, setupMediaSession() {},
   });
   await player.start(1, 0);
   assert.equal(player.detail.next.id, 7);
-  player.shuffle.pos = 1;
+  player.queue.pos = 1;
   await player.start(7, 0);
   assert.equal(player.detail.next, null);
 });

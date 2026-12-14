@@ -191,3 +191,10 @@ func TestHLSConcurrentRequestsAndStop(t *testing.T) {
 		t.Fatal("session id validation")
 	}
 }
+
+// Count returns the number of running transcodes.
+func (t *Transcodes) Count() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.held)
+}

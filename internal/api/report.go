@@ -130,15 +130,8 @@ func (s *Server) redactor() *redact.Redactor {
 			k.Users = append(k.Users, u.Name)
 		}
 	}
-	if rows, err := s.St.DB().Query(`SELECT title FROM items UNION SELECT original_title FROM items WHERE original_title != ''`); err == nil {
-		for rows.Next() {
-			var t string
-			if rows.Scan(&t) == nil {
-				k.Titles = append(k.Titles, t)
-			}
-		}
-		rows.Close()
-	}
+	titles, _ := s.St.ItemTitles()
+	k.Titles = append(k.Titles, titles...)
 	if files, err := s.St.AllFiles(); err == nil {
 		for _, f := range files {
 			k.Files = append(k.Files, f.Path)

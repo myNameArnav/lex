@@ -1,5 +1,5 @@
 import './theme.js'; // first: sets the theme before anything renders
-import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle } from './ui.js';
+import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
 import { api } from './api.js';
 import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
@@ -8,6 +8,7 @@ import { transition, prepareMorph, morphPending, ink } from './motion.js';
 import { homeView } from './views/home.js';
 import { libraryView, earlyItemsPath } from './views/library.js';
 import { myListView, collectionView, personView } from './views/lists.js';
+import { playlistView } from './views/playlists.js';
 import { searchView, searchPath } from './views/search.js';
 import { itemView } from './views/title.js';
 import { tvView } from './views/tv.js';
@@ -323,7 +324,7 @@ export function renderNav() {
     navEl.replaceChildren(...navLinks.values());
   }
   const cur = location.hash;
-  const onMyList = /^#\/(mylist|watchlist|favorites)(\?|$)/.test(cur);
+  const onMyList = /^#\/(mylist|watchlist|favorites|playlists|playlist\/\d+)(\?|$)/.test(cur);
   let active = null;
   for (const [id, a] of navLinks) {
     const on = id === 'home' ? cur === '' || cur === '#/' || cur.startsWith('#/?') : id === 'tv' ? cur === '#/tv' : id === 'mylist' ? onMyList : cur === `#/library/${id}` || cur.startsWith(`#/library/${id}?`);
@@ -397,6 +398,7 @@ function userMenu(anchor) {
   const items = [
     { label: 'Watchlist', icon: 'bookmark', onClick: () => { location.hash = '#/watchlist'; } },
     { label: 'Favorites', icon: 'heart', onClick: () => { location.hash = '#/favorites'; } },
+    { label: 'Playlists', icon: 'listPlus', onClick: () => { location.hash = '#/playlists'; } },
     '-',
     { label: 'Settings', icon: 'gear', onClick: () => { location.hash = '#/settings'; } },
   ];
@@ -423,13 +425,6 @@ async function signOut() {
   leaveGuard = null;
   location.hash = '';
   location.reload();
-}
-
-function debounce(fn, ms) {
-  let t;
-  const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
-  d.cancel = () => clearTimeout(t);
-  return d;
 }
 
 // ---------- router ----------
@@ -581,7 +576,8 @@ export async function route({ soft = false } = {}) {
       case 'item': return itemView(ctx, +id);
       case 'search': return searchView(ctx, query.get('q') || '');
       case 'mylist': return myListView(ctx);
-      case 'watchlist': case 'favorites': return myListView(ctx, section);
+      case 'watchlist': case 'favorites': case 'playlists': return myListView(ctx, section);
+      case 'playlist': return playlistView(ctx, +id);
       case 'collection': return collectionView(ctx, +id);
       case 'person': return personView(ctx, query.get('name') || '');
       case 'tv': return tvView(ctx);
@@ -623,7 +619,7 @@ export async function route({ soft = false } = {}) {
   };
   // Tabs of one page (Settings pages, My list, Dashboard): the title, tabs and
   // side column stay put and only the content changes.
-  const group = (s) => (s === 'watchlist' || s === 'favorites' ? 'mylist' : s);
+  const group = (s) => (s === 'watchlist' || s === 'favorites' || s === 'playlists' ? 'mylist' : s);
   const same = shownSection && ['settings', 'dashboard', 'mylist'].includes(group(section)) && group(section) === group(shownSection);
   if (animate) transition(show, { dir: same ? 'same' : '', onFinish: () => unname?.() });
   else show();

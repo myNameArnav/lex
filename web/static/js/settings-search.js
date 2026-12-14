@@ -5,7 +5,7 @@
 // must match the text the page shows (field labels, toggle labels and section
 // headings): reveal() finds the setting by that text. web/tests checks they do.
 
-import { h } from './ui.js';
+import { h, plural } from './ui.js';
 
 // [id, label, icon, group]. Pages show in the side column in this order,
 // under their group's heading. Everything outside "You" is admin-only.
@@ -83,6 +83,9 @@ const INDEX = {
       ['Theme', 'dark light mode system appearance night day colour color scheme'],
       ['Font', 'typeface fredoka rounded system text headings'],
     ]],
+    ['Shows', 'tv series episodes', [
+      ['Show missing episodes', 'missing upcoming unaired gaps next airing episode guide sonarr'],
+    ]],
     ['Keyboard', 'shortcuts hotkeys', [
       ['Single-key shortcuts', 'keyboard hotkeys keys speech'],
     ]],
@@ -112,7 +115,7 @@ const INDEX = {
     ]],
     ['Local', 'nfo artwork', [
       ['Use local artwork & hints', 'nfo poster fanart plexmatch artwork'],
-      ['Generate missing episode thumbnails', 'stills thumbnails ffmpeg'],
+      ['Generate missing thumbnails and artwork', 'stills thumbnails posters backdrops ffmpeg'],
     ]],
     ['Subtitle downloads', 'opensubtitles subtitles download', [
       ['OpenSubtitles API key', 'opensubtitles api key'],
@@ -385,7 +388,7 @@ export function searchBox({ isAdmin, choose }) {
     pop.hidden = false;
     input.setAttribute('aria-expanded', String(results.length > 0));
     setActive(results.length ? 0 : -1);
-    live.textContent = results.length ? `${results.length} setting${results.length === 1 ? '' : 's'} found` : empty.textContent;
+    live.textContent = results.length ? `${plural(results.length, 'setting')} found` : empty.textContent;
   };
   const pick = (i) => {
     const e = results[i];

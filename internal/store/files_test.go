@@ -215,3 +215,49 @@ func TestPruneHistory(t *testing.T) {
 		t.Fatal("kept a play older than 30 days")
 	}
 }
+
+// VideoFiles lists the files Info.Video() and the duration say get seek
+// previews, whether or not vcodec names the video codec.
+func TestVideoFiles(t *testing.T) {
+	st := testStore(t)
+	lib, _ := st.CreateLibrary("Movies", "movies", []string{"/m"})
+	item, _ := st.InsertItem(&Item{LibraryID: lib.ID, Kind: "movie", Title: "Heat", Path: "/m/Heat"})
+	video := []Stream{{Type: "video", Codec: "h264"}, {Type: "audio", Codec: "aac"}}
+	files := []struct {
+		path, extra string
+		info        *MediaInfo
+		want        bool
+	}{
+		{"/m/a.mkv", "", &MediaInfo{Duration: 600, Streams: video}, true},
+		{"/m/unnamed.mkv", "", &MediaInfo{Duration: 600, Streams: []Stream{{Type: "audio"}, {Type: "video"}}}, true},
+		{"/m/short.mkv", "", &MediaInfo{Duration: 59, Streams: video}, false},
+		{"/m/audio.mka", "", &MediaInfo{Duration: 600, Streams: []Stream{{Type: "audio", Codec: "flac"}}}, false},
+		{"/m/trailer.mkv", "trailer", &MediaInfo{Duration: 600, Streams: video}, false},
+		{"/m/unprobed.mkv", "", nil, false},
+	}
+	want := map[int64]string{}
+	for _, f := range files {
+		id, err := st.InsertFile(&File{ItemID: item, LibraryID: lib.ID, Path: f.path, Size: 1, Mtime: 1, Extra: f.extra})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.info != nil {
+			st.SaveProbe(id, f.info, "")
+		}
+		if f.want {
+			want[id] = f.path
+		}
+	}
+	got, err := st.VideoFiles(60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d files, want %v", len(got), want)
+	}
+	for _, f := range got {
+		if want[f.ID] != f.Path || f.Info != nil || f.Duration != 600 {
+			t.Errorf("unexpected %+v", f)
+		}
+	}
+}

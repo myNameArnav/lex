@@ -79,6 +79,8 @@ type Session struct {
 	// AuthToken is the login token that opened (or last re-planned) the
 	// session; the HLS stream key is only valid while it is.
 	AuthToken string `json:"-"`
+	// File is the media file played, as the session last opened it.
+	File      *store.File `json:"-"`
 	streamKey string
 
 	bytes     int64
@@ -192,6 +194,7 @@ func (m *Manager) Open(s *Session) (*Session, error) {
 		if s.AuthToken != "" {
 			old.AuthToken = s.AuthToken
 		}
+		old.File = s.File
 		old.LastSeen = now.Unix()
 		return old, nil
 	}
@@ -433,6 +436,7 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	m.savePosition(s, pos)
 	m.mu.Lock()
 	copy := *s
+	copy.Job = s.progress()
 	m.mu.Unlock()
 	return &copy, nil
 }
@@ -707,13 +711,19 @@ func (m *Manager) Snapshot() []Session {
 			StartedAt: s.StartedAt, LastSeen: s.LastSeen, Position: s.Position, Duration: s.Duration, Paused: s.Paused,
 			Bytes: s.bytes, Rate: s.Rate, DiskWait: s.DiskWait, Watched: s.Watched, Client_: s.Client_, Restarts: s.Restarts, Cached: s.Cached, HLS: s.HLS, Live: s.Live,
 		}
-		if s.job != nil {
-			p := s.job.Progress()
-			c.Job = &p
-		}
+		c.Job = s.progress()
 		out = append(out, c)
 	}
 	return out
+}
+
+// progress returns a snapshot of the encoder job while the manager lock is held.
+func (s *Session) progress() *Progress {
+	if s.job == nil {
+		return nil
+	}
+	p := s.job.Progress()
+	return &p
 }
 
 // ActiveJobs returns the number of running ffmpeg jobs (copy, transcode).

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -11,17 +12,12 @@ import (
 )
 
 func (s *Store) extBuckets() ([]Bucket, error) {
-	rows, err := s.db.Query(`SELECT path,size FROM files WHERE extra=''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	m := map[string]*Bucket{}
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT path,size FROM files WHERE extra=''`, nil, func(r *sql.Rows) error {
 		var p string
 		var size int64
-		if err := rows.Scan(&p, &size); err != nil {
-			return nil, err
+		if err := r.Scan(&p, &size); err != nil {
+			return err
 		}
 		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
 		b := m[ext]
@@ -31,13 +27,17 @@ func (s *Store) extBuckets() ([]Bucket, error) {
 		}
 		b.Count++
 		b.Value += float64(size)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Bucket, 0, len(m))
 	for _, b := range m {
 		out = append(out, *b)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
-	return out, rows.Err()
+	return out, nil
 }
 
 type Bucket struct {
@@ -47,20 +47,10 @@ type Bucket struct {
 }
 
 func (s *Store) buckets(q string, args ...any) ([]Bucket, error) {
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Bucket
-	for rows.Next() {
-		var b Bucket
-		if err := rows.Scan(&b.Key, &b.Count, &b.Value); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+	return queryAll(s.db, func(r scanner) (b Bucket, err error) {
+		err = r.Scan(&b.Key, &b.Count, &b.Value)
+		return b, err
+	}, q, args...)
 }
 
 type LibraryStats struct {
@@ -182,23 +172,14 @@ func (s *Store) TitlesForFiles(ids []int64) ([]LibraryTitle, error) {
 // titlesWhere groups the files matching cond by title (episodes under their
 // show), largest first.
 func (s *Store) titlesWhere(cond string, args ...any) ([]LibraryTitle, error) {
-	rows, err := s.db.Query(`SELECT g.id, g.kind, g.title, g.year, x.n, x.b FROM (
+	out, err := queryAll(s.db, func(r scanner) (t LibraryTitle, err error) {
+		err = r.Scan(&t.ItemID, &t.Kind, &t.Title, &t.Year, &t.Files, &t.Bytes)
+		return t, err
+	}, `SELECT g.id, g.kind, g.title, g.year, x.n, x.b FROM (
 		SELECT CASE WHEN i.kind='episode' AND i.show_id>0 THEN i.show_id ELSE i.id END gid, COUNT(*) n, SUM(f.size) b
 		FROM files f JOIN items i ON i.id=f.item_id WHERE f.extra='' AND (`+cond+`) GROUP BY gid) x
 		JOIN items g ON g.id=x.gid ORDER BY x.b DESC LIMIT 500`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []LibraryTitle{}
-	for rows.Next() {
-		var t LibraryTitle
-		if err := rows.Scan(&t.ItemID, &t.Kind, &t.Title, &t.Year, &t.Files, &t.Bytes); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return nonNil(out), err
 }
 
 type DayStat struct {
@@ -241,27 +222,22 @@ type TopItem struct {
 // title it was played under, so a re-added title isn't listed twice. It
 // returns every title; the caller trims the list.
 func (s *Store) topTitles(since int64) ([]TopItem, error) {
-	rows, err := s.db.Query(`SELECT COALESCE(sh.id, i.id, 0), COALESCE(sh.title, i.title, h.title), COUNT(*), SUM(h.watched)/3600.0
-		FROM history h LEFT JOIN items i ON i.id = h.item_id LEFT JOIN items sh ON sh.id = i.show_id AND i.show_id > 0
-		WHERE h.started_at >= ? GROUP BY 1, CASE WHEN i.id IS NULL THEN h.title END`, since)
-	if err != nil {
-		return nil, err
-	}
 	var live, gone []TopItem
-	for rows.Next() {
+	err := queryEach(s.db, `SELECT COALESCE(sh.id, i.id, 0), COALESCE(sh.title, i.title, h.title), COUNT(*), SUM(h.watched)/3600.0
+		FROM history h LEFT JOIN items i ON i.id = h.item_id LEFT JOIN items sh ON sh.id = i.show_id AND i.show_id > 0
+		WHERE h.started_at >= ? GROUP BY 1, CASE WHEN i.id IS NULL THEN h.title END`, []any{since}, func(r *sql.Rows) error {
 		var t TopItem
-		if err := rows.Scan(&t.ID, &t.Key, &t.Count, &t.Value); err != nil {
-			rows.Close()
-			return nil, err
+		if err := r.Scan(&t.ID, &t.Key, &t.Count, &t.Value); err != nil {
+			return err
 		}
 		if t.ID > 0 {
 			live = append(live, t)
 		} else {
 			gone = append(gone, t)
 		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	if len(gone) > 0 {
@@ -278,21 +254,16 @@ func (s *Store) topTitles(since int64) ([]TopItem, error) {
 		}
 		ids := map[string]int64{}
 		for chunk := range slices.Chunk(names, 500) {
-			r, err := s.db.Query(`SELECT title, MIN(id) FROM items WHERE kind IN ('show','movie') AND title IN (?`+strings.Repeat(",?", len(chunk)-1)+`) GROUP BY title`, chunk...)
-			if err != nil {
-				return nil, err
-			}
-			for r.Next() {
+			err := queryEach(s.db, `SELECT title, MIN(id) FROM items WHERE kind IN ('show','movie') AND title IN (?`+strings.Repeat(",?", len(chunk)-1)+`) GROUP BY title`, chunk, func(r *sql.Rows) error {
 				var title string
 				var id int64
 				if err := r.Scan(&title, &id); err != nil {
-					r.Close()
-					return nil, err
+					return err
 				}
 				ids[title] = id
-			}
-			r.Close()
-			if err := r.Err(); err != nil {
+				return nil
+			})
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -352,19 +323,13 @@ func (s *Store) PlaybackStats(days, tzMinutes int) (*PlaybackStats, error) {
 	if st.Hours24, err = s.buckets(`SELECT strftime('%H', started_at, 'unixepoch', ?), COUNT(*), SUM(watched)/3600.0 FROM history WHERE started_at>=? GROUP BY 1 ORDER BY 1`, tz, since); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT date(started_at,'unixepoch',?) d, COUNT(*), SUM(watched)/3600.0, SUM(bytes) FROM history WHERE started_at>=? GROUP BY d ORDER BY d`, tz, since)
-	if err != nil {
+	if st.Days, err = queryAll(s.db, func(r scanner) (d DayStat, err error) {
+		err = r.Scan(&d.Day, &d.Plays, &d.Hours, &d.Bytes)
+		return d, err
+	}, `SELECT date(started_at,'unixepoch',?) d, COUNT(*), SUM(watched)/3600.0, SUM(bytes) FROM history WHERE started_at>=? GROUP BY d ORDER BY d`, tz, since); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var d DayStat
-		if err := rows.Scan(&d.Day, &d.Plays, &d.Hours, &d.Bytes); err != nil {
-			return nil, err
-		}
-		st.Days = append(st.Days, d)
-	}
-	return st, rows.Err()
+	return st, nil
 }
 
 // bitrateReason matches decide.go's "bitrate 12000 kbps over 8000 kbps limit".
@@ -422,7 +387,7 @@ type UnmatchedTitle struct {
 	Kind       string `json:"kind"`
 	Title      string `json:"title"`
 	Year       int    `json:"year"`
-	Path       string `json:"path"` // the folder (or file) the title was parsed from
+	Path       string `json:"path"` // the folder the title was parsed from, or the file for titles named by their file
 	Library    string `json:"library"`
 	MetaStatus int    `json:"metaStatus"`
 }
@@ -430,22 +395,21 @@ type UnmatchedTitle struct {
 // UnmatchedTitles lists the movies and shows without a metadata match,
 // alphabetically: the ones Settings → Metadata's "Retry unmatched" retries.
 func (s *Store) UnmatchedTitles() ([]UnmatchedTitle, error) {
-	rows, err := s.db.Query(`SELECT i.id,i.kind,i.title,i.year,i.path,COALESCE(l.name,''),i.meta_status
+	// file is the title's first file (a show's first episode file). Titles
+	// named by their file have a grouping key, not a folder, in items.path.
+	out, err := queryAll(s.db, func(r scanner) (t UnmatchedTitle, err error) {
+		var file string
+		err = r.Scan(&t.ItemID, &t.Kind, &t.Title, &t.Year, &t.Path, &t.Library, &t.MetaStatus, &file)
+		if file != "" && !strings.HasPrefix(file, t.Path+string(filepath.Separator)) {
+			t.Path = file
+		}
+		return t, err
+	}, `SELECT i.id,i.kind,i.title,i.year,i.path,COALESCE(l.name,''),i.meta_status,
+			COALESCE((SELECT MIN(f.path) FROM files f WHERE f.item_id=i.id),
+				(SELECT MIN(f.path) FROM files f JOIN items e ON e.id=f.item_id WHERE e.show_id=i.id),'')
 		FROM items i LEFT JOIN libraries l ON l.id=i.library_id
 		WHERE i.kind IN ('movie','show') AND i.meta_status IN (?,?) ORDER BY i.sort_title LIMIT 1000`, MetaNotFound, MetaLocal)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []UnmatchedTitle{}
-	for rows.Next() {
-		var t UnmatchedTitle
-		if err := rows.Scan(&t.ItemID, &t.Kind, &t.Title, &t.Year, &t.Path, &t.Library, &t.MetaStatus); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return nonNil(out), err
 }
 
 // UnreadableFile is a file ffprobe could not read, with its error.
@@ -466,20 +430,11 @@ type UnreadableFile struct {
 
 // UnreadableFiles lists the files whose last probe failed, most recent first.
 func (s *Store) UnreadableFiles() ([]UnreadableFile, error) {
-	rows, err := s.db.Query(`SELECT f.id,i.id,i.kind,i.title,COALESCE(sh.title,''),i.season,i.episode,f.path,f.size,f.probe_error,f.probed_at,f.probe_attempts
+	out, err := queryAll(s.db, func(r scanner) (u UnreadableFile, err error) {
+		err = r.Scan(&u.FileID, &u.ItemID, &u.Kind, &u.Title, &u.Show, &u.Season, &u.Episode, &u.Path, &u.Size, &u.Error, &u.ProbedAt, &u.Attempts)
+		return u, err
+	}, `SELECT f.id,i.id,i.kind,i.title,COALESCE(sh.title,''),i.season,i.episode,f.path,f.size,f.probe_error,f.probed_at,f.probe_attempts
 		FROM files f JOIN items i ON i.id=f.item_id LEFT JOIN items sh ON sh.id=i.show_id AND i.show_id>0
 		WHERE f.probe_error<>'' ORDER BY f.probed_at DESC LIMIT 1000`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []UnreadableFile{}
-	for rows.Next() {
-		var u UnreadableFile
-		if err := rows.Scan(&u.FileID, &u.ItemID, &u.Kind, &u.Title, &u.Show, &u.Season, &u.Episode, &u.Path, &u.Size, &u.Error, &u.ProbedAt, &u.Attempts); err != nil {
-			return nil, err
-		}
-		out = append(out, u)
-	}
-	return out, rows.Err()
+	return nonNil(out), err
 }

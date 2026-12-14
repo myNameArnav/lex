@@ -18,7 +18,6 @@ export const skipIcon = (dir, n) => (n = Math.round(+n) || 0, `<svg viewBox="0 0
 // Stats panel formatting: durations in whole seconds up to ten minutes, then
 // m:ss; positions are always m:ss.
 export const secs = (s) => (s < 600 ? `${Math.round(s)}s` : fmtTime(s));
-export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // The server says "copy"; the UI says "copied".
 export const copied = (s) => (s || '').replace(/ \(copy\)$/, ' · copied');
 

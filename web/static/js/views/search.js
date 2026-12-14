@@ -1,11 +1,10 @@
 // Search results: people, titles and episodes.
 
-import { h, emptyState, lazyImg } from '../ui.js';
+import { h, emptyState, lazyImg, plural } from '../ui.js';
 import { api, castImg } from '../api.js';
 import { setSearchBox, takeEarly } from '../app.js';
 import { posterCard, landCard, scroller, rove } from './cards.js';
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** @param {string} q */
 export const searchPath = (q) => `/api/search?q=${encodeURIComponent(q)}`;

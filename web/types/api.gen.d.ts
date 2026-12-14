@@ -245,6 +245,14 @@ export interface FFInfo {
   hevcHwDecodeIssue?: string;
 }
 
+// store.GuideEpisode
+export interface GuideEpisode {
+  season: number;
+  episode: number;
+  title: string;
+  airDate?: string;
+}
+
 // stream.HWFallback
 export interface HWFallback {
   source: string;
@@ -329,6 +337,8 @@ export interface Item {
   updatedAt: number;
   metaStatus: number;
   metaLocked?: boolean;
+  lockedFields?: string[];
+  sortTitle?: string;
   userData?: UserData | null;
   childCount?: number;
   unplayedCount?: number;
@@ -437,6 +447,12 @@ export interface Meta {
   version: number;
 }
 
+// api.MissingEpisodes
+export interface MissingEpisodes {
+  guide: boolean;
+  episodes: GuideEpisode[];
+}
+
 // store.Person
 export interface Person {
   name: string;
@@ -489,6 +505,15 @@ export interface PlaybackStats {
   bufferByMethod: Bucket[];
   days: DayStat[];
   hoursOfDay: Bucket[];
+}
+
+// store.Playlist
+export interface Playlist {
+  id: number;
+  name: string;
+  count: number;
+  coverId?: number;
+  updatedAt: number;
 }
 
 // sysstats.Point
@@ -861,6 +886,16 @@ export interface compatSummary {
   causes: compatCause[];
 }
 
+// api.detailsReq
+export interface detailsReq {
+  title?: string | null;
+  sortTitle?: string | null;
+  year?: number | null;
+  overview?: string | null;
+  genres?: string[] | null;
+  reset?: string[];
+}
+
 // api.extraView
 export interface extraView {
   id: number;
@@ -883,6 +918,7 @@ export interface fileView {
   part?: number;
   subtitles: Stream[];
   cached: boolean;
+  unreadable?: boolean;
   id: number;
   itemId: number;
   libraryId: number;
@@ -1031,6 +1067,22 @@ export interface serverCaps {
   transcode: boolean;
 }
 
+// api.slotHolder
+export interface slotHolder {
+  sessionId?: string;
+  user?: string;
+  title: string;
+  subtitle?: string;
+}
+
+// api.slotsView
+export interface slotsView {
+  free: boolean;
+  used: number;
+  limit: number;
+  holders?: slotHolder[];
+}
+
 // api.tvAvailable
 export interface tvAvailable {
   id: string;
@@ -1097,12 +1149,13 @@ export type ApiRoutes = [
   ["GET", `/api/files/${string}/subs/${string}`, any, any],
   ["GET", `/api/files/${string}/trickplay/${string}`, any, any],
   ["GET", `/api/items/${string}/image/${string}`, any, any],
+  ["PUT", `/api/items/${string}/image/${string}`, Item | null, any],
   ["POST", `/api/admin/cache/clear`, { ok: boolean; }, { Kind: string; }],
   ["POST", `/api/admin/compat/titles`, LibraryTitle[], compatReq],
   ["POST", `/api/admin/intro/scan`, { ok: boolean; }, any],
   ["GET", `/api/admin/metadata/poster`, any, any],
   ["POST", `/api/admin/metadata/refresh`, { ok: boolean; }, { missingOnly: boolean; }],
-  ["GET", `/api/admin/metadata/search`, any[] | Candidate[], any],
+  ["GET", `/api/admin/metadata/search`, Candidate[], any],
   ["GET", `/api/admin/stats/library`, LibraryStats | null, any],
   ["GET", `/api/admin/stats/playback`, PlaybackStats | null, any],
   ["GET", `/api/admin/stats/sessions`, Session[], any],
@@ -1131,9 +1184,11 @@ export type ApiRoutes = [
   ["GET", `/api/files/${string}/trickplay`, Meta | null, any],
   ["GET", `/api/items/${string}/children`, (Item | null)[], any],
   ["POST", `/api/items/${string}/compat`, { remote: boolean; files: fileVerdict[]; }, compatReq],
+  ["PUT", `/api/items/${string}/details`, Item | null, detailsReq],
   ["POST", `/api/items/${string}/favorite`, { ok: boolean; }, { Favorite: boolean; }],
   ["GET", `/api/items/${string}/lines`, linesResult, any],
   ["POST", `/api/items/${string}/match`, { ok: boolean; }, { Provider: string; ID: string; }],
+  ["GET", `/api/items/${string}/missing`, MissingEpisodes, any],
   ["POST", `/api/items/${string}/played`, { ok: boolean; }, { Played: boolean; }],
   ["DELETE", `/api/items/${string}/progress`, { ok: boolean; }, any],
   ["POST", `/api/items/${string}/refresh`, { ok: boolean; }, any],
@@ -1141,6 +1196,7 @@ export type ApiRoutes = [
   ["POST", `/api/items/${string}/unmatch`, { ok: boolean; }, any],
   ["POST", `/api/items/${string}/watchlist`, { ok: boolean; }, { Watchlist: boolean; }],
   ["DELETE", `/api/me/devices/${string}`, { ok: boolean; }, any],
+  ["POST", `/api/playlists/${string}/items`, { playlist: Playlist | null; added: number; }, { itemId: number; }],
   ["GET", `/api/tv/${string}/stream`, any, any],
   ["GET", `/api/admin/backups`, { dir: string; backups: BackupInfo[]; lastError: string; }, any],
   ["POST", `/api/admin/backups`, BackupInfo, any],
@@ -1170,8 +1226,9 @@ export type ApiRoutes = [
   ["PUT", `/api/me/password`, { user: User | null; token: string; caps: serverCaps; }, { Current: string; New: string; }],
   ["PUT", `/api/me/prefs`, { ok: boolean; }, any],
   ["POST", `/api/playback/event`, { ok: boolean; logged: boolean; }, { sessionId: string; event: string; detail: string; }],
-  ["POST", `/api/playback/plan`, { plan: Plan | null; item: Item | null; file: fileView; title: string; subtitle: string; cached: boolean; segments: Segment[]; }, planReq],
+  ["POST", `/api/playback/plan`, { plan: Plan | null; wait?: slotsView; item?: Item | null; file?: fileView; title?: string; subtitle?: string; cached?: boolean; segments?: Segment[]; }, planReq],
   ["POST", `/api/playback/progress`, { ok: boolean; serverRate: number; diskWait: number; job?: Progress | null; host?: Strain[]; load?: Record<string, any>; }, { sessionId: string; fileId: number; method: string; position: number; paused: boolean; stats: ClientStats; }],
+  ["GET", `/api/playback/slots`, slotsView, any],
   ["POST", `/api/playback/stop`, { ok: boolean; }, { sessionId: string; position: number; }],
   ["GET", `/api/public/info`, { serverName: string; version: string; setupRequired: boolean; }, any],
   ["GET", `/api/tv/logo`, any, any],
@@ -1179,6 +1236,9 @@ export type ApiRoutes = [
   ["PUT", `/api/webhook/scan`, { ok: boolean; }, any],
   ["GET", `/api/collections/${string}`, { collection: Collection | null; items: (Item | null)[]; }, any],
   ["GET", `/api/items/${string}`, { item: Item | null; segments: any[] | Segment[]; files?: fileView[]; extra?: extraView; collection?: Collection | null; children?: (Item | null)[]; show?: Item | null; season?: Item | null; prev?: Item | null; next?: Item | null; extras?: extraView[]; nextEpisode?: Item | null; }, any],
+  ["DELETE", `/api/playlists/${string}`, { ok: boolean; }, any],
+  ["GET", `/api/playlists/${string}`, { playlist: Playlist | null; items: (Item | null)[]; }, any],
+  ["PUT", `/api/playlists/${string}`, { playlist: Playlist | null; }, { name?: string | null; itemIds?: number[] | null; }],
   ["GET", `/api/tv/${string}`, { channel: Channel; serverTime: number; stream?: Record<string, any>; now?: programView; next?: programView; }, any],
   ["GET", `/api/favorites`, { items: (Item | null)[]; }, any],
   ["GET", `/api/genres`, string[], any],
@@ -1188,6 +1248,8 @@ export type ApiRoutes = [
   ["GET", `/api/libraries`, Library[], any],
   ["GET", `/api/me`, { user: User | null; prefs: any; serverName: string; version: string; caps: serverCaps; }, any],
   ["GET", `/api/person`, { name: string; image: personImage | null; roles: Record<string, string>; items: (Item | null)[]; }, any],
+  ["GET", `/api/playlists`, { playlists: (Playlist | null)[]; }, any],
+  ["POST", `/api/playlists`, { playlist: Playlist | null; added: number; }, { name: string; itemId?: number; }],
   ["GET", `/api/search`, searchResult, any],
   ["POST", `/api/setup`, { user: User | null; token: string; caps: serverCaps; }, { Name: string; Password: string; }],
   ["GET", `/api/tv`, { channels: channelView[]; serverTime: number; from: number; to: number; }, any],

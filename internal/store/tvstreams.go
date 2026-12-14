@@ -63,24 +63,20 @@ func moveTVStreams(tx *sql.Tx) error {
 
 // loadTVStreams reads the streams in lineup order.
 func loadTVStreams(db dbtx) ([]TVStream, error) {
-	rows, err := db.Query(`SELECT data FROM tv_streams ORDER BY pos, id`)
+	out, err := queryAll(db, func(r scanner) (st TVStream, err error) {
+		var data string
+		if err := r.Scan(&data); err != nil {
+			return st, err
+		}
+		if err := json.Unmarshal([]byte(data), &st); err != nil {
+			return st, fmt.Errorf("tv stream: %w", err)
+		}
+		return st, nil
+	}, `SELECT data FROM tv_streams ORDER BY pos, id`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []TVStream{}
-	for rows.Next() {
-		var data string
-		if err := rows.Scan(&data); err != nil {
-			return nil, err
-		}
-		var st TVStream
-		if err := json.Unmarshal([]byte(data), &st); err != nil {
-			return nil, fmt.Errorf("tv stream: %w", err)
-		}
-		out = append(out, st)
-	}
-	return out, rows.Err()
+	return nonNil(out), nil
 }
 
 // syncTVStreams makes the table hold streams, in their order, touching only
@@ -92,21 +88,16 @@ func syncTVStreams(tx dbtx, streams []TVStream) error {
 		data string
 	}
 	have := map[string]row{}
-	rows, err := tx.Query(`SELECT id, pos, data FROM tv_streams`)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
+	err := queryEach(tx, `SELECT id, pos, data FROM tv_streams`, nil, func(rs *sql.Rows) error {
 		var id string
 		var r row
-		if err := rows.Scan(&id, &r.pos, &r.data); err != nil {
-			rows.Close()
+		if err := rs.Scan(&id, &r.pos, &r.data); err != nil {
 			return err
 		}
 		have[id] = r
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	keep := map[string]bool{}

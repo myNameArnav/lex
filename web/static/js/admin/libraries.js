@@ -1,6 +1,6 @@
 // Library settings: the library list, adding or editing a library, and the folder browser.
 
-import { h, icons, modal, confirmDialog, timeAgo, run, staleBanner, KIND_LABELS, emptyState } from '../ui.js';
+import { h, icons, modal, confirmDialog, timeAgo, run, staleBanner, KIND_LABELS, emptyState, plural, latest } from '../ui.js';
 import { api } from '../api.js';
 import { state, loadLibraries, refreshSoft, focusAfterRoute } from '../app.js';
 import { field, select, configForm, upper } from './forms.js';
@@ -54,7 +54,7 @@ export async function librariesSection(ctx) {
   }
   const status = new Map();
   for (const l of libs) {
-    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${l.itemCount} item${l.itemCount === 1 ? '' : 's'} · scanned ${timeAgo(l.lastScan)}${l.watch?.watching ? ' · watched' : ''}`);
+    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${plural(l.itemCount, 'item')} · scanned ${timeAgo(l.lastScan)}${l.watch?.watching ? ' · watched' : ''}`);
     const live = h('span', { class: 'row small muted', hidden: true });
     status.set(l.name, { meta, live });
     box.appendChild(h('div', { class: 'form-section' },
@@ -213,13 +213,13 @@ function folderBrowser(onPick, starts) {
   const row = (icon, label, onclick) => h('button', { type: 'button', onclick }, h('span', { html: icons[icon] }), label);
   // Listings can be slow (a sleeping disk): only the latest request counts.
   // A superseded one resolves null.
-  let seq = 0;
+  const next = latest();
   const go = async (p, { quiet = false } = {}) => {
     const fromList = list.contains(document.activeElement);
-    const mine = ++seq;
+    const signal = next();
     try {
-      const r = await api(`/api/admin/fs?path=${encodeURIComponent(p)}`);
-      if (mine !== seq) return null;
+      const r = await api(`/api/admin/fs?path=${encodeURIComponent(p)}`, { signal });
+      if (signal.aborted) return null;
       current = r.path;
       input.value = r.path;
       addBtn.disabled = false;
@@ -231,7 +231,7 @@ function folderBrowser(onPick, starts) {
       if (fromList) list.querySelector('button')?.focus();
       return true;
     } catch (e) {
-      if (mine !== seq) return null;
+      if (signal.aborted) return null;
       if (quiet) return false;
       // Keep listing the last good folder, with the error above it.
       input.value = current ?? '';
