@@ -35,6 +35,9 @@ docker run -d --name lex -p 127.0.0.1:8420:8420 --user 1000:1000 \
   -v lex-data:/data -v /path/to/media:/media:ro ghcr.io/mynamearnav/lex:latest
 ```
 
+The container builds FFmpeg and FFprobe 9.1 from source. The default arm64
+build applies the Raspberry Pi 9.0.3 hardware codec patches to 9.1.
+
 Or edit the media path in `docker-compose.yml` and run `docker compose up -d`.
 Add `/media` as the library path in lex. On a Raspberry Pi, add
 `-f docker-compose.rpi.yml` to pass the hardware codec devices through; for
