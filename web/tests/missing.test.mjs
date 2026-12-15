@@ -39,10 +39,10 @@ test('absentSeasons lists guide seasons the library lacks', () => {
   assert.deepEqual(absentSeasons([m(4, 1), m(2, 3), m(3, 1), m(3, 2)], [0, 1, 2]), [3, 4]);
 });
 
-test('missingSummary counts aired ones and names the next airing', () => {
+test('missingSummary names the next airing without a show-wide count', () => {
   const missing = [m(1, 2, '2024-01-01'), m(1, 3, '2024-01-08'), m(2, 1, '2026-12-22'), m(2, 2, '2026-12-29'), m(2, 3, '')];
-  assert.match(missingSummary(missing, today), /^2 missing episodes · Next: S2 E1 airs .*22$/);
-  assert.equal(missingSummary([m(1, 1, '2024-01-01')], today), '1 missing episode');
+  assert.match(missingSummary(missing, today), /^Next: S2 E1 airs .*22$/);
+  assert.equal(missingSummary([m(1, 1, '2024-01-01')], today), '');
   assert.equal(missingSummary([m(2, 1, '')], today), '');
 });
 
