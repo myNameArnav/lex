@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -127,6 +128,10 @@ func (s *Server) itemImage(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := s.imageRef(it, kind)
 	p, err := s.resolveImage(r.Context(), it, ref)
+	if r.Context().Err() != nil {
+		return
+	}
+	pending := errors.Is(err, context.DeadlineExceeded) && (ref == "gen:" || ref == "gen-poster:")
 	if err != nil || p == "" {
 		// Episode thumb generation failed: fall back to show backdrop.
 		if kind == "thumb" && ref == "gen:" {
@@ -135,9 +140,19 @@ func (s *Server) itemImage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil || p == "" {
+			if pending {
+				framePending(w)
+				return
+			}
 			noImage(w)
 			return
 		}
+	}
+	if pending {
+		// The show backdrop is temporary. A month-long cache entry here
+		// would hide the episode frame even after extraction finishes.
+		s.serveImageCached(w, r, p, pendingFrameCache)
+		return
 	}
 	s.serveImage(w, r, p)
 }
@@ -207,7 +222,18 @@ func (s *Server) metadataPoster(w http.ResponseWriter, r *http.Request) {
 	s.serveImage(w, r, s.Images.Path(ref))
 }
 
+const pendingFrameCache = "private, max-age=15"
+
+func framePending(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", pendingFrameCache)
+	http.Error(w, "no image", http.StatusNotFound)
+}
+
 func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, p string) {
+	s.serveImageCached(w, r, p, "private, max-age=2592000")
+}
+
+func (s *Server) serveImageCached(w http.ResponseWriter, r *http.Request, p, cacheControl string) {
 	if wd := snapWidth(qInt(r, "w", 0)); wd > 0 {
 		// The format follows Accept, so caches must key on it.
 		w.Header().Add("Vary", "Accept")
@@ -217,7 +243,7 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, p string) {
 			s.Log.Debugf("resize %s: %v", p, err)
 		}
 	}
-	if !serveFile(w, r, p, "private, max-age=2592000") {
+	if !serveFile(w, r, p, cacheControl) {
 		http.Error(w, "no image", 404)
 	}
 }
@@ -610,6 +636,10 @@ func (s *Server) extraThumb(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := s.grabFrame(r.Context(), f, dst, extraThumbKey(f.ID)); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				framePending(w)
+				return
+			}
 			noImage(w)
 			return
 		}
@@ -620,14 +650,47 @@ func (s *Server) extraThumb(w http.ResponseWriter, r *http.Request) {
 // grabFrame writes a frame from about a fifth into f to dst, recording a
 // failure under failKey in thumbFailed.
 func (s *Server) grabFrame(ctx context.Context, f *store.File, dst string, failKey int64) (string, error) {
+	err := s.waitForFrame(ctx, func() error {
+		return s.extractFrame(f, dst, failKey)
+	})
+	if err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
+// Limit the whole wait, including queue time. A slow media disk can
+// otherwise tie up a browser's connections for minutes on a season page.
+// Only the frame already running may finish in the background, still
+// holding the single worker slot and subject to the ffmpeg timeout.
+func (s *Server) waitForFrame(ctx context.Context, extract func() error) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	select {
 	case s.thumbSem <- struct{}{}:
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return ctx.Err()
 	}
-	defer func() { <-s.thumbSem }()
+	if err := ctx.Err(); err != nil {
+		<-s.thumbSem
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer func() { <-s.thumbSem }()
+		done <- extract()
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Server) extractFrame(f *store.File, dst string, failKey int64) error {
 	if _, err := os.Stat(dst); err == nil {
-		return dst, nil
+		return nil
 	}
 	at := 60.0
 	if f.Duration > 0 {
@@ -639,16 +702,16 @@ func (s *Server) grabFrame(ctx context.Context, f *store.File, dst string, failK
 	cmd := exec.CommandContext(tctx, s.FF.Path, "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", strconv.FormatFloat(at, 'f', 1, 64),
 		"-skip_frame", "nokey", "-i", f.Path, "-frames:v", "1", "-vf", "scale=640:-2,format=yuvj420p", "-q:v", "5", "-y", tmp)
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return err
 	}
 	proc.Nice(cmd.Process.Pid, 10)
 	if err := cmd.Wait(); err != nil {
 		os.Remove(tmp)
 		thumbFailed.Store(failKey, time.Now())
-		return "", err
+		return err
 	}
 	if err := os.Rename(tmp, dst); err != nil {
-		return "", err
+		return err
 	}
-	return dst, nil
+	return nil
 }
