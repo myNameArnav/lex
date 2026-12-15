@@ -8,7 +8,7 @@
 # synthesis, SDL, x265, ...), which made the image over 500 MB; Lex needs only
 # FFmpeg's built-in components plus x264, dav1d, zimg, chromaprint, libdrm and
 # GnuTLS (https, for Live TV channels from the internet).
-# On arm64 the source carries the Raspberry Pi archive's patch, which adds the
+# On arm64 the source carries Raspberry Pi patches, which add the
 # Pi's hardware HEVC decoder (-hwaccel drm). Build with --build-arg
 # RPI_FFMPEG=no for plain upstream FFmpeg on other arm64 boards.
 
@@ -31,14 +31,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 FROM --platform=$BUILDPLATFORM debian:trixie AS ffmpeg
 ARG TARGETARCH
 ARG RPI_FFMPEG=yes
-# Source of the Raspberry Pi archive's ffmpeg package (upstream release plus
-# one patch). To update: take the newest ffmpeg_*+rpt*.dsc from
-# https://archive.raspberrypi.com/debian/pool/main/f/ffmpeg/ and copy its
-# version and the sha256 sums of its two tarballs here.
-ARG FFMPEG_VERSION=7.1.5
-ARG FFMPEG_RPI_REVISION=0+deb13u1+rpt2
-ARG FFMPEG_SHA256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
-ARG FFMPEG_RPI_SHA256=2d443066737e8a7b6163bee6cba30519532e7ccffa9358bd4e455c49d9ebf01e
+ARG FFMPEG_VERSION=9.1
+ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+COPY docker/ffmpeg-rpi.sh /tmp/
 RUN set -eux; \
     build_arch="$(dpkg --print-architecture)"; \
     case "$TARGETARCH" in \
@@ -58,19 +53,16 @@ RUN set -eux; \
     devs="libx264-dev libdav1d-dev libzimg-dev libchromaprint-dev libdrm-dev libgnutls28-dev zlib1g-dev libbz2-dev liblzma-dev"; \
     if [ "$rpi" = "yes" ]; then devs="$devs libudev-dev"; fi; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl xz-utils make patch pkgconf $toolchain; \
+    apt-get install -y --no-install-recommends ca-certificates curl xz-utils make patch diffutils pkgconf $toolchain; \
     if [ "$TARGETARCH" = "amd64" ]; then apt-get install -y --no-install-recommends nasm; fi; \
     apt-get install -y --no-install-recommends $(for p in $devs; do echo "$p:$TARGETARCH"; done); \
     mkdir /src; cd /src; \
-    curl -fsSLo ffmpeg.tar.xz "https://archive.raspberrypi.com/debian/pool/main/f/ffmpeg/ffmpeg_${FFMPEG_VERSION}.orig.tar.xz"; \
+    curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
     echo "$FFMPEG_SHA256  ffmpeg.tar.xz" | sha256sum -c -; \
     tar -xJf ffmpeg.tar.xz --strip-components=1; \
     rpi_flags=""; \
     if [ "$rpi" = "yes" ]; then \
-      curl -fsSLo debian.tar.xz "https://archive.raspberrypi.com/debian/pool/main/f/ffmpeg/ffmpeg_${FFMPEG_VERSION}-${FFMPEG_RPI_REVISION}.debian.tar.xz"; \
-      echo "$FFMPEG_RPI_SHA256  debian.tar.xz" | sha256sum -c -; \
-      tar -xJf debian.tar.xz; \
-      while read -r p; do patch -p1 < "debian/patches/$p"; done < debian/patches/series; \
+      sh /tmp/ffmpeg-rpi.sh; \
       rpi_flags="--enable-v4l2-request --enable-libudev --enable-sand"; \
     fi; \
     # Everything built into FFmpeg (decoders, demuxers, filters, ...) stays;
@@ -123,6 +115,11 @@ RUN ldconfig && ffmpeg -hide_banner -version >/dev/null && ffprobe -hide_banner 
     && ffmpeg -hide_banner -protocols 2>/dev/null | grep -qx '  crypto' \
     && ffmpeg -hide_banner -bsfs 2>/dev/null | grep -qx 'aac_adtstoasc' \
     && ffmpeg -hide_banner -demuxers 2>/dev/null | grep -q ' hls '
+# A generic DRM device alone does not mean the HEVC decoder supports it.
+RUN if [ "$TARGETARCH" = "arm64" ] && [ "$RPI_FFMPEG" = "yes" ]; then \
+      ffmpeg -hide_banner -h decoder=hevc 2>&1 | grep -q 'Supported hardware devices:.*drm' && \
+      ffmpeg -hide_banner -encoders 2>/dev/null | grep -q ' h264_v4l2m2m '; \
+    fi
 COPY --from=build /out/lex /usr/local/bin/lex
 ENV LEX_ADDR=:8420 LEX_DATA=/data GOMEMLIMIT=96MiB GOGC=50
 USER lex
