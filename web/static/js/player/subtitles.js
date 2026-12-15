@@ -160,7 +160,12 @@ export const subtitles = {
     try {
       const { data, partial } = await fetchSubBytes(url);
       if (token !== this.subToken || this.closed) return false;
-      this.pgs = new PgsRenderer(this.video, this.pgsCanvas, { offset: this.subOffset || 0 });
+      const controls = this.root.querySelector('.p-bot');
+      this.pgs = new PgsRenderer(this.video, this.pgsCanvas, {
+        offset: this.subOffset || 0,
+        controlsHeight: () => this.root.classList.contains('hide-ui') ? 0 : controls.offsetHeight,
+      });
+      this.pgs.setStyle(prefs.all());
       this.pgs.setTrack(data);
       if (partial) {
         const r = this.pgs;
@@ -372,6 +377,7 @@ export const subtitles = {
   applySubStyle() {
     const r = this.root;
     for (const [k, v] of Object.entries(subStyleVars(prefs.all()))) r.style.setProperty(k, v);
+    this.pgs?.setStyle(prefs.all());
     // Styled subtitles: apply the same preferences to the dialogue styles.
     const j = this.jassub;
     if (j && this.assRaw) {
