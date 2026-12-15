@@ -176,6 +176,8 @@ export const menus = {
     const colors = SUB_COLORS.map(([k, l]) => [k, l]);
 
     if (this.menuName === 'tracks') {
+      const cur = this.subById(this.subtitle);
+      const imageSub = cur && !cur.textSub;
       switch (this.menuPage) {
         case 'subs':
           return page('Subtitles', [
@@ -188,7 +190,6 @@ export const menus = {
         case 'subopts': {
           // Everything about how subtitles look and line up, on one page.
           head('Subtitle settings');
-          const cur = this.subById(this.subtitle);
           if (cur && (cur.textSub || this.pgs)) m.append(timing());
           const sizes = SUB_SIZES.map(([k]) => k), si = Math.max(0, sizes.indexOf(prefs.get('subSize')));
           m.append(slider('Size', {
@@ -200,8 +201,10 @@ export const menus = {
             ticks: SUB_POSITIONS.map(([p]) => p),
             set: (v) => { prefs.set('subPos', v); this.applySubStyle(); },
           }));
-          m.append(h('div', { class: 'pm-sep' }));
-          m.append(row('Style', styleCustom() ? 'Custom' : 'Default', 'style'));
+          if (!imageSub) {
+            m.append(h('div', { class: 'pm-sep' }));
+            m.append(row('Style', styleCustom() ? 'Custom' : 'Default', 'style'));
+          }
           return;
         }
         case 'style': {
@@ -229,7 +232,6 @@ export const menus = {
             this.applySubStyle(); this.renderMenu();
           } }, h('span', { class: 'ck' }), h('span', { class: 'pm-opt-l' }, 'Reset style', h('small', null, 'Size and position stay'))));
           if (this.jassub) m.append(h('p', { class: 'pm-note' }, 'Styled (ASS) subtitles keep their own font.'));
-          else if (this.pgs) m.append(h('p', { class: 'pm-note' }, 'Image (PGS) subtitles can’t be restyled.'));
           return;
         }
         case 'sFont': return choose('Font', 'subFont', SUB_FONTS.map(([k, l]) => [k, l]));
@@ -253,9 +255,10 @@ export const menus = {
         m.append(h('button', { class: 'pm-opt pm-action', 'data-key': 'search', onclick: () => { this.closeMenu(); this.searchSubtitles(); } },
           h('span', { class: 'ck', html: icons.search || '' }), h('span', { class: 'pm-opt-l' }, 'Search online…')));
       }
+      if (imageSub && this.plan?.burnSubs) return;
       m.append(h('div', { class: 'pm-sep' }));
       const off = this.subOffset || 0;
-      const summary = [off ? `${off > 0 ? '+' : ''}${off.toFixed(1)}s` : '', subLabel(SUB_SIZES, prefs.get('subSize')) || 'Medium', styleCustom() ? 'custom style' : ''].filter(Boolean).join(' · ');
+      const summary = [off ? `${off > 0 ? '+' : ''}${off.toFixed(1)}s` : '', subLabel(SUB_SIZES, prefs.get('subSize')) || 'Medium', !imageSub && styleCustom() ? 'custom style' : ''].filter(Boolean).join(' · ');
       m.append(row('Subtitle settings', summary, 'subopts'));
       return;
     }

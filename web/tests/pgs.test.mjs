@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseSup, decodeObject, paletteRGBA, setAt } from '../static/js/pgs.js';
+import { PgsRenderer, layoutPGS, parseSup, decodeObject, paletteRGBA, setAt } from '../static/js/pgs.js';
 
 // The same track internal/stream/pgs_test.go builds, plus a second object
 // version, a run-length-coded box and a palette-only update.
@@ -85,4 +85,38 @@ test('paletteRGBA converts limited-range YCbCr', () => {
   const red = rgba[2];
   assert.equal(red >>> 24, 128);
   assert.ok((red & 255) > 200 && ((red >> 8) & 255) < 40 && ((red >> 16) & 255) < 40, red.toString(16)); // BT.709 red
+});
+
+test('PGS size and position move bottom dialogue together, leaving signs in place', () => {
+  const box = (x, y, w, h) => ({ x, y, object: { w, h } });
+  const objects = [box(100, 40, 200, 60), box(480, 860, 560, 60), box(480, 930, 400, 60)];
+  const layout = (scale, bottom) => layoutPGS(objects, 1920, 1080, scale, bottom);
+  assert.deepEqual(layout(0.5, 22), [
+    { x: 100, y: 40, w: 200, h: 60 },
+    { x: 820, y: 993, w: 280, h: 30 },
+    { x: 820, y: 1028, w: 200, h: 30 },
+  ]);
+  assert.equal(layout(1, 108)[1].y, 842);
+  assert.equal(layout(1, 108)[2].y, 912);
+});
+
+test('PGS fits cropped dialogue in the picture even at the largest size', () => {
+  const o = { x: 100, y: 700, object: { w: 1920, h: 1080 }, crop: { x: 20, y: 30, w: 1600, h: 300 } };
+  assert.deepEqual(layoutPGS([o], 1920, 1080, 1.45, 100), [{ x: 0, y: 620, w: 1920, h: 360 }]);
+  assert.deepEqual(layoutPGS([o], 1920, 1080, 1.45, 780), [{ x: 160, y: 0, w: 1600, h: 300 }]);
+});
+
+test('a paused PGS cue redraws on style changes and clears above the controls', () => {
+  const draws = [];
+  const renderer = Object.assign(Object.create(PgsRenderer.prototype), {
+    track: parseSup(track().buffer),
+    video: { clientWidth: 1920, clientHeight: 1200, currentTime: 2, paused: true },
+    canvas: { width: 1920, height: 1200 },
+    ctx: { setTransform() {}, clearRect() {}, drawImage(...args) { draws.push(args.slice(-4)); } },
+    offset: 0, bitmap: () => ({}), controlsHeight: () => 160,
+  });
+  renderer.setStyle({ subSize: 'large', subPos: 10 });
+  renderer.setStyle({ subSize: 'xsmall', subPos: 20 });
+  // The picture ends at y=1140. The controls extend 100px into it.
+  assert.deepEqual(draws, [[958, 930, 4, 2], [959, 823, 2, 1]]);
 });

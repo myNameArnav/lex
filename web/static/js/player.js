@@ -137,6 +137,7 @@ export class Player {
     // Subtitles are drawn by us (not ::cue) so we control position and size.
     // Not a live region: a screen reader would read every line over the dialogue.
     this.subsEl = h('div', { class: 'p-subs', 'aria-live': 'off' });
+    this.pgs = null;
     this.pgsCanvas = h('canvas', { class: 'p-pgs', 'aria-hidden': 'true' });
     this.seek = h('div', { class: 'seek', role: 'slider', tabindex: '0', 'aria-label': 'Playback position', 'aria-valuemin': '0', 'aria-valuemax': '0', 'aria-valuenow': '0', 'aria-valuetext': '0:00 of 0:00', 'aria-disabled': 'true' }, h('div', { class: 'rail' }), h('div', { class: 'knob' }));
     this.rail = /** @type {HTMLElement} */ (this.seek.firstChild);
@@ -175,9 +176,9 @@ export class Player {
     this.restoreFocus = /** @type {HTMLElement | null} */ (document.activeElement);
     if (this.live) this.endLabel.textContent = 'until ';
     this.root = h('div', { class: `player${this.live ? ' p-tv p-tuning' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'player-title', tabindex: '-1' },
-      this.video, this.pgsCanvas,
+      this.video,
       h('div', { class: 'shade-top' }), h('div', { class: 'shade-bot' }),
-      this.subsEl,
+      this.pgsCanvas, this.subsEl,
       this.center,
       h('div', { class: 'p-top' }, b('back', 'Close (Esc)', () => this.close()), this.titleEl, this.liveBtn, this.chanBtn),
       h('div', { class: 'p-bot' },
@@ -1033,7 +1034,12 @@ export class Player {
     return !!this.kbNav && a !== this.root && this.root.contains(a);
   }
 
-  showUI(on) { this.root.classList.toggle('hide-ui', !on); }
+  showUI(on) {
+    const hidden = !on;
+    if (this.root.classList.contains('hide-ui') === hidden) return;
+    this.root.classList.toggle('hide-ui', hidden);
+    this.pgs?.render(true);
+  }
   toggleUI(hidden = this.root.classList.contains('hide-ui')) { if (hidden) this.poke(); else this.showUI(false); }
 
   toggleFullscreen() {
