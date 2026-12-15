@@ -71,17 +71,13 @@ export function absentSeasons(missing, have) {
 }
 
 /**
- * The summary below the season tabs: "3 missing episodes · Next: S2 E5
- * airs Tue, Dec 22", or '' when nothing is missing or coming.
+ * Only the next airing belongs below the tabs. A show-wide count here
+ * reads as a count for the selected season.
  * @param {GuideEpisode[]} missing
  */
 export function missingSummary(missing, today) {
-  const gone = missing.filter((m) => aired(m, today)).length;
   const next = missing.filter((m) => m.airDate && m.airDate >= today).sort((a, b) => a.airDate.localeCompare(b.airDate) || a.season - b.season || a.episode - b.episode)[0];
-  const parts = [];
-  if (gone) parts.push(`${gone} missing episode${gone === 1 ? '' : 's'}`);
-  if (next) parts.push(`Next: S${next.season} E${next.episode} ${missingLabel(next, today).replace(/^Airs/, 'airs')}`);
-  return parts.join(' · ');
+  return next ? `Next: S${next.season} E${next.episode} ${missingLabel(next, today).replace(/^Airs/, 'airs')}` : '';
 }
 
 /**
