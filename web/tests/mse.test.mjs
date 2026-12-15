@@ -29,7 +29,7 @@ async function fixture(response, { quota = false, keyframeInterval = 0, remux = 
   Object.defineProperty(video, 'buffered', { get: buffered });
   Object.defineProperty(sb, 'buffered', { get: buffered });
   const context = vm.createContext({
-    Uint8Array, AbortController, DOMException, window: {},
+    Uint8Array, AbortController, DOMException, window: {}, document: { hidden: false },
     performance: { now: () => now },
     fetch: (url, opts) => { requests.push(url); return response(opts, requests.length); },
     setTimeout: (fn, ms) => { const id = ++timerID; timers.set(id, { at: now + ms, fn }); return id; },
@@ -505,4 +505,50 @@ test('a healthy stream that buffers what it appends is not mistaken for a discar
   assert.ok(f.engine.ranges()[0][0] > 6005);
   assert.deepEqual(f.errors, []);
   f.engine.destroy();
+});
+
+test('persistent frame drift after a resume requests a fresh pipeline once', async () => {
+  const f = await fixture(hanging);
+  const { video, engine } = f;
+  let frame;
+  video.requestVideoFrameCallback = cb => { frame = cb; };
+  video.readyState = 4;
+  video.playbackRate = 1;
+  f.setRanges([[600, 640]]);
+  void engine.load(610, true);
+  await f.flush();
+  async function sample(lag) {
+    video.currentTime += 0.5;
+    await f.advance(500);
+    const cb = frame;
+    frame = null;
+    cb?.(0, { mediaTime: video.currentTime - lag, expectedDisplayTime: 0 });
+  }
+  for (const lag of [0.4, 0.4, 0.4, 0.03, 0.4, 0.4, 0.4]) await sample(lag);
+  assert.deepEqual(f.errors, []);
+  await sample(0.4);
+  await sample(0.4);
+  assert.equal(f.errors.length, 1);
+  assert.match(f.errors[0][0], /out of sync/);
+  assert.deepEqual(f.errors[0].slice(1), [0, true, true]);
+  engine.destroy();
+});
+
+test('a seek invalidates pending sync samples from a resumed stream', async () => {
+  const f = await fixture(hanging);
+  const { video, engine } = f;
+  let frame;
+  video.requestVideoFrameCallback = cb => { frame = cb; };
+  video.readyState = 4;
+  video.playbackRate = 1;
+  void engine.load(610, true);
+  await f.advance(500);
+  assert.equal(typeof frame, 'function');
+  void engine.load(900, false);
+  video.currentTime = 900;
+  await f.flush();
+  frame(0, { mediaTime: 610, expectedDisplayTime: 0 });
+  assert.equal(engine.driftSamples, 0);
+  assert.deepEqual(f.errors, []);
+  engine.destroy();
 });
