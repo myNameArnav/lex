@@ -32,7 +32,7 @@ FROM --platform=$BUILDPLATFORM debian:trixie AS ffmpeg
 ARG TARGETARCH
 ARG RPI_FFMPEG=yes
 ARG FFMPEG_VERSION=9.1
-ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+ARG FFMPEG_SHA256=0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd
 COPY docker/ffmpeg-rpi.sh /tmp/
 RUN set -eux; \
     build_arch="$(dpkg --print-architecture)"; \
@@ -53,13 +53,13 @@ RUN set -eux; \
     devs="libx264-dev libdav1d-dev libzimg-dev libchromaprint-dev libdrm-dev libgnutls28-dev zlib1g-dev libbz2-dev liblzma-dev"; \
     if [ "$rpi" = "yes" ]; then devs="$devs libudev-dev"; fi; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl xz-utils make patch diffutils pkgconf $toolchain; \
+    apt-get install -y --no-install-recommends ca-certificates curl make patch diffutils pkgconf $toolchain; \
     if [ "$TARGETARCH" = "amd64" ]; then apt-get install -y --no-install-recommends nasm; fi; \
     apt-get install -y --no-install-recommends $(for p in $devs; do echo "$p:$TARGETARCH"; done); \
     mkdir /src; cd /src; \
-    curl -fsSLo ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
-    echo "$FFMPEG_SHA256  ffmpeg.tar.xz" | sha256sum -c -; \
-    tar -xJf ffmpeg.tar.xz --strip-components=1; \
+    curl --retry 3 --retry-all-errors -fsSLo ffmpeg.tar.gz "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n${FFMPEG_VERSION}"; \
+    echo "$FFMPEG_SHA256  ffmpeg.tar.gz" | sha256sum -c -; \
+    tar -xzf ffmpeg.tar.gz --strip-components=1; \
     rpi_flags=""; \
     if [ "$rpi" = "yes" ]; then \
       sh /tmp/ffmpeg-rpi.sh; \
