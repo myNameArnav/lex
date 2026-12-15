@@ -1,10 +1,10 @@
 # Third-party notices
 
-## FFmpeg 7.1.2 (`web/static/vendor/lexaudio/`)
+## FFmpeg 9.1 (`web/static/vendor/lexaudio/`)
 
 The browser's AC-3/E-AC-3/DTS/TrueHD → AAC audio converter. `audio.wasm`
 and its loader `audio.js` are built by `scripts/build-audio-wasm.sh` from
-[FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) (only
+[FFmpeg 9.1](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (only
 libavcodec's AC-3/E-AC-3, DTS and TrueHD/MLP decoders and AAC encoder, plus
 libswresample and libavutil, without GPL or nonfree components) linked with
 lex's `wasm/audio/audio.c`.
@@ -13,11 +13,11 @@ see `web/static/vendor/lexaudio/LICENSE`. The FFmpeg source is available at the
 link above, and the script rebuilds the files, which can be replaced with
 your own build.
 
-## FFmpeg 7.1.2 (`web/static/vendor/lexremux/`)
+## FFmpeg 9.1 (`web/static/vendor/lexremux/`)
 
 The browser's Matroska/WebM → fragmented MP4 remuxer. `remux.wasm` and its
 loader `remux.js` are built by `scripts/build-remux-wasm.sh` from
-[FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) (only
+[FFmpeg 9.1](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (only
 libavformat's Matroska demuxer and MP4 muxer, the parsers and bitstream
 filters a stream copy needs, and libavutil, without GPL or nonfree
 components) linked with lex's `wasm/remux/remux.c`. FFmpeg is licensed under

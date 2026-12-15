@@ -1,0 +1,318 @@
+{
+  "bundles": [
+    {
+      "version": "old",
+      "kind": "audio",
+      "raw": 989488,
+      "gzip": 451393,
+      "brotli": 370989,
+      "sha256": [
+        "014424ee23b3df8874909a95a666336d93e11739374f36c17fdf866222834bb0",
+        "b8f23ded87b361ef9d693f884ba7177743184cd4e24fe12c79c31fce426551bd"
+      ]
+    },
+    {
+      "version": "old",
+      "kind": "remux",
+      "raw": 878360,
+      "gzip": 357956,
+      "brotli": 294089,
+      "sha256": [
+        "e404c19d185ced78943ed1617b0a367e738095866ce11ad1d4e0d839bc1a826b",
+        "a531390f2f498bd0f4e94ea0bdb95c280ccd2de8ee424d0ea05c5ce006ff2c4c"
+      ]
+    },
+    {
+      "version": "new",
+      "kind": "audio",
+      "raw": 1060071,
+      "gzip": 480439,
+      "brotli": 395101,
+      "sha256": [
+        "e55cccbd92752265da1891b6ed70cc66eadecd25a2be155a6123d5bace1420a2",
+        "66449b85ec019928e7969a56f445e1f694ea6432fc937c0eb7ea6831f75034cf"
+      ]
+    },
+    {
+      "version": "new",
+      "kind": "remux",
+      "raw": 1015127,
+      "gzip": 406969,
+      "brotli": 327100,
+      "sha256": [
+        "e404c19d185ced78943ed1617b0a367e738095866ce11ad1d4e0d839bc1a826b",
+        "f3891b05a1a979a132aa09cecf354590140b3a6837ccf10699e67d579a5d9208"
+      ]
+    }
+  ],
+  "inputs": {
+    "ac3.bin": "dbd2a3a9154b0afc654308906f190269302cfad22b0b39439285740795c8e51a",
+    "eac3.bin": "b8cb5ee16bc172c9c3dd9eb6f306e896f9a4db2b855bf523e69338a813382e01",
+    "dca.bin": "7be7c909eaf9dd89dcc54ff080124537779a57e93aa722fcc3035364e3325a22",
+    "truehd.bin": "dbcdc893d942b3e3402f77b5f9c41406859bff2619bccaeec2a1d7598176d109",
+    "mlp.bin": "1ceb5ea9e20e061a0c2a27c00c688a50705e1e23187e4de4aa82d6be3e2e7fab",
+    "input.mkv": "e0eb3402c5b555a6228cd9a9387c42670786c958e4268d26d436ed55c2bfa1ed"
+  },
+  "checks": [
+    {
+      "id": "chrome-old-ac3-0",
+      "correlation": 0.9989182187928154,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-new-ac3-0",
+      "correlation": 0.9997216976594524,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-old-ac3-0",
+      "correlation": 0.9989182187928154,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-new-ac3-0",
+      "correlation": 0.9997216976594524,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-old-eac3-0",
+      "correlation": 0.9988468872391707,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-new-eac3-0",
+      "correlation": 0.9997195481427222,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-old-eac3-0",
+      "correlation": 0.9988468872391707,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-new-eac3-0",
+      "correlation": 0.9997195481427222,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-old-dca-0",
+      "correlation": 0.9990930970123525,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-new-dca-0",
+      "correlation": 0.9997317304307867,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-old-dca-0",
+      "correlation": 0.9990930970123525,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-new-dca-0",
+      "correlation": 0.9997317304307867,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-old-truehd-0",
+      "correlation": 0.9989942093450065,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-new-truehd-0",
+      "correlation": 0.9997416218487236,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-old-truehd-0",
+      "correlation": 0.9989942093450065,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-new-truehd-0",
+      "correlation": 0.9997416218487236,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-old-mlp-0",
+      "correlation": 0.9989942093450065,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-new-mlp-0",
+      "correlation": 0.9997416218487236,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-old-mlp-0",
+      "correlation": 0.9989942093450065,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "firefox-new-mlp-0",
+      "correlation": 0.9997416218487236,
+      "samplesPerChannel": 1440768
+    },
+    {
+      "id": "chrome-old-remux-0",
+      "streams": "0,v,SHA256=53392304a1658211291e37d9c1bfbf936ab67ac5b7a27dec8ffef63fedbba758\n1,a,SHA256=0ada5775367f9635ddd96890599003ef714b622b8d5584ba856120e56d02e8cf\n"
+    },
+    {
+      "id": "chrome-new-remux-0",
+      "streams": "0,v,SHA256=53392304a1658211291e37d9c1bfbf936ab67ac5b7a27dec8ffef63fedbba758\n1,a,SHA256=0ada5775367f9635ddd96890599003ef714b622b8d5584ba856120e56d02e8cf\n"
+    },
+    {
+      "id": "firefox-old-remux-0",
+      "streams": "0,v,SHA256=53392304a1658211291e37d9c1bfbf936ab67ac5b7a27dec8ffef63fedbba758\n1,a,SHA256=0ada5775367f9635ddd96890599003ef714b622b8d5584ba856120e56d02e8cf\n"
+    },
+    {
+      "id": "firefox-new-remux-0",
+      "streams": "0,v,SHA256=53392304a1658211291e37d9c1bfbf936ab67ac5b7a27dec8ffef63fedbba758\n1,a,SHA256=0ada5775367f9635ddd96890599003ef714b622b8d5584ba856120e56d02e8cf\n"
+    }
+  ],"trials":[
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"ac3","i":0,"startup":6.299999952316284,"ms":414.7999999523163,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"ac3","i":0,"startup":4.400000095367432,"ms":368.39999985694885,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"eac3","i":0,"startup":3.8000001907348633,"ms":408.2999999523163,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"eac3","i":0,"startup":4,"ms":364.59999990463257,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"dca","i":0,"startup":4.200000047683716,"ms":425.40000009536743,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"dca","i":0,"startup":4,"ms":383.90000009536743,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"truehd","i":0,"startup":4.099999904632568,"ms":460.10000014305115,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"truehd","i":0,"startup":4.400000095367432,"ms":425.69999980926514,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"mlp","i":0,"startup":4.299999952316284,"ms":461,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"mlp","i":0,"startup":4.700000047683716,"ms":422.40000009536743,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"remux","i":0,"startup":4.5,"ms":15.400000095367432,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"remux","i":0,"startup":4.700000047683716,"ms":15.199999809265137,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"ac3","i":1,"startup":4.199999809265137,"ms":372.2000000476837,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"ac3","i":1,"startup":4.799999952316284,"ms":409.5,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"eac3","i":1,"startup":4,"ms":364.09999990463257,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"eac3","i":1,"startup":3.5,"ms":407.2999999523163,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"dca","i":1,"startup":4.200000047683716,"ms":388.40000009536743,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"dca","i":1,"startup":3.6999998092651367,"ms":420.90000009536743,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"truehd","i":1,"startup":4.8999998569488525,"ms":418.60000014305115,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"truehd","i":1,"startup":4.099999904632568,"ms":458.09999990463257,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"mlp","i":1,"startup":4.299999952316284,"ms":419.80000019073486,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"mlp","i":1,"startup":4.200000047683716,"ms":458.90000009536743,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"remux","i":1,"startup":4.3999998569488525,"ms":14.799999952316284,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"remux","i":1,"startup":4.1000001430511475,"ms":15.399999856948853,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"ac3","i":2,"startup":3.5,"ms":407.5,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"ac3","i":2,"startup":3.6999998092651367,"ms":365,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"eac3","i":2,"startup":3.5999999046325684,"ms":421.7999999523163,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"eac3","i":2,"startup":4.099999904632568,"ms":369.40000009536743,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"dca","i":2,"startup":3.799999952316284,"ms":421.7000000476837,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"dca","i":2,"startup":3.8999998569488525,"ms":383.7999999523163,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"truehd","i":2,"startup":4.099999904632568,"ms":458.2000000476837,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"truehd","i":2,"startup":4.099999904632568,"ms":419.10000014305115,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"mlp","i":2,"startup":4.200000047683716,"ms":458.40000009536743,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"mlp","i":2,"startup":4.5,"ms":420.89999985694885,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"remux","i":2,"startup":4.299999952316284,"ms":14.400000095367432,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"remux","i":2,"startup":5.099999904632568,"ms":14.900000095367432,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"ac3","i":3,"startup":3.8999998569488525,"ms":363.10000014305115,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"ac3","i":3,"startup":3.6999998092651367,"ms":406.2000000476837,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"eac3","i":3,"startup":3.700000047683716,"ms":364.90000009536743,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"eac3","i":3,"startup":3.700000047683716,"ms":406.5,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"dca","i":3,"startup":4.3999998569488525,"ms":383.60000014305115,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"dca","i":3,"startup":4,"ms":420.60000014305115,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"truehd","i":3,"startup":4.1000001430511475,"ms":419.5,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"truehd","i":3,"startup":4.099999904632568,"ms":458.60000014305115,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"mlp","i":3,"startup":4.5,"ms":419.2999999523163,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"mlp","i":3,"startup":4,"ms":460,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"remux","i":3,"startup":4.599999904632568,"ms":15.100000143051147,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"remux","i":3,"startup":4.599999904632568,"ms":14.5,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"ac3","i":4,"startup":3.700000047683716,"ms":405.59999990463257,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"ac3","i":4,"startup":3.9000000953674316,"ms":362.39999985694885,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"eac3","i":4,"startup":3.5,"ms":406.2999999523163,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"eac3","i":4,"startup":3.799999952316284,"ms":363.90000009536743,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"dca","i":4,"startup":3.799999952316284,"ms":421.60000014305115,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"dca","i":4,"startup":4.199999809265137,"ms":386,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"truehd","i":4,"startup":5,"ms":461.2000000476837,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"truehd","i":4,"startup":4.299999952316284,"ms":422.60000014305115,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"mlp","i":4,"startup":4.099999904632568,"ms":463.90000009536743,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"mlp","i":4,"startup":4.200000047683716,"ms":422.7999999523163,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"remux","i":4,"startup":5,"ms":16,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"remux","i":4,"startup":4.799999952316284,"ms":15.400000095367432,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"ac3","i":5,"startup":3.9000000953674316,"ms":365.69999980926514,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"ac3","i":5,"startup":3.799999952316284,"ms":408,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"eac3","i":5,"startup":3.9000000953674316,"ms":364.59999990463257,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"eac3","i":5,"startup":3.5,"ms":409.7000000476837,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"dca","i":5,"startup":3.9000000953674316,"ms":384.19999980926514,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"dca","i":5,"startup":4,"ms":421.90000009536743,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"truehd","i":5,"startup":4.700000047683716,"ms":420.2999999523163,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"truehd","i":5,"startup":4.599999904632568,"ms":458.60000014305115,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"mlp","i":5,"startup":4.200000047683716,"ms":421.39999985694885,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"mlp","i":5,"startup":4.299999952316284,"ms":457.40000009536743,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"new","codec":"remux","i":5,"startup":4.5,"ms":15.399999856948853,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"chrome","engine":"Chrome/159.0.8154.59","version":"old","codec":"remux","i":5,"startup":4.3999998569488525,"ms":14.400000095367432,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"ac3","i":0,"startup":11,"ms":505,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"ac3","i":0,"startup":54,"ms":549,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"eac3","i":0,"startup":9,"ms":485,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"eac3","i":0,"startup":10,"ms":543,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"dca","i":0,"startup":10,"ms":497,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"dca","i":0,"startup":9,"ms":563,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"truehd","i":0,"startup":10,"ms":541,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"truehd","i":0,"startup":12,"ms":607,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"mlp","i":0,"startup":9,"ms":541,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"mlp","i":0,"startup":11,"ms":621,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"remux","i":0,"startup":11,"ms":10,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"remux","i":0,"startup":12,"ms":9,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"ac3","i":1,"startup":9,"ms":544,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"ac3","i":1,"startup":9,"ms":485,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"eac3","i":1,"startup":9,"ms":555,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"eac3","i":1,"startup":9,"ms":481,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"dca","i":1,"startup":10,"ms":565,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"dca","i":1,"startup":9,"ms":497,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"truehd","i":1,"startup":11,"ms":610,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"truehd","i":1,"startup":9,"ms":552,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"mlp","i":1,"startup":9,"ms":620,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"mlp","i":1,"startup":9,"ms":549,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"remux","i":1,"startup":10,"ms":12,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"remux","i":1,"startup":12,"ms":10,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"ac3","i":2,"startup":10,"ms":491,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"ac3","i":2,"startup":10,"ms":553,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"eac3","i":2,"startup":10,"ms":511,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"eac3","i":2,"startup":11,"ms":558,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"dca","i":2,"startup":10,"ms":511,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"dca","i":2,"startup":9,"ms":579,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"truehd","i":2,"startup":10,"ms":554,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"truehd","i":2,"startup":11,"ms":637,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"mlp","i":2,"startup":11,"ms":538,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"mlp","i":2,"startup":10,"ms":602,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"remux","i":2,"startup":9,"ms":11,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"remux","i":2,"startup":8,"ms":11,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"ac3","i":3,"startup":9,"ms":542,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"ac3","i":3,"startup":9,"ms":480,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"eac3","i":3,"startup":9,"ms":536,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"eac3","i":3,"startup":8,"ms":480,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"dca","i":3,"startup":14,"ms":569,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"dca","i":3,"startup":9,"ms":495,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"truehd","i":3,"startup":10,"ms":609,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"truehd","i":3,"startup":9,"ms":551,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"mlp","i":3,"startup":10,"ms":612,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"mlp","i":3,"startup":10,"ms":544,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"remux","i":3,"startup":11,"ms":11,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"remux","i":3,"startup":10,"ms":11,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"ac3","i":4,"startup":8,"ms":489,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"ac3","i":4,"startup":10,"ms":544,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"eac3","i":4,"startup":9,"ms":484,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"eac3","i":4,"startup":9,"ms":563,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"dca","i":4,"startup":11,"ms":500,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"dca","i":4,"startup":10,"ms":567,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"truehd","i":4,"startup":9,"ms":546,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"truehd","i":4,"startup":12,"ms":609,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"mlp","i":4,"startup":10,"ms":543,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"mlp","i":4,"startup":10,"ms":610,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"remux","i":4,"startup":14,"ms":12,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"remux","i":4,"startup":19,"ms":12,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"ac3","i":5,"startup":10,"ms":550,"heap":18546688,"bytes":731085,"hash":"f7baeeb12b8b1c34498ea4e33bef9215e2f648b68672f27620f6bd4ea6d50e63"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"ac3","i":5,"startup":10,"ms":502,"heap":34209792,"bytes":743040,"hash":"ab460749b2ef5835e8be7b2d155651ec63b0e517522e545173942aa391ab4524"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"eac3","i":5,"startup":9,"ms":552,"heap":18546688,"bytes":731071,"hash":"f629648b7fb7bd0b68c4b5d385b661ebc41465fe8b990b6502efa3066ccd2c30"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"eac3","i":5,"startup":8,"ms":486,"heap":34209792,"bytes":741641,"hash":"cec2134af6595b1ce87dedc85ce5c8b4c59723319f58d6ed60f3ddf5283d2ce1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"dca","i":5,"startup":9,"ms":576,"heap":18546688,"bytes":731106,"hash":"63eece9244a4c4fe997801b893ee21f3bcff555e5549f2e6b34fc1b55ce864e3"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"dca","i":5,"startup":10,"ms":504,"heap":34209792,"bytes":739495,"hash":"70ae1450d61c66814e2e78dc73721a6ca0995937ef079eb5070de16a2f751014"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"truehd","i":5,"startup":10,"ms":616,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"truehd","i":5,"startup":10,"ms":546,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"mlp","i":5,"startup":10,"ms":616,"heap":18546688,"bytes":730849,"hash":"85cbeda60addb9252ac55ad2d8c6d1eedfd354e3c95aaecef7a17bd49d1c37be"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"mlp","i":5,"startup":10,"ms":549,"heap":34209792,"bytes":741580,"hash":"a293b4f58db2bfd75a91f9bf41e5cbf38aafe2658ef1de0cdb4a97e26bf415f2"},
+{"browser":"firefox","engine":"firefox/162.0","version":"new","codec":"remux","i":5,"startup":11,"ms":12,"heap":17170432,"bytes":15523692,"hash":"fb316d0bf4975873382889c261c21ba9e6c84abd871b68c2b29806cd5dd12eb1"},
+{"browser":"firefox","engine":"firefox/162.0","version":"old","codec":"remux","i":5,"startup":8,"ms":11,"heap":17170432,"bytes":15523691,"hash":"66f07c9de29c922d10f4b213e074441d782d7b15b4d4dbcf536cada7f9522e08"}
+]}
