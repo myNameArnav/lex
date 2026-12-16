@@ -17,6 +17,10 @@
 @media (hover: hover) { .pbtn:hover { background: rgba(255,255,255,.12); } }
 .pbtn svg { width: 24px; height: 24px; }
 .pbtn.big svg { width: 30px; height: 30px; }
+/* Stack both glyphs so rapid reversals crossfade from the current frame. */
+.pbtn.swap-icon > svg { grid-area: 1 / 1; transition: opacity 90ms, transform 90ms var(--ease-out); }
+.pbtn.swap-icon:not(.alternate) > svg:last-child,
+.pbtn.swap-icon.alternate > svg:first-child { opacity: 0; transform: scale(.8); }
 .pbtn:disabled { opacity: .35; }
 .p-controls { display: flex; align-items: center; gap: 4px; }
 .p-transport, .p-tools { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -64,7 +68,7 @@
 /* The raw text opens as a popover under Details, so the dialog doesn't move. */
 .p-error .p-err-details p { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 40px)); margin: 0; padding: 10px 12px; text-align: left; background: rgb(24,25,30); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,.55); color: rgba(255,255,255,.75); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .p-error .p-err-details p::before { content: ''; position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; margin-left: -5px; background: rgb(24,25,30); border: solid rgba(255,255,255,.12); border-width: 1px 0 0 1px; transform: rotate(45deg); }
-.p-menu { position: absolute; right: max(20px, var(--sar)); bottom: calc(90px + var(--sab)); width: 320px; max-height: min(70vh, calc(100% - 120px - var(--sab))); overflow: auto; overscroll-behavior: contain; background: rgba(24,25,30,.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.55); padding: 0 6px 6px; /* no top padding: scrolled rows can't show above the sticky header */ z-index: 4; font-size: 14px; animation: pm-in .14s ease-out; }
+.p-menu { position: absolute; right: max(20px, var(--sar)); bottom: calc(90px + var(--sab)); width: 320px; max-height: min(70vh, calc(100% - 120px - var(--sab))); overflow: auto; overscroll-behavior: contain; background: rgba(24,25,30,.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.55), 0 0 0 100vmax rgb(0 0 0 / 18%); padding: 0 6px 6px; /* no top padding: scrolled rows can't show above the sticky header */ z-index: 4; font-size: 14px; animation: pm-in .14s ease-out; }
 /* Closing: a quick fade out (menus.js removes it when this ends). */
 .p-menu.closing { animation: pm-out .1s ease-in forwards; pointer-events: none; }
 .p-menu .pm-title { padding: 16px 12px 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.6); }
@@ -284,3 +288,8 @@
 .player.leaving { animation: m-fade-out var(--dur-base) var(--ease-in) forwards; pointer-events: none; }
 @keyframes m-from-top { from { opacity: 0; transform: translateY(-6px) } }
 @keyframes m-from-bottom { from { opacity: 0; transform: translateY(6px) } }
+
+@media (any-pointer: coarse) {
+  .p-menu :is(.pm-row, .pm-opt, .pm-chip, .pm-step, .pm-back, .pm-range) { min-height: 44px; }
+  .p-menu .pm-back, .p-menu .pm-step { min-width: 44px; }
+}

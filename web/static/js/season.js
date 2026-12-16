@@ -8,11 +8,12 @@
 // popupMenu items. mark(played) and shuffle() run the actions. A partly
 // watched season offers both mark actions.
 /** @param {Item} s */
-export function seasonMenuItems(s, { mark, shuffle }) {
+export function seasonMenuItems(s, { mark, shuffle, summary }) {
   const total = s.childCount || 0;
-  if (!total) return [{ note: 'No episodes in this season yet' }];
-  const unplayed = Math.min(s.unplayedCount || 0, total);
   const items = [];
+  if (s.overview?.trim()) items.push({ label: 'Season summary (may contain spoilers)', icon: 'info', onClick: summary });
+  if (!total) return [...items, { note: 'No episodes in this season yet' }];
+  const unplayed = Math.min(s.unplayedCount || 0, total);
   if (unplayed > 0) items.push({ label: 'Mark season watched', icon: 'check', onClick: () => mark(true) });
   if (unplayed < total) items.push({ label: 'Mark season unwatched', icon: 'check', onClick: () => mark(false) });
   if (total > 1) items.push({ label: 'Shuffle season', icon: 'shuffle', onClick: shuffle });

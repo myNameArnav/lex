@@ -1,6 +1,6 @@
 // A show's page: seasons, episodes, and the show's actions (shuffle, resume).
 
-import { h, clear, icons, fmtDuration, toast, spinner, lazyImg, popupMenu, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
+import { h, clear, icons, fmtDuration, toast, spinner, lazyImg, popupMenu, modal, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { seasonMenuItems, seasonConfirm } from '../season.js';
@@ -110,7 +110,7 @@ export async function showView(ctx, d) {
   };
   const wanted = +ctx.query.get('season');
   let active = seasons.find((s) => s.id === wanted) || (next && seasons.find((s) => s.id === next.parentId)) || seasons.find((s) => s.season > 0) || seasons[0];
-  const renderEpisodes = (s, eps) => clear(list).append(...(s.overview ? [h('p', { class: 'muted', style: { maxWidth: '760px', margin: '0 0 8px' } }, s.overview)] : []),
+  const renderEpisodes = (s, eps) => clear(list).append(
     ...mergeSeason(eps, missing, s.season).map((r) => 'e' in r ? episodeRow(r.e, (played) => episodeChanged(s, played)) : missingRow(r.m, today)));
   // The selected season's ⋯ menu: mark it watched/unwatched, shuffle it.
   // Always shown at a fixed size beside the tabs, so switching seasons or
@@ -133,7 +133,11 @@ export async function showView(ctx, d) {
   const more = seasons.length ? h('button', { class: 'btn icon ghost sm season-more', type: 'button', title: 'Season actions', 'aria-label': 'Season actions', 'aria-haspopup': 'menu', dataset: { focusKey: `season-more-${it.id}` }, html: icons.more, onclick: (e) => {
     const btn = e.currentTarget, s = active;
     if (!s) return;
-    popupMenu(btn, seasonMenuItems(s, { mark: (played) => markSeason(s, played, btn), shuffle: () => playShuffle(s, btn) }));
+    popupMenu(btn, seasonMenuItems(s, {
+      summary: () => modal({ title: s.title, body: h('p', { class: 'overview' }, s.overview), sheet: true }),
+      mark: (played) => markSeason(s, played, btn),
+      shuffle: () => playShuffle(s, btn),
+    }));
   } }) : null;
   const showSeason = async (s) => {
     active = s;
