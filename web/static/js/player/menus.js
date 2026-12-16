@@ -95,7 +95,7 @@ export const menus = {
     const active = m.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
     const key = active?.dataset.key;
     clear(m);
-    m.classList.remove('pm-wide');
+    m.classList.remove('pm-wide', 'peek');
     this.fillMenu(m);
     let target = null;
     if (opts && 'from' in opts) target = this.menuPage ? m.querySelector('.pm-back') : m.querySelector(`[data-key="${opts.from}"]`) || m.querySelector('.pm-row');
@@ -145,7 +145,7 @@ export const menus = {
     };
     // A native range slider (arrow keys and screen readers work as usual) with
     // its value in words; set runs on every move, snap adjusts a pointer drag.
-    // While dragging, the rest of the menu fades on small screens so the
+    // While adjusting a slider, the rest of the menu fades on small screens so the
     // subtitles behind it show.
     /** @param {string} label @param {{ min: number, max: number, value: number, text: (v: number) => string, set: (v: number) => void, snap?: (v: number) => number, ticks: number[] }} o */
     const slider = (label, { min, max, value, text, set, snap, ticks }) => {
@@ -154,10 +154,20 @@ export const menus = {
       const input = h('input', { type: 'range', class: 'pm-range', min, max, step: 1, value, 'data-key': `range-${label}`, 'aria-label': `Subtitle ${label.toLowerCase()}`, 'aria-valuetext': text(value) });
       const row = h('div', { class: 'pm-row pm-stepper pm-timing pm-slider' }, h('span', { class: 'pm-label' }, label, out), input,
         h('div', { class: 'pm-ticks', 'aria-hidden': 'true' }, ticks.map((t) => h('i', { style: { left: `${((t - min) / (max - min)) * 100}%` } }))));
-      const end = () => { dragging = false; m.classList.remove('peek'); row.classList.remove('live'); };
-      input.addEventListener('pointerdown', () => { dragging = true; m.classList.add('peek'); row.classList.add('live'); });
+      let timer = 0;
+      const peek = () => { clearTimeout(timer); m.classList.add('peek'); row.classList.add('live'); };
+      const end = () => {
+        clearTimeout(timer);
+        dragging = false;
+        if (row.parentElement === m) m.classList.remove('peek');
+        row.classList.remove('live');
+      };
+      input.addEventListener('pointerdown', () => { dragging = true; peek(); });
       for (const ev of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(ev, end);
       input.addEventListener('input', () => {
+        // Native keyboard and assistive input have no pointerup. Match the
+        // sample caption's lifetime and restart it on each adjustment.
+        if (!dragging) { peek(); timer = setTimeout(end, 1500); }
         const v = dragging && snap ? snap(+input.value) : +input.value;
         input.value = String(v);
         out.textContent = text(v);

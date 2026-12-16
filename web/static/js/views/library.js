@@ -128,10 +128,10 @@ export async function libraryView(ctx, id) {
     location.hash = hashFor({ ...opts, ...patch });
   };
   // The filters the grid, Random and the letter counts all go by.
-  const filterParams = (p) => {
-    if (opts.filter) p.set('filter', opts.filter);
-    if (opts.genre) p.set('genre', opts.genre);
-    if (opts.kind) p.set('kind', opts.kind);
+  const filterParams = (p, { filter, genre, kind } = opts) => {
+    if (filter) p.set('filter', filter);
+    if (genre) p.set('genre', genre);
+    if (kind) p.set('kind', kind);
     return p;
   };
   // Without a letter the grid starts at the top, so its first page needn't
@@ -194,7 +194,7 @@ export async function libraryView(ctx, id) {
   // together (each one would otherwise reload the page under the sheet).
   const active = [opts.filter, opts.genre, opts.kind].filter(Boolean).length;
   const filtersSheet = () => {
-    const next = { sort: opts.sort, desc: opts.desc, filter: opts.filter, genre: opts.genre, kind: opts.kind };
+    const next = { ...opts, letter: '' };
     const pressed = (seg, on) => seg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(on(i))));
     const dirBtns = [false, true].map((d) => h('button', { type: 'button', class: 'seg-btn', onclick: () => { next.desc = d; drawDir(); } }));
     const dirSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Direction' }, dirBtns);
@@ -208,13 +208,39 @@ export async function libraryView(ctx, id) {
     const pick = (label, value, options, on) => h('label', { class: 'field' }, h('span', null, label),
       h('select', { onchange: (e) => on(e.target.value) }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l))));
     const kindPick = mixed ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies or shows' },
-      KINDS.map(([v, l]) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(next.kind === v), onclick: () => { next.kind = v; pressed(kindPick, (i) => KINDS[i][0] === v); } }, l))) : null;
+      KINDS.map(([v, l]) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(next.kind === v), onclick: () => { next.kind = v; recount(); pressed(kindPick, (i) => KINDS[i][0] === v); } }, l))) : null;
     const apply = (patch = {}) => {
       const n = { ...next, ...patch };
       m.close();
       setQ({ ...n, desc: n.sort === 'random' ? false : n.desc, seed: n.sort !== 'random' ? 0 : opts.sort === 'random' ? opts.seed : newSeed() }, 'filters-btn');
     };
-    const m = modal({ title: 'Sort & filter', sheet: true,
+    const show = h('button', { class: 'btn primary filter-apply', 'aria-live': 'polite', onclick: () => apply() });
+    const reset = h('button', { class: 'btn', onclick: () => apply({ filter: '', genre: '', kind: '' }) }, 'Reset filters');
+    const display = (n) => {
+      show.disabled = n === 0;
+      show.textContent = n === 0 ? 'No titles match' : `Show ${plural(n, 'title')}`;
+    };
+    display(total);
+    reset.disabled = !active;
+    let timer = 0, request = new AbortController();
+    const cancel = () => { clearTimeout(timer); request.abort(); };
+    const recount = () => {
+      cancel();
+      reset.disabled = !(active || next.filter || next.genre || next.kind);
+      show.disabled = false;
+      show.textContent = 'Show titles';
+      // The smallest page includes the full total. Sorting doesn't affect it.
+      request = new AbortController();
+      const { signal } = request;
+      timer = setTimeout(async () => {
+        const p = filterParams(new URLSearchParams({ library: String(id), limit: '1' }), next);
+        try {
+          const result = await api(`/api/items?${p}`, { signal });
+          if (!signal.aborted) display(result.total);
+        } catch { /* Keep the ordinary apply action available offline. */ }
+      }, 250);
+    };
+    const m = modal({ title: 'Sort & filter', sheet: true, onClose: cancel,
       body: h('div', { class: 'filters-sheet' },
         h('div', { class: 'field' }, h('span', null, 'Sort by'),
           h('div', { class: 'sort-pick' },
@@ -222,11 +248,9 @@ export async function libraryView(ctx, id) {
               sorts.map(([v, l]) => h('option', { value: v, selected: v === next.sort }, l))),
             dirSeg)),
         kindPick ? h('div', { class: 'field' }, h('span', null, 'Show'), kindPick) : null,
-        pick('Status', next.filter, STATUSES, (v) => { next.filter = v; }),
-        genres.length ? pick('Genre', next.genre, [['', 'All genres'], ...genres.map((g) => [g, g])], (v) => { next.genre = v; }) : null),
-      actions: [
-        active ? h('button', { class: 'btn', onclick: () => apply({ filter: '', genre: '', kind: '' }) }, 'Reset filters') : null,
-        h('button', { class: 'btn primary', onclick: () => apply() }, 'Show titles')].filter(Boolean) });
+        pick('Status', next.filter, STATUSES, (v) => { next.filter = v; recount(); }),
+        genres.length ? pick('Genre', next.genre, [['', 'All genres'], ...genres.map((g) => [g, g])], (v) => { next.genre = v; recount(); }) : null),
+      actions: [reset, show] });
   };
   const filtersBtn = h('button', { type: 'button', class: 'btn sm filters-btn', 'aria-haspopup': 'dialog', dataset: { focusKey: 'filters-btn' },
     'aria-label': `Sort and filter: ${sorts.find(([v]) => v === opts.sort)?.[1] || ''}${dirLabel ? ` ${dirLabel[+opts.desc]}` : ''}${active ? `, ${plural(active, 'filter')} on` : ''}`,

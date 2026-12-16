@@ -491,6 +491,8 @@ main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
    filters in use; the button's width doesn't depend on it. */
 .toolbar .filters-btn { display: none; }
 .filter-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: var(--accent-fill); color: var(--accent-ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.modal-foot .filter-apply { font-variant-numeric: tabular-nums; min-width: 0; white-space: normal; height: auto; }
+.modal-foot:has(.filter-apply) .btn { padding-inline: 6px; }
 .filters-sheet { display: grid; gap: 16px; }
 .filters-sheet .field > span { color: var(--text2); font-size: 13px; font-weight: 600; }
 .filters-sheet select { width: 100%; height: 44px; }
