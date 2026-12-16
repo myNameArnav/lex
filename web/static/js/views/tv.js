@@ -215,7 +215,8 @@ async function gridView(ctx) {
         // A live channel without a guide: one block, always on.
         const whole = it.kind === 'live' && p.start <= from && p.end >= data.to;
         const label = whole ? `${ch.name}, live: tune in` : `${fmtProgram(it)}, ${fmtClock(p.start)} to ${fmtClock(p.end)} on ${ch.name}${on ? ', on now: tune in' : ''}`;
-        const w = Math.max(r - l - 2, 4);
+        // A short slot at the window edge must not extend into its neighbour.
+        const w = Math.min(r - l, Math.max(r - l - 2, 4));
         return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}${w < 40 ? ' tiny' : ''}`, role: 'gridcell', tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
           style: { left: `${l}px`, width: `${w}px` }, dataset: { start: String(p.start), end: String(p.end), focusKey: `tvg-${ch.id}-${p.start}`, whole: whole ? '1' : '' },
           onclick: () => (p.start <= Date.now() - skew && Date.now() - skew < p.end ? playChannel(ch.id, channels) : programDialog(p, ch, channels, Date.now() - skew)) },
