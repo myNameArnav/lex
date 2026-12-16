@@ -12,10 +12,10 @@ function menu(s) {
 
 test('season summaries are optional and available even before episodes arrive', () => {
   const { items, calls } = menu({ overview: 'A new start.', childCount: 2 });
-  assert.deepEqual(labels(items), ['Season summary', 'Mark season unwatched', 'Shuffle season']);
+  assert.deepEqual(labels(items), ['Season summary (may contain spoilers)', 'Mark season unwatched', 'Shuffle season']);
   items[0].onClick();
   assert.deepEqual(calls, [['summary']]);
-  assert.deepEqual(labels(menu({ overview: 'Coming soon.' }).items), ['Season summary', 'No episodes in this season yet']);
+  assert.deepEqual(labels(menu({ overview: 'Coming soon.' }).items), ['Season summary (may contain spoilers)', 'No episodes in this season yet']);
   assert.deepEqual(labels(menu({ overview: '  ' }).items), ['No episodes in this season yet']);
 });
 

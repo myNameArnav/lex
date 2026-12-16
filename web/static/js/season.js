@@ -11,7 +11,7 @@
 export function seasonMenuItems(s, { mark, shuffle, summary }) {
   const total = s.childCount || 0;
   const items = [];
-  if (s.overview?.trim()) items.push({ label: 'Season summary', icon: 'info', onClick: summary });
+  if (s.overview?.trim()) items.push({ label: 'Season summary (may contain spoilers)', icon: 'info', onClick: summary });
   if (!total) return [...items, { note: 'No episodes in this season yet' }];
   const unplayed = Math.min(s.unplayedCount || 0, total);
   if (unplayed > 0) items.push({ label: 'Mark season watched', icon: 'check', onClick: () => mark(true) });
