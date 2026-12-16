@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,8 +131,12 @@ func TestChannelAPI(t *testing.T) {
 		fmt.Fprintf(w, `{"statusCode":200,"message":"SUCCESS","data":[
 			{"channelId":481,"channelName":"News 24","channelCategory":"News","channelLanguage":"English","channelLogoUrl":"https://cdn.test/n.png","unicastHlsUrl":"https://cdn.test/live/481/master.m3u8","lcn":2,"programList":[]},
 			{"channelId":478,"channelName":"Star","channelCategory":"Entertainment","channelLanguage":"Hindi","channelLogoUrl":"https://cdn.test/s.png","customChannelLogoUrl":"https://cdn.test/s2.png","unicastHlsUrl":"https://cdn.test/live/478/master.m3u8","lcn":1,
-			 "programList":[{"programName":"Morning Show","programDesc":"Talk.","startTime":%d,"endTime":%d},{"programName":"Old","startTime":%d,"endTime":%d}]},
+			 "programList":[{"programName":"News","startTime":%d,"endTime":%d},
+			                 {"programName":"News","startTime":%d,"endTime":%d},
+			                 {"programName":"Morning Show","programDesc":"Talk.","startTime":%d,"endTime":%d},{"programName":"Old","startTime":%d,"endTime":%d}]},
 			{"channelId":9,"channelName":"Multicast only","unicastHlsUrl":"","multiCastUrl":"udp://239.0.0.1:1234","lcn":3,"programList":[]}]}`,
+			now.Add(50*time.Minute).Unix(), now.Add(2*time.Hour).Unix(),
+			now.Add(40*time.Minute).Unix(), now.Add(90*time.Minute).Unix(),
 			now.Add(-time.Hour).Unix(), now.Add(time.Hour).Unix(), now.Add(-72*time.Hour).Unix(), now.Add(-71*time.Hour).Unix())
 	}))
 	t.Cleanup(srv.Close)
@@ -173,10 +178,35 @@ func TestChannelAPI(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); len(progs) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		progs = g.StreamPrograms(chs[0], now.Add(-3*time.Hour), now.Add(3*time.Hour))
 	}
-	if len(progs) != 1 || progs[0].Title != "Morning Show" || progs[0].Description != "Talk." || !progs[0].Start.Equal(now.Add(-time.Hour)) {
+	if len(progs) != 2 || progs[0].Title != "Morning Show" || progs[0].Description != "Talk." || !progs[0].Start.Equal(now.Add(-time.Hour)) {
 		t.Fatalf("guide = %+v", progs)
+	}
+	// Overlapping listings must produce one block at any instant, even
+	// when the requested window starts inside the overlap.
+	boundary := now.Add(40 * time.Minute)
+	if !progs[0].End.Equal(boundary) || !progs[1].Start.Equal(boundary) || progs[1].Title != "News" || !progs[1].End.Equal(now.Add(2*time.Hour)) {
+		t.Fatalf("overlapping guide = %+v", progs)
+	}
+	current := g.StreamPrograms(chs[0], now.Add(45*time.Minute), now.Add(time.Hour))
+	if len(current) != 1 || current[0].Title != "News" {
+		t.Fatalf("on now = %+v", current)
 	}
 	if _, err := g.GuideStatus(); err != nil {
 		t.Fatalf("guide error: %v", err)
+	}
+}
+
+func TestGuideTimelineConflicts(t *testing.T) {
+	slot := func(name string, start, end int64) GuideProgram {
+		return GuideProgram{Title: name, Start: time.Unix(start, 0), End: time.Unix(end, 0)}
+	}
+	got := guideTimeline([]GuideProgram{
+		slot("Short", 0, 5), slot("First", 0, 10), slot("Other", 0, 10),
+		slot("Nested", 4, 7), slot("First", 10, 20), slot("Later", 30, 40),
+	})
+	// Adjacent reruns and gaps are intentional.
+	want := []GuideProgram{slot("First", 0, 10), slot("First", 10, 20), slot("Later", 30, 40)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("timeline = %+v, want %+v", got, want)
 	}
 }
