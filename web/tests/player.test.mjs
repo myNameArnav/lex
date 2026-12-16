@@ -145,7 +145,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
     closed: false, started: false, fallbacks: 0, bufHist: [], stalls: { count: 0, secs: 0, since: 0 },
     root: Object.assign(new EventTarget(), { remove() {}, querySelectorAll: () => [], classList: classes() }),
     seek: Object.assign(new EventTarget(), { classList: classes() }),
-    playBtn: { setAttribute() {} }, methodEl: { setAttribute() {} }, fsBtn: { setAttribute() {} },
+    playBtn: { classList: classes(), setAttribute() {} }, methodEl: { setAttribute() {} }, fsBtn: { classList: classes(), setAttribute() {} },
     poke() {}, beat() {}, setStatus() {}, setSubtitleTrack: value => subtitleCalls.push(value), hideError() {}, showUI() {},
     clientStats: () => ({ bufferAhead: 0 }), checkUpNext() {}, renderEnds() {},
     showSpinner: value => spinners.push(value), showError: msg => errors.push(msg),
@@ -187,7 +187,7 @@ test('silent native startup falls back to remux once and preserves resume positi
   assert.equal(f.requests[0].start, 154);
   assert.equal(f.requests[0].sessionId, 'session');
   assert.equal(f.player.started, true);
-  assert.equal(f.player.playBtn.innerHTML, 'pause');
+  assert.equal(f.player.playBtn.classList.contains('alternate'), true);
   await f.advance(60000);
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.errors, []);
@@ -213,9 +213,11 @@ test('pause cancels the startup watch and play starts a fresh deadline', async (
   void f.player.attach(0);
   await f.advance(10000);
   f.video.pause();
+  assert.equal(f.player.playBtn.classList.contains('alternate'), false);
   await f.advance(60000);
   assert.equal(f.requests.length, 0);
   f.video.play().catch(() => {});
+  assert.equal(f.player.playBtn.classList.contains('alternate'), true);
   await f.advance(14999);
   assert.equal(f.requests.length, 0);
   await f.advance(1);
@@ -251,7 +253,7 @@ test('a failed remux plan can still fall back to transcode', async () => {
   assert.deepEqual(f.requests.map(r => r.mode), ['remux', 'transcode']);
   assert.equal(f.player.plan.method, 'transcode');
   assert.equal(f.player.started, true);
-  assert.equal(f.player.playBtn.innerHTML, 'pause');
+  assert.equal(f.player.playBtn.classList.contains('alternate'), true);
 });
 
 test('a stream type the browser refuses falls back to transcode instead of a dead end', async () => {

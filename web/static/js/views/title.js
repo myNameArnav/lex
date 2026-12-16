@@ -2,7 +2,7 @@
 // show page: hero, play / watched / favorite / watchlist buttons, cast, the
 // ⋯ menu, versions, playback compatibility, media info, extras and Fix match.
 
-import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
+import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural, motionOK } from '../ui.js';
 import { api, img, castImg } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.js';
@@ -146,6 +146,7 @@ function flagButton(it, flag) {
     busy = true;
     on = !on;
     show();
+    if (motionOK()) b.querySelector('svg')?.animate?.([{ transform: 'scale(.8)' }, { transform: 'scale(1.14)' }, { transform: 'none' }], 180);
     try {
       await putFlag(it, flag, on);
     } catch (ex) {

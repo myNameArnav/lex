@@ -123,7 +123,7 @@ export class Player {
   // ---------- DOM ----------
   build() {
     // name: an icon name, or the icon's markup.
-    const b = (name, title, on, cls = '') => h('button', { class: `pbtn ${cls}`, title, 'aria-label': title, html: icons[name] || name, onclick: (e) => { e.stopPropagation(); on(e); } });
+    const b = (name, title, on, cls = '', alternate = '') => h('button', { class: `pbtn ${cls}`, title, 'aria-label': title, html: alternate ? icons[name] + icons[alternate] : icons[name] || name, onclick: (e) => { e.stopPropagation(); on(e); } });
     this.video = h('video', { playsinline: true, preload: 'auto' });
     this.fx = new AudioFX(this.video);
     // Firefox draws its own hover PiP toggle on the right edge, under the
@@ -155,14 +155,14 @@ export class Player {
     this.endsEl = h('span', { class: 'p-ends', title: 'When playback will finish at the current speed' });
     this.chapEl = h('button', { class: 'p-chap hide-mobile', type: 'button', title: 'Chapters (PgUp / PgDn)', onclick: (e) => { e.stopPropagation(); this.toggleChapters(); } });
     this.methodEl = h('button', { class: 'p-method hide-mobile', type: 'button', title: 'Playback method (click for stats)', 'aria-pressed': 'false', onclick: (e) => { e.stopPropagation(); this.toggleStats(); } });
-    this.playBtn = b('play', 'Play (k)', () => this.togglePlay(), 'big');
-    this.volBtn = b('volume', 'Mute (m)', () => this.toggleMute());
+    this.playBtn = b('play', 'Play (k)', () => this.togglePlay(), 'big swap-icon', 'pause');
+    this.volBtn = b('volume', 'Mute (m)', () => this.toggleMute(), 'swap-icon', 'mute');
     this.volRange = h('input', { type: 'range', 'aria-label': 'Volume', min: 0, max: 1, step: 0.05, value: prefs.get('volume'), oninput: (e) => { this.video.volume = +e.target.value; this.video.muted = false; }, onclick: (e) => e.stopPropagation() });
     this.nextBtn = b('next', this.live ? 'Next channel (n)' : 'Next episode (n)', () => this.playNext(), 'hidden');
     // Live TV: LIVE while at the live point, Go live once behind it.
     this.liveBtn = this.live ? h('button', { class: 'p-live', type: 'button', title: 'Back to what’s on now', onclick: (e) => { e.stopPropagation(); this.goLive(); } }, 'Live') : null;
     this.chanBtn = this.live ? h('button', { class: 'p-chans', type: 'button', title: 'Channels (t)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); this.toggleMenu('channels'); } }, 'Channels') : null;
-    this.fsBtn = b('fullscreen', 'Fullscreen (f)', () => this.toggleFullscreen());
+    this.fsBtn = b('fullscreen', 'Fullscreen (f)', () => this.toggleFullscreen(), 'swap-icon', 'exitfs');
     // A live stream has one audio track and no subtitles: no menu for them (CSS hides it).
     this.ccBtn = b('cc', 'Subtitles (c)', () => this.toggleMenu('tracks'), 'p-cc');
     // Hidden until there is something to choose: a second track, or sound effects (syncAudioBtn).
@@ -212,7 +212,7 @@ export class Player {
     document.addEventListener('keydown', this.onKey);
     this.onFs = () => {
       const fullscreen = !!document.fullscreenElement;
-      this.fsBtn.innerHTML = fullscreen ? icons.exitfs : icons.fullscreen;
+      this.fsBtn.classList.toggle('alternate', fullscreen);
       this.labelButton(this.fsBtn, fullscreen ? 'Exit fullscreen (f)' : 'Fullscreen (f)');
     };
     document.addEventListener('fullscreenchange', this.onFs);
@@ -223,8 +223,8 @@ export class Player {
 
     // Media keys, the lock screen or PiP can still call play() after an
     // admin Stop: the stop sticks.
-    v.addEventListener('play', () => { if (this.stopped) { v.pause(); return; } this.applyFx(); this.removeEndCard(); this.watchDirectStartup(); this.playBtn.innerHTML = icons.pause; this.labelButton(this.playBtn, 'Pause (k)'); this.poke(); this.beat(); });
-    v.addEventListener('pause', () => { if (v.paused) this.startupWatch = null; this.playBtn.innerHTML = icons.play; this.labelButton(this.playBtn, 'Play (k)'); this.showUI(true); this.beat(); });
+    v.addEventListener('play', () => { if (this.stopped) { v.pause(); return; } this.applyFx(); this.removeEndCard(); this.watchDirectStartup(); this.playBtn.classList.add('alternate'); this.labelButton(this.playBtn, 'Pause (k)'); this.poke(); this.beat(); });
+    v.addEventListener('pause', () => { if (v.paused) this.startupWatch = null; this.playBtn.classList.remove('alternate'); this.labelButton(this.playBtn, 'Play (k)'); this.showUI(true); this.beat(); });
     v.addEventListener('waiting', () => {
       this.showSpinner(true);
       if (!this.waitingSince) this.waitingSince = performance.now();
@@ -256,7 +256,7 @@ export class Player {
     v.addEventListener('timeupdate', () => { this.renderTime(); this.checkSkip(); if (this.subTrack) this.renderCues(this.subTrack); });
     v.addEventListener('progress', () => this.renderTime());
     v.addEventListener('volumechange', () => {
-      this.volBtn.innerHTML = v.muted || v.volume === 0 ? icons.mute : icons.volume;
+      this.volBtn.classList.toggle('alternate', v.muted || v.volume === 0);
       this.labelButton(this.volBtn, v.muted || v.volume === 0 ? 'Unmute (m)' : 'Mute (m)');
       this.volRange.value = String(v.muted ? 0 : v.volume);
       this.volRange.setAttribute('aria-valuetext', this.volumeText());
@@ -577,7 +577,7 @@ export class Player {
       if (e.name === 'AbortError' && !v.paused) return;
       this.startupWatch = null;
       // Autoplay with sound blocked: show paused state, user clicks play.
-      this.playBtn.innerHTML = icons.play;
+      this.playBtn.classList.remove('alternate');
       this.showSpinner(false);
     }
     if (this.closed || generation !== this.attachGeneration) return;

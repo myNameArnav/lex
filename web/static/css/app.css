@@ -266,6 +266,7 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
 }
 .btn:hover { background: var(--bg4); }
 .btn:active { transform: translateY(1px); }
+.btn[aria-busy="true"] { cursor: progress; box-shadow: inset 0 -3px var(--accent); }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
 .btn.primary:hover { background: var(--accent-fill-hover); }
@@ -302,9 +303,14 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
 .switch i { position: absolute; inset: 0; background: var(--bg4); border-radius: 22px; transition: .2s; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.switch i::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+.switch i::before { content: ""; position: absolute; inset: 3px 21px 3px 3px; background: #fff; border-radius: 9px; }
 .switch input:checked + i { background: var(--accent-fill); box-shadow: none; }
-.switch input:checked + i::before { transform: translateX(18px); }
+.switch input:checked + i::before { left: 21px; right: 3px; }
+/* The leading edge moves first in either direction. */
+@media (prefers-reduced-motion: no-preference) {
+  .switch i::before { transition: left 150ms var(--ease-move), right 150ms var(--ease-move) 24ms; }
+  .switch input:checked + i::before { transition-delay: 24ms, 0ms; }
+}
 .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 3px; }
 .spinner.sm { width: 16px; height: 16px; border-width: 2px; flex: none; }
 @media (pointer: coarse) {
@@ -424,7 +430,17 @@ main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
 .card.land { width: var(--land-w); }
 .card.land .art { aspect-ratio: 16 / 9; }
 .card .art img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
-.card .art img.loaded { opacity: 1; }
+/* A delayed, finite sweep keeps cached art quiet and leaves failed titles readable.
+   lazyImg removes failed images, so the placeholder returns to its plain state. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.card .art, .hero-poster) > .ph:has(+ img:not(.loaded)) {
+    background-image: linear-gradient(105deg, transparent 35%, var(--hover-strong) 50%, transparent 65%);
+    background-size: 300% 100%;
+    animation: art-loading 1.2s ease-in-out 180ms 3;
+  }
+}
+@keyframes art-loading { from { background-position: 100% 0 } to { background-position: 0 0 } }
+.card .art img.loaded, .hero-poster img.loaded { opacity: 1; }
 .card .art .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--text3); font-weight: 700; font-size: 15px; background: var(--ph); }
 .card .play-hover { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(0,0,0,.35); opacity: 0; transition: opacity .2s; }
 .card .play-hover span { width: 52px; height: 52px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); display: grid; place-items: center; }
@@ -562,7 +578,7 @@ a.az:focus-visible { outline-offset: 0; }
 .hero-inner { position: relative; display: flex; gap: 36px; padding: 48px 34px 30px; align-items: flex-start; }
 .hero-poster { width: 260px; flex: none; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); aspect-ratio: 2/3; background: var(--bg3); }
 .hero-poster.land { width: 420px; aspect-ratio: 16/9; }
-.hero-poster img { width: 100%; height: 100%; object-fit: cover; }
+.hero-poster img { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); width: 100%; height: 100%; object-fit: cover; }
 .hero-info { flex: 1; min-width: 0; max-width: 860px; }
 .hero-info h1 { font-size: 40px; line-height: 1.1; margin: 4px 0 8px; letter-spacing: -.025em; font-weight: 800; }
 .hero-info .kicker { color: var(--accent); font-weight: 700; font-size: 14px; }
@@ -1081,8 +1097,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 }
 @keyframes m-sheet-out { to { opacity: 0; transform: translateY(32px) } }
 
-/* Menus grow out of the button that opened them (motion.js sets the origin). */
-.menu.popup { animation: m-menu-in var(--dur-quick) var(--ease-out); }
+/* The shadow dims context without intercepting clicks outside the popup. */
+.menu.popup { box-shadow: var(--shadow), 0 0 0 100vmax rgb(0 0 0 / 18%); animation: m-menu-in var(--dur-quick) var(--ease-out); }
 .menu.popup.leaving { animation: m-fade-out var(--dur-quick) var(--ease-in) forwards; pointer-events: none; }
 @keyframes m-menu-in { from { opacity: 0; transform: scale(.96) } }
 

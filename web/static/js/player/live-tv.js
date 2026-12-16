@@ -5,7 +5,7 @@
 // this.live = { channelId, channels, token, channel, now, next, skew,
 // switching } and this.liveBtn; they call start(), resetForNext(), seekTo().
 
-import { h, clear, icons, toast, fmtProgram, fmtClock } from '../ui.js';
+import { h, clear, toast, fmtProgram, fmtClock } from '../ui.js';
 import { api } from '../api.js';
 import { retryApi } from './retry.js';
 import { prefs } from '../prefs.js';
@@ -72,7 +72,7 @@ export const liveTv = {
     // names it, for the stats to ask about.
     live.streamT = Date.now();
     v.src = `${live.stream.url}?t=${live.streamT}`;
-    v.play().catch(() => { if (!this.closed) { this.playBtn.innerHTML = icons.play; this.showSpinner(false); } });
+    v.play().catch(() => { if (!this.closed) { this.playBtn.classList.remove('alternate'); this.showSpinner(false); } });
     this.setupMediaSession();
     if (prefs.get('showStats') && !this.statsEl) this.toggleStats();
     else if (this.statsEl) this.renderStats(this.clientStats());

@@ -47,6 +47,10 @@ export const menus = {
     this.menuOpener.setAttribute('aria-expanded', 'true');
     this.menu = h('div', { class: 'p-menu', role: 'dialog', 'aria-label': { tracks: 'Subtitles', audio: 'Audio', channels: 'Channels' }[name] || 'Settings', onclick: (e) => e.stopPropagation() });
     this.root.appendChild(this.menu);
+    // Use layout offsets so the opening scale doesn't skew the origin.
+    const trigger = this.menuOpener.getBoundingClientRect();
+    const x = trigger.left + trigger.width / 2 - this.root.getBoundingClientRect().left - this.menu.offsetLeft;
+    this.menu.style.transformOrigin = Math.max(0, Math.min(x, this.menu.offsetWidth)) + 'px 100%';
     this.renderMenu();
     // Start on the chosen track, or on the channel list, the channel playing.
     (name !== 'settings' && this.menu.querySelector('.pm-list .pm-opt.on, .pm-chan.on') || this.menu.querySelector('.pm-row, .pm-opt'))?.focus();

@@ -506,6 +506,7 @@ export async function run(btn, fn, okMsg, { busyLabel } = {}) {
     const res = await fn();
     const ok = typeof okMsg === 'function' ? okMsg(res) : okMsg;
     if (ok) toast(ok, 'ok');
+    if (btn?.isConnected && motionOK()) btn.animate?.([{ scale: '1' }, { scale: '1.035' }, { scale: '1' }], 180);
     return true;
   } catch (e) {
     if (e?.name !== 'AbortError') toast(e?.message || String(e), 'error');
@@ -605,10 +606,11 @@ export function popupMenu(anchor, items) {
   if (r.bottom + 6 + mh <= vh - 8) menu.style.top = `${r.bottom + 6}px`;
   else if (r.top - 6 - mh >= 8) menu.style.bottom = `${vh - r.top + 6}px`;
   else menu.style.top = `${Math.max(8, Math.min(r.bottom + 6, vh - mh - 8))}px`;
-  // It grows out of the anchor's corner: top right below it, bottom right above.
-  menu.style.transformOrigin = menu.style.bottom ? '100% 100%' : '100% 0';
   // Right edge on the anchor's, both edges kept 8px inside the screen.
-  menu.style.left = `${Math.max(8, Math.min(r.right - mw, vw - 8 - mw))}px`;
+  const left = Math.max(8, Math.min(r.right - mw, vw - 8 - mw));
+  menu.style.left = `${left}px`;
+  const x = Math.max(0, Math.min(mw, r.left + r.width / 2 - left));
+  menu.style.transformOrigin = `${x}px ${menu.style.bottom ? '100%' : '0'}`;
 
   const onDown = (e) => { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(false); };
   const onScroll = (e) => {

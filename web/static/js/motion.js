@@ -76,8 +76,12 @@ export function prepareMorph(fromHero) {
       const big = newEl?.querySelector('img');
       const small = /** @type {HTMLImageElement | null} */ (p.art.querySelector('img.loaded'));
       if (newEl && small && big && !big.complete) {
-        newEl.appendChild(h('img', { class: 'loaded motion-stand-in', src: small.currentSrc || small.src, alt: '', 'aria-hidden': 'true' }));
-        big.addEventListener('load', () => newEl.querySelector('.motion-stand-in')?.remove(), { once: true });
+        // Keep the preview underneath while the full image fades in.
+        const preview = h('img', { class: 'loaded motion-stand-in', src: small.currentSrc || small.src, alt: '', 'aria-hidden': 'true' });
+        big.before(preview);
+        big.addEventListener('load', () => {
+          Promise.allSettled(big.getAnimations().map(a => a.finished)).then(() => preview.remove());
+        }, { once: true });
       }
     }
     if (newEl && !inView(newEl)) newEl = null;
@@ -121,11 +125,16 @@ export function ink(row, key, { shape = 'pill', active = '.active' } = {}) {
     const clip = `inset(${top}px ${W - L - ar.width}px ${H - T - ar.height}px ${L}px round ${shape === 'line' ? 1 : 8}px)`;
     const last = lastClip.get(key), now = performance.now();
     layer.style.opacity = '1';
+    // Retarget rapid tab changes from the visible position, even mid-slide.
+    const running = layer.getAnimations?.() || [];
+    const current = running.length ? getComputedStyle(layer).clipPath : null;
+    for (const animation of running) animation.cancel();
     layer.style.clipPath = clip;
     if (!motionOK() || !last) { lastClip.set(key, { clip, from: clip, at: now }); return; }
     if (last.clip !== clip) {
-      lastClip.set(key, { clip, from: last.clip, at: now });
-      layer.animate([{ clipPath: last.clip }, { clipPath: clip }], { duration: INK_MS, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+      const from = current || last.clip;
+      lastClip.set(key, { clip, from, at: now });
+      layer.animate([{ clipPath: from }, { clipPath: clip }], { duration: INK_MS, easing: 'cubic-bezier(.2, 0, 0, 1)' });
     } else if (now - last.at < INK_MS && last.from !== clip) {
       // The row was rebuilt mid-slide (the route's new view came in): carry on
       // from where the old row's indicator had got to.
