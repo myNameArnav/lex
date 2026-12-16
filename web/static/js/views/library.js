@@ -194,7 +194,7 @@ export async function libraryView(ctx, id) {
   // together (each one would otherwise reload the page under the sheet).
   const active = [opts.filter, opts.genre, opts.kind].filter(Boolean).length;
   const filtersSheet = () => {
-    const next = { ...opts };
+    const next = { ...opts, letter: '' };
     const pressed = (seg, on) => seg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(on(i))));
     const dirBtns = [false, true].map((d) => h('button', { type: 'button', class: 'seg-btn', onclick: () => { next.desc = d; drawDir(); } }));
     const dirSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Direction' }, dirBtns);
