@@ -42,7 +42,9 @@ func TestTokensStoredHashed(t *testing.T) {
 			t.Fatalf("device id %q leaks a token", d.Prefix)
 		}
 	}
-	for _, bad := range []string{"", tok[:8], strings.ToUpper(DeviceID(tok)), "%%%%%%%%%%%%%%%%"} {
+	// A random device ID can be all digits, so uppercasing it may leave
+	// the real, valid session ID unchanged.
+	for _, bad := range []string{"", tok[:8], "A" + DeviceID(tok)[1:], "%%%%%%%%%%%%%%%%"} {
 		if err := st.DeleteTokenPrefix(bad); err == nil {
 			t.Errorf("accepted device id %q", bad)
 		}
