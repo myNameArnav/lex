@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { detectPlatform, opensPocket, playIntent, linkNote, resumeHint } from '../static/js/play-links.js';
+import { detectPlatform, opensPocket, playIntent, linkNote, resumeHint, playerCommand } from '../static/js/play-links.js';
 
 const video = 'https://lex.example/api/files/7/direct/Some%20Film%20(2020).mkv?d=abcd&e=1&s=ff';
 
@@ -42,4 +42,11 @@ test('linkNote: only Android starts at the resume point; shared and copied links
   assert.equal(linkNote('other', '12:34'), 'Paste it into any video player. It starts at 0:00 there: skip to 12:34, where you stopped. Lex saves where you stop.');
   assert.equal(linkNote('other'), 'Paste it into any video player. Lex saves where you stop.');
   assert.match(resumeHint('5:00'), /skip to 5:00/);
+});
+
+test('desktop resume commands keep the signed link in one shell argument', () => {
+  assert.equal(playerCommand('mpv', video, 3723.9), "mpv --start=3723 '" + video + "'");
+  assert.equal(playerCommand('VLC', video, 3723.9), "vlc --start-time=3723 '" + video + "'");
+  const tricky = video.replace('Some', "O'Brien");
+  assert.equal(playerCommand('mpv', tricky, 60), "mpv --start=60 '" + tricky.replace("'", '%27') + "'");
 });
