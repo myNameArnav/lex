@@ -3,6 +3,7 @@
 // them apart, and the version last chosen for a title is remembered on this
 // device. Kept free of the DOM so it can be tested on its own.
 
+import { deviceKey } from './prefs.js';
 import { resLabel, fmtBytes } from './ui.js';
 
 /** @typedef {import('../../types/api.gen').fileView} fileView */
@@ -37,7 +38,7 @@ const KEY = 'lex.versions';
 const MAX = 300;
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(deviceKey(KEY)) || '{}') || {}; } catch { return {}; }
 }
 
 // chosenFile is the file to play for an item: the version last chosen on this
@@ -60,5 +61,5 @@ export function rememberFile(itemId, fileId, files = []) {
   if (files[0]?.id !== fileId) m[itemId] = fileId;
   const keys = Object.keys(m);
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX))) delete m[k];
-  try { localStorage.setItem(KEY, JSON.stringify(m)); } catch {}
+  try { localStorage.setItem(deviceKey(KEY), JSON.stringify(m)); } catch {}
 }

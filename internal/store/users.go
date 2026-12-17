@@ -233,6 +233,18 @@ func (s *Store) SetPrefs(id int64, prefs string) error {
 	return err
 }
 
+// PatchPrefs merges edits atomically so stale devices cannot overwrite
+// unrelated choices. Apply the same byte limit as the full PUT.
+func (s *Store) PatchPrefs(id int64, changes string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE users SET prefs=json_patch(prefs,?1)
+		WHERE id=?2 AND length(CAST(json_patch(prefs,?1) AS BLOB))<=65536`, changes, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func (s *Store) DeleteUser(id int64) error {
 	res, err := s.db.Exec(`DELETE FROM users WHERE id=? AND (is_admin=0 OR (SELECT COUNT(*) FROM users WHERE is_admin=1)>1)`, id)
 	return s.checkAdminChange(id, res, err)
