@@ -14,7 +14,7 @@ import { linesButton } from './lines.js';
 import { addToPlaylist } from './playlists.js';
 import { editDetails } from './edit-details.js';
 import { markAllConfirm } from '../season.js';
-import { detectPlatform, playerCommand, resumeHint } from '../play-links.js';
+import { resumeHint } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} fileView */
@@ -187,18 +187,9 @@ const personHref = (name) => `#/person?name=${encodeURIComponent(name)}`;
 function moreItems(it, d) {
   const items = [];
   if (d.files?.length) items.push({ label: 'Media info', icon: 'info', onClick: () => mediaInfoModal(d.files) });
+  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files)), it.userData?.position || 0) });
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
-  if (d.files?.length && it.kind !== 'show') {
-    const resumeAt = ud.played ? 0 : ud.position || 0;
-    const copy = (player = '') => copyStreamLink(chosenFile(it.id, orderFiles(d.files)), resumeAt, player);
-    items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copy() });
-    if (resumeAt > 0 && detectPlatform(navigator.userAgent, navigator.maxTouchPoints) === 'other') {
-      for (const player of ['mpv', 'VLC']) {
-        items.push({ label: `Copy ${player} command at ${fmtTime(resumeAt)}`, icon: 'link', onClick: () => copy(player) });
-      }
-    }
-  }
   if (it.kind !== 'show' && ud.position > 0) {
     items.push({ label: 'Remove from Continue Watching', icon: 'close', onClick: async () => {
       if (await run(null, () => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue Watching')) refreshSoft();
@@ -247,23 +238,20 @@ function moreItems(it, d) {
 // a page write the clipboard from inside the tap. The player starts it at
 // 0:00, so the toast says where the viewer stopped (resumeAt, seconds).
 /** @param {fileView} file @param {number} resumeAt */
-async function copyStreamLink(file, resumeAt, player = '') {
-  const text = api(`/api/files/${file.id}/link`, { method: 'POST' })
-    .then((r) => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${r.query}`)
-    .then((url) => player ? playerCommand(player, url, resumeAt) : url);
-  const what = player ? `${player} command` : 'Stream link';
-  const hint = !player && resumeAt > 0 ? `. ${resumeHint(fmtTime(resumeAt))}` : '';
+async function copyStreamLink(file, resumeAt) {
+  const url = api(`/api/files/${file.id}/link`, { method: 'POST' })
+    .then((r) => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${r.query}`);
   try {
     if (window.ClipboardItem && navigator.clipboard?.write) {
-      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((u) => new Blob([u], { type: 'text/plain' })) })]);
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': url.then((u) => new Blob([u], { type: 'text/plain' })) })]);
     } else {
-      await navigator.clipboard.writeText(await text);
+      await navigator.clipboard.writeText(await url);
     }
-    toast(`${what} copied${hint}`);
+    toast(resumeAt > 0 ? `Stream link copied. ${resumeHint(fmtTime(resumeAt))}` : 'Stream link copied');
   } catch {
-    let value;
-    try { value = await text; } catch (err) { toast(err.message, 'error'); return; }
-    window.prompt(`Copy ${what}${hint}`, value);
+    let u;
+    try { u = await url; } catch (err) { toast(err.message, 'error'); return; }
+    window.prompt(resumeAt > 0 ? `Copy the stream link. ${resumeHint(fmtTime(resumeAt))}` : 'Copy the stream link:', u);
   }
 }
 

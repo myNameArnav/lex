@@ -55,11 +55,3 @@ export function linkNote(platform, at = '') {
 /** resumeHint tells a viewer copying a link where they stopped. @param {string} at */
 export const resumeHint = (at) => `It starts at 0:00 there: skip to ${at}, where you stopped.`;
 
-
-// A raw link has no start time. Quote it for POSIX shells and PowerShell,
-// including apostrophes left alone by encodeURIComponent in file names.
-/** @param {string} player @param {string} video @param {number} start */
-export function playerCommand(player, video, start) {
-  const option = player === 'mpv' ? 'mpv --start' : 'vlc --start-time';
-  return `${option}=${Math.floor(start)} '${video.replaceAll("'", '%27')}'`;
-}

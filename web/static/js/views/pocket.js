@@ -5,7 +5,7 @@
 
 import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
 import { api, img } from '../api.js';
-import { detectPlatform, playIntent, linkNote, playerCommand } from '../play-links.js';
+import { detectPlatform, playIntent, linkNote } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').fileView} FileView */
@@ -308,11 +308,7 @@ async function playView(d) {
       if (sidecars.length === 1) { copy(subUrl(sidecars[0]), 'Subtitle link'); return; }
       popupMenu(btn, sidecars.map((s) => ({ label: subLabel(s), onClick: () => copy(subUrl(s), 'Subtitle link') })));
     } }, h('span', { html: icons.cc }), ' Subtitle file') : null;
-    const commands = platform === 'other' && resumeAt > 0 ? ['mpv', 'VLC'].map((player) =>
-      h('button', { class: 'btn', type: 'button', onclick: async () => {
-        if (await ready()) copy(playerCommand(player, videoUrl(), resumeAt), `${player} command`);
-      } }, `Copy ${player} command`)) : [];
-    actions.replaceChildren(...[...commands, platform === 'other' ? null : copyBtn, subBtn, watchedBtn].filter(Boolean));
+    actions.replaceChildren(...[platform === 'other' ? null : copyBtn, subBtn, watchedBtn].filter(Boolean));
     if (!fresh()) prefetch();
   };
 
