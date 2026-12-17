@@ -589,6 +589,8 @@ a.az:focus-visible { outline-offset: 0; }
    warning text only when the server has to convert it or can't play it. It
    opens the reasons in a popover (.info-text). (Not .compat: that's the
    Library dashboard's two-column grid.) */
+.episode-compat { display: inline-flex; }
+.episode-compat > button:disabled { visibility: hidden; }
 .facts .play-tier { background: none; color: inherit; font: inherit; font-size: 12px; line-height: inherit; cursor: pointer; transition: border-color .15s; }
 .facts .play-tier:hover, .facts .play-tier.on { border-color: var(--text3); }
 .facts .play-tier[data-tier="transcode"], .facts .play-tier[data-tier="unplayable"] { color: var(--method-transcode); }
