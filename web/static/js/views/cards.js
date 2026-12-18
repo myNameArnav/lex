@@ -2,6 +2,7 @@
 // they sit in. Shared by every page that lists titles.
 
 import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft, plural } from '../ui.js';
+import { setWatchlist } from '../offline-sync.js';
 import { api, img } from '../api.js';
 import { focusAfterRoute, play, refreshSoft } from '../app.js';
 import { addToPlaylist } from './playlists.js';
@@ -60,7 +61,8 @@ export const FLAGS = {
 // putFlag sets flag (a FLAGS key) on it, on the server and then in its userData.
 /** @param {Item} it @param {keyof typeof FLAGS} flag @param {boolean} on */
 export async function putFlag(it, flag, on) {
-  await api(`/api/items/${it.id}/${flag}`, { method: 'POST', body: { [flag]: on } });
+  if (flag === 'watchlist') await setWatchlist(it.id, on);
+  else await api(`/api/items/${it.id}/${flag}`, { method: 'POST', body: { [flag]: on } });
   (it.userData ||= /** @type {UserData} */ ({}))[flag] = on;
 }
 

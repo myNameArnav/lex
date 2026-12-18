@@ -1,6 +1,7 @@
 import './theme.js'; // first: sets the theme before anything renders
 import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
 import { api } from './api.js';
+import { offlineAccount, offlineSettings } from './offline-sync.js';
 import { installRecovery } from './recovery.js';
 import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
@@ -180,6 +181,7 @@ async function startPocket() {
 }
 
 async function startApp() {
+  offlineAccount(state.me.id);
   history.scrollRestoration = 'manual';
   // Phones open Pocket instead of the home page, unless they chose the full
   // app; anything else opens it only after choosing it from the user menu.
@@ -403,6 +405,7 @@ function userMenu(anchor) {
   ];
   if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
   if (installPrompt) items.push({ label: 'Install app', icon: 'download', onClick: async () => { const p = installPrompt; installPrompt = null; await p.prompt(); } });
+  items.push({ label: 'Offline browsing', icon: 'download', onClick: offlineSettings });
   items.push({ label: 'Phone view', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
   // Phones have no keyboard; iPads with one (or a trackpad) keep the entry.
   if (matchMedia('(any-pointer: fine)').matches) items.push({ label: 'Keyboard shortcuts', icon: 'keyboard', onClick: showShortcuts });

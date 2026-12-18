@@ -17,7 +17,7 @@
 // (internal/api/server.go): shell is /offline.html and the files it loads.
 // The fallback keeps the file valid on its own.
 // @ts-expect-error: TypeScript sees only the null, which is always falsy.
-const BUILD = /*LEX_BUILD*/null || { version: 'dev', shell: ['/offline.html', '/css/app.css', '/favicon.svg', '/js/offline.js'] };
+const BUILD = /*LEX_BUILD*/null || { version: 'dev', shell: ['/offline.html', '/css/app.css', '/favicon.svg', '/js/offline-library.js', '/js/offline.js'] };
 const CACHE_PREFIX = 'lex-shell-';
 const CACHE = CACHE_PREFIX + BUILD.version;
 const OFFLINE = '/offline.html';

@@ -196,7 +196,7 @@ func TestEmbeddedServiceWorker(t *testing.T) {
 	}
 	_, build := swBuild(t, h)
 	v := s.versioned
-	if want := []string{"/offline.html", v("/css/app.css"), v("/js/offline.js"), "/favicon.svg"}; !slices.Equal(build.Shell, want) {
+	if want := []string{"/offline.html", v("/css/app.css"), v("/js/offline-library.js"), v("/js/offline.js"), "/favicon.svg"}; !slices.Equal(build.Shell, want) {
 		t.Errorf("shell %v, want %v", build.Shell, want)
 	}
 	// The offline page asks for exactly those files, under the same URLs.

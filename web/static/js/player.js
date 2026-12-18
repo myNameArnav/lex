@@ -1203,10 +1203,15 @@ export class Player {
     };
   }
 
+  resumePoint() {
+    if (this.live || this.extra || !this.file?.id || !(this.video.currentTime >= 30)) return;
+    return { id: this.itemId, fileId: this.file.id, position: this.video.currentTime, time: Date.now() };
+  }
+
   async beat() {
     if (!this.sessionId || this.closed || !this.plan || this.stopped) return;
     try {
-      const r = await api('/api/playback/progress', { method: 'POST', body: { sessionId: this.sessionId, fileId: this.file?.id, method: this.plan.method, position: this.video.currentTime, paused: this.video.paused, stats: this.clientStats() } });
+      const r = await api('/api/playback/progress', { resume: this.resumePoint(), method: 'POST', body: { sessionId: this.sessionId, fileId: this.file?.id, method: this.plan.method, position: this.video.currentTime, paused: this.video.paused, stats: this.clientStats() } });
       this.lastJob = r.job || null;
       this.serverRate = r.serverRate || 0;
       this.diskWait = r.diskWait || 0;
@@ -1221,7 +1226,7 @@ export class Player {
     if (!this.sessionId || this.stopSent) return;
     this.stopSent = true;
     const body = { sessionId: this.sessionId, position: this.video.currentTime };
-    api('/api/playback/stop', { method: 'POST', body, keepalive: true }).catch(() => {});
+    api('/api/playback/stop', { resume: this.resumePoint(), method: 'POST', body, keepalive: true }).catch(() => {});
   }
 
   tickUI() {
