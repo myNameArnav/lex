@@ -128,7 +128,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
         for (const [name, value] of Object.entries(values)) this.setExport(name, value);
       }, { context, identifier: url.href });
     } else {
-      assert.ok(key.startsWith('./player/'), `player.js imports ${key}: stub it in deps`);
+      assert.ok(key.startsWith('./player/') || key === './playlist-order.js', `player.js imports ${key}: stub it in deps`);
       mod = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, identifier: url.href });
     }
     loaded.set(url.href, mod);
