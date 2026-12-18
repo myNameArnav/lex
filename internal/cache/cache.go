@@ -436,10 +436,14 @@ func (c *Cache) Entries() ([]Entry, error) {
 	return out, rows.Err()
 }
 
-// makeRoom evicts least-recently-used entries until need bytes fit. Entries
+// makeRoom evicts ordinary copies before recent resumes, LRU within each group. Entries
 // used within keepRecent are kept, and nothing is evicted unless evicting
 // everything else would make the file fit.
 func (c *Cache) makeRoom(need int64) error {
+	return c.makeRoomAt(need, time.Now())
+}
+
+func (c *Cache) makeRoomAt(need int64, now time.Time) error {
 	cfg := c.st.Config()
 	max := int64(cfg.CacheMaxGB) << 30
 	minFree := int64(cfg.CacheMinFreeGB) << 30
@@ -453,7 +457,7 @@ func (c *Cache) makeRoom(need int64) error {
 		if used+need <= max && (!diskOK || free-need >= minFree) {
 			return nil
 		}
-		cutoff := time.Now().Add(-keepRecent).Unix()
+		cutoff := now.Add(-keepRecent).Unix()
 		var evictable int64
 		if err := c.db().QueryRow(`SELECT COALESCE(SUM(size),0) FROM cache_entries WHERE last_access < ?`, cutoff).Scan(&evictable); err != nil {
 			return err
@@ -465,7 +469,12 @@ func (c *Cache) makeRoom(need int64) error {
 			return fmt.Errorf("not enough free space on the cache disk (keeping %d GB free)", cfg.CacheMinFreeGB)
 		}
 		var id int64
-		if err := c.db().QueryRow(`SELECT file_id FROM cache_entries WHERE last_access < ? ORDER BY last_access ASC LIMIT 1`, cutoff).Scan(&id); err != nil {
+		// Resume belongs to the item, including rewatches and other editions.
+		// Build the qualifying set once per eviction, only under space pressure.
+		if err := c.db().QueryRow(`SELECT c.file_id FROM cache_entries c JOIN files f ON f.id=c.file_id
+   WHERE c.last_access < ?
+   ORDER BY f.item_id IN (SELECT item_id FROM user_data WHERE position>0 AND last_played>=?),
+   c.last_access,c.file_id LIMIT 1`, cutoff, now.Add(-7*24*time.Hour).Unix()).Scan(&id); err != nil {
 			return err
 		}
 		if id == evicted {

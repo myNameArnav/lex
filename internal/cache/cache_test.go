@@ -216,3 +216,75 @@ func TestSameDiskNotCopied(t *testing.T) {
 		t.Fatal("file on the cache disk queued for copying")
 	}
 }
+
+func TestEvictRecentResume(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	for _, tc := range []struct {
+		name            string
+		age             int
+		clear, all, tie bool
+		wantOld         bool
+	}{
+		{"rewatch and another viewer finished", 2, false, false, false, true},
+		{"week boundary", 7, false, false, false, true},
+		{"expired", 8, false, false, false, false},
+		{"cleared", 2, true, false, false, false},
+		{"all resumable", 2, false, true, false, false},
+		{"equal access times", 8, false, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, st, item := testCache(t, 0)
+			other, err := st.InsertItem(&store.Item{LibraryID: 1, Kind: "movie", Title: "Second", Path: "/m/Second"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			var ids []int64
+			for i, title := range []int64{item, item, other} {
+				name := []string{"a", "b", "c"}[i]
+				src := filepath.Join(dir, name)
+				if err := os.WriteFile(src, []byte("original"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				f := addFile(t, st, title, src, 300<<20)
+				ids = append(ids, f.ID)
+				copyPath := filepath.Join(c.Dir(), name)
+				if err := os.WriteFile(copyPath, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				access := now.Unix() - int64(72-i*24)*3600
+				if tc.tie {
+					access = now.Unix() - 86400
+				}
+				if _, err := st.DB().Exec(`INSERT INTO cache_entries(file_id,path,size,src_mtime,added_at,last_access) VALUES(?,?,?,?,?,?)`, f.ID, copyPath, f.Size, 1, access, access); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := st.DB().Exec(`INSERT INTO users(id,name,pass_hash,created_at) VALUES(11,'a','',0),(12,'b','',0)`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.DB().Exec(`INSERT INTO user_data(user_id,item_id,position,played,last_played) VALUES(11,?,35,1,?),(12,?,0,1,?),(12,?,?,0,?)`, item, now.AddDate(0, 0, -tc.age).Unix(), item, now.Unix(), other, map[bool]int{true: 30}[tc.all], now.Unix()); err != nil {
+				t.Fatal(err)
+			}
+			if tc.clear {
+				if err := st.ClearProgress(11, item); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Rebuild from persisted rows as on restart. No memory of earlier requests.
+			c = New(st, logx.New(50, false), t.TempDir())
+			c.disk = func(string) (int64, int64, bool) { return 10 << 30, 20 << 30, true }
+			if err := c.makeRoomAt(300<<20, now); err != nil {
+				t.Fatal(err)
+			}
+			if c.IsCached(ids[0]) != tc.wantOld || !c.IsCached(ids[1]) || c.IsCached(ids[2]) == tc.wantOld {
+				t.Fatalf("wrong eviction, remaining: %v %v %v", c.IsCached(ids[0]), c.IsCached(ids[1]), c.IsCached(ids[2]))
+			}
+			for _, name := range []string{"a", "b", "c"} {
+				if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != "original" {
+					t.Fatal("source changed")
+				}
+			}
+		})
+	}
+}
