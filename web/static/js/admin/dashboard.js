@@ -16,13 +16,26 @@ import { editDetails } from '../views/edit-details.js';
 /** @typedef {import('../../../types/api.gen').PlaybackStats} PlaybackStats */
 /** @typedef {import('../../../types/api.gen').ClientStats} ClientStats */
 
-function startupDetails(sample, prefix = '') {
+// Keep the timeline out of the auto-sized History columns. Opening it
+// should never resize a row or move the other sessions.
+function startupDetails(sample, title, prefix = '') {
   if (!sample) return prefix + '—';
-  return h('details', { class: 'startup' },
-    h('summary', null, prefix + startupLabel(sample)),
-    h('div', { class: 'small muted' }, METHOD_LABEL[sample.method] || sample.method),
-    startupRows(sample).map(([name, value, delta]) =>
-      h('div', { class: 'small' }, name, h('span', null, value), h('span', { class: 'muted' }, delta))));
+  const label = startupLabel(sample);
+  const method = METHOD_LABEL[sample.method] || sample.method;
+  return h('button', {
+    type: 'button', class: 'startup-link', 'aria-haspopup': 'dialog',
+    'aria-label': `Startup time for ${title}, ${label}`,
+    onclick: () => modal({
+      title: 'Startup time',
+      body: [
+        h('div', null, h('strong', null, title), h('div', { class: 'small muted' }, method, ' · ', label)),
+        h('table', { class: 'startup-timeline' },
+          h('thead', null, h('tr', null, ['Milestone', 'Elapsed', 'Step'].map(name => h('th', { scope: 'col' }, name)))),
+          h('tbody', null, startupRows(sample).map(([name, value, delta]) =>
+            h('tr', null, h('th', { scope: 'row' }, name), h('td', null, value), h('td', { class: 'muted' }, delta))))),
+      ],
+    }),
+  }, prefix, label);
 }
 
 const DASH = [['live', 'Live'], ['playback', 'Playback'], ['library', 'Library']];
@@ -239,7 +252,7 @@ function sessionCard(s0, refresh) {
     /** @type {Partial<ClientStats>} */
     const c = s.clientStats || {};
     if (!hasStartup && c.startup) {
-      startup.replaceChildren(startupDetails(c.startup, 'Startup · '));
+      startup.replaceChildren(startupDetails(c.startup, s.title, 'Startup · '));
       hasStartup = true;
     }
     const j = s.job;
@@ -588,7 +601,7 @@ async function historySection(ctx, days) {
         h('td', { class: 'h-user' }, r.userName),
         h('td', { class: 'h-title' }, h('a', { href: `#/item/${r.itemId}` }, r.title), r.subtitle ? h('div', { class: 'dim small' }, r.subtitle) : null),
         h('td', { class: 'h-method', title: reasons(r) || null }, h('span', { class: `method ${r.method}` }, METHOD_LABEL[r.method] || r.method), r.reasons ? h('div', { class: 'dim small h-reasons' }, reasons(r)) : null),
-        h('td', { class: 'h-startup' }, startupDetails(r.startup)),
+        h('td', { class: 'h-startup' }, startupDetails(r.startup, r.title)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Watched' }, secs(r.watched)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Data' }, fmtBytes(r.bytes)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Stalls' }, r.bufferEvents ? `${r.bufferEvents} (${r.bufferSeconds.toFixed(0)}s)` : '0'),

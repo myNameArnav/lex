@@ -412,12 +412,18 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .side-nav.has-ink > .ink { background: color-mix(in srgb, var(--accent-fill) 12%, transparent); }
 .side-nav.has-ink > a.active { background: none; }
 
-.session .startup summary, .history .startup summary { cursor: pointer; width: auto; white-space: normal; overflow-wrap: anywhere; }
-.startup > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.startup[open] { width: min(290px, 100%); }
-.tbl.history .h-startup { vertical-align: top; }
+.startup-link { background: none; border: 0; padding: 4px 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.startup-link:hover { color: var(--text); }
+.startup-timeline { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.startup-timeline th, .startup-timeline td { padding: 9px 0; text-align: left; border-bottom: 1px solid var(--hairline); overflow-wrap: normal; }
+.startup-timeline thead th { color: var(--text3); font-size: 13px; }
+.startup-timeline tbody th { font-weight: 400; }
+.startup-timeline tr > :not(:first-child) { text-align: right; white-space: nowrap; padding-left: 10px; }
 @media (max-width: 700px) {
   .tbl.history .h-startup { order: 5; flex-basis: 100%; font-size: 12px; }
   .h-startup::before { content: 'Startup '; color: var(--text3); }
-  .h-startup details { display: inline-block; vertical-align: top; max-width: 100%; }
+}
+@media (max-width: 420px) {
+  .startup-timeline { font-size: 12px; }
+  .startup-timeline tr > :not(:first-child) { padding-left: 6px; }
 }
