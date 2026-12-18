@@ -1,6 +1,6 @@
 // One short-lived request shared with the next title view. Speculative
 // failures stay silent; the normal API path handles errors on navigation.
-export function titlePrefetch(enabled) {
+export function titlePrefetch(enabled, compatibility) {
   let pending, timer;
   function clear() {
     clearTimeout(timer);
@@ -18,22 +18,29 @@ export function titlePrefetch(enabled) {
           network?.saveData || network?.effectiveType?.includes('2g') || pending?.path === path) return;
       clear();
       const controller = new AbortController();
-      const result = fetch(path, { signal: controller.signal, priority: 'low' })
+      const body = JSON.stringify(compatibility());
+      const request = (url, options = {}) => fetch(url, { ...options, signal: controller.signal, priority: 'low' })
         .then(r => r.ok ? r.json() : null).catch(() => null);
-      pending = { path, controller, result, expires: performance.now() + 3000 };
+      const result = request(path);
+      const compat = request(path + '/compat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      });
+      pending = { path, controller, result, compat, body, expires: performance.now() + 10000 };
       setTimeout(() => {
         if (pending?.controller !== controller) return;
         controller.abort();
         pending = null;
-      }, 3000);
+      }, 10000);
     }, 150);
   }
-  function take(path, signal) {
+  // Claim both responses together. Playback preferences can change after hover.
+  function take(path, signal, body) {
     if (pending?.path !== path || performance.now() >= pending.expires) return;
-    const { result, controller } = pending;
+    const { result, controller, compat } = pending;
+    const matches = pending.body === JSON.stringify(body);
     pending = null;
     signal?.addEventListener('abort', () => controller.abort(), { once: true });
-    return result;
+    return { result, compat: matches ? compat : undefined };
   }
   return { schedule, clear, take, cancel: () => clearTimeout(timer) };
 }

@@ -1,11 +1,10 @@
 // The home page: Continue watching, Next up, recently added and the other rows.
 
 import { h, emptyState } from '../ui.js';
-import { state, takeEarly, refreshLater } from '../app.js';
+import { state, refreshLater } from '../app.js';
 import { shelf } from './cards.js';
 
-export async function homeView(ctx) {
-  const data = await takeEarly('/api/home', ctx.signal);
+export function homeView(ctx, data) {
   const wrap = h('div', { style: { paddingTop: '26px', paddingBottom: '40px' } }, h('h1', { class: 'sr-only' }, 'Home'));
   const admin = state.me.isAdmin;
   if (!data.libraries?.length) {

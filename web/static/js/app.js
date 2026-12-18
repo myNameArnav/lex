@@ -1,6 +1,7 @@
 import { applyTheme, applyFont } from './theme.js';
 import { prefs } from './prefs.js';
 import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
+import { compatRequest } from './caps.js';
 import { titlePrefetch } from './title-prefetch.js';
 import { api } from './api.js';
 import { offlineAccount, offlineSettings } from './offline-sync.js';
@@ -9,6 +10,7 @@ import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
 import { transition, prepareMorph, morphPending, ink } from './motion.js';
+import { homeHistory } from './home-history.js';
 import { homeView } from './views/home.js';
 import { libraryView, earlyItemsPath } from './views/library.js';
 import { myListView, collectionView, personView } from './views/lists.js';
@@ -53,6 +55,7 @@ installShortcuts({
 window.addEventListener('lex:unauthorized', () => {
   if (!state.me) return;
   titles.clear();
+  home.clear();
   state.me = null;
   routeToken++; // invalidates the current view, so its pollers and pending loads stop
   leaveGuard = null;
@@ -70,7 +73,7 @@ installRecovery(isPlayerOpen, toast);
 // much as the server takes to answer all of them. `early` holds the ones a
 // later step picks up (takeEarly) until the first view has asked for its own.
 const early = new Map();
-const titles = titlePrefetch(() => !!state.me && !isPlayerOpen());
+const titles = titlePrefetch(() => !!state.me && !isPlayerOpen(), compatRequest);
 const titleLink = target => target?.closest?.('a[href^="#/item/"]');
 document.addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse') return;
@@ -96,8 +99,19 @@ export function takeEarly(path, signal) {
   const p = early.get(path);
   early.delete(path);
   if (p) return p;
-  const prefetched = titles.take(path, signal);
-  return prefetched ? prefetched.then(data => data ?? api(path, { signal })) : api(path, { signal });
+  return api(path, { signal });
+}
+
+export function titleRequests(id, signal) {
+  const path = '/api/items/' + id;
+  const body = compatRequest();
+  const hit = titles.take(path, signal, body);
+  const details = () => takeEarly(path, signal);
+  const verdict = () => api(path + '/compat', { method: 'POST', body, signal });
+  return {
+    data: hit ? hit.result.then(value => value ?? details()) : details(),
+    compat: hit?.compat ? hit.compat.then(value => value ?? verdict()) : verdict(),
+  };
 }
 // earlyViewPath is the request the view at the current hash starts with.
 function earlyViewPath() {
@@ -493,6 +507,7 @@ let leaveShown = () => {};
 // cancelled leave guard can return to the entry it left instead of
 // rewriting the one it moved to.
 let histIdx = -1;
+const home = homeHistory();
 
 // replaceHash records in-page state in the address (e.g. the season tabs)
 // without routing. Use it instead of history.replaceState, so the entry
@@ -548,6 +563,7 @@ export async function route({ soft = false } = {}) {
     }
   }
   leaveGuard = null;
+  const goingBack = !soft && history.state?.idx < histIdx;
   if (!soft) {
     const st = history.state;
     if (typeof st?.idx === 'number') histIdx = st.idx;
@@ -604,7 +620,12 @@ export async function route({ soft = false } = {}) {
   }
   async function render() {
     switch (section) {
-      case undefined: return homeView(ctx);
+      case undefined: {
+        const data = await home.load(histIdx, goingBack, ctx,
+          () => takeEarly('/api/home', ctx.signal),
+          fresh => refreshLater(ctx, 350, () => early.set('/api/home', Promise.resolve(fresh))));
+        return homeView(ctx, data);
+      }
       case 'library': return libraryView(ctx, +id);
       case 'item': return itemView(ctx, +id);
       case 'search': return searchView(ctx, query.get('q') || '');
