@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -138,6 +139,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	// Signed-in users
 	u := func(h http.HandlerFunc) http.Handler { return s.auth(h, false) }
 	mux.Handle("GET /api/me", u(s.me))
+	mux.Handle("POST /api/connection/download", u(connectionDownload))
 	mux.Handle("PUT /api/me/prefs", u(s.savePrefs))
 	mux.Handle("PATCH /api/me/prefs", u(s.patchPrefs))
 	mux.Handle("PUT /api/me/password", u(s.changePassword))
@@ -282,6 +284,22 @@ func (s *Server) Handler() (http.Handler, error) {
 	return s.middleware(csrf.Handler(mux)), nil
 }
 
+// connectionDownload measures delivery from this server, without reading
+// media or starting a playback job. POST keeps prefetchers from running it.
+func connectionDownload(w http.ResponseWriter, r *http.Request) {
+	const size = 4 << 20
+	block := make([]byte, 64<<10)
+	rand.Read(block)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("Content-Length", strconv.Itoa(size))
+	for sent := 0; sent < size && r.Context().Err() == nil; sent += len(block) {
+		if _, err := w.Write(block); err != nil {
+			return
+		}
+	}
+}
+
 // ---- middleware ----
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -349,7 +367,7 @@ func slowExempt(p string) bool {
 		strings.HasPrefix(p, "/api/admin/files/"), strings.HasPrefix(p, "/api/admin/compat"),
 		strings.HasPrefix(p, "/api/admin/arr/"), p == "/api/admin/metadata/search", p == "/api/admin/report",
 		strings.HasSuffix(p, "/refresh"), strings.HasSuffix(p, "/match"), strings.HasSuffix(p, "/compat"),
-		strings.HasSuffix(p, "/lines"), p == "/api/webhook/scan":
+		strings.HasSuffix(p, "/lines"), p == "/api/webhook/scan", p == "/api/connection/download":
 		return true
 	}
 	return false

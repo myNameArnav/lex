@@ -1,12 +1,13 @@
 import { applyTheme, applyFont } from './theme.js';
 import { prefs } from './prefs.js';
-import { h, clear, icons, serverStatsLink, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
+import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
 import { compatRequest } from './caps.js';
 import { titlePrefetch } from './title-prefetch.js';
 import { api } from './api.js';
 import { offlineAccount, offlineSettings } from './offline-sync.js';
 import { installRecovery } from './recovery.js';
 import { opensPocket } from './play-links.js';
+import { connectionButton } from './connection.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
 import { transition, prepareMorph, morphPending, ink } from './motion.js';
@@ -345,7 +346,8 @@ function renderShell() {
     h('div', { class: 'spacer' }),
     // Taps beside the input (its touch hit area is taller than it) focus it.
     h('div', { class: 'search-box', role: 'search', onclick: (e) => { if (e.target === e.currentTarget) searchInput.focus(); } }, h('span', { html: icons.search }), searchInput, h('kbd', { class: 'search-kbd hide-mobile', title: 'Keyboard shortcuts: press ?' }, `${MOD} K`)),
-    serverStatsLink(state.me.isAdmin),
+    connectionButton(),
+    state.me.isAdmin ? h('a', { class: 'btn icon ghost hide-mobile', href: '#/dashboard', title: 'Dashboard', html: icons.stats }) : null,
     myListBtn,
     avatarBtn);
   mainEl = h('main', { id: 'main' });
@@ -563,8 +565,6 @@ export async function route({ soft = false } = {}) {
     }
   }
   leaveGuard = null;
-  // Back from Pocket's server stats link returns to a different page shell.
-  if (location.hash.startsWith(POCKET)) { location.reload(); return; }
   const goingBack = !soft && history.state?.idx < histIdx;
   if (!soft) {
     const st = history.state;

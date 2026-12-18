@@ -705,7 +705,7 @@ export function linkPopover(btn, text) {
   });
 }
 
-function placePopover(btn, text) {
+export function placePopover(btn, text) {
   const r = btn.getBoundingClientRect();
   const pad = 12;
   const w = Math.min(text.offsetWidth, innerWidth - pad * 2);
@@ -721,14 +721,6 @@ function placePopover(btn, text) {
 export function toggle(checked, onchange, label) {
   const input = h('input', { type: 'checkbox', checked, 'aria-label': label, onchange: (e) => onchange && onchange(e.target.checked) });
   return h('span', { class: 'switch' }, input, h('i'));
-}
-
-export function serverStatsLink(isAdmin, { showLabel = false } = {}) {
-  if (!isAdmin) return null;
-  const href = '#/dashboard/live', label = 'Server stats';
-  return showLabel
-    ? h('a', { class: 'btn sm', href, dataset: { focusKey: 'server-stats' } }, h('span', { html: icons.stats }), label)
-    : h('a', { class: 'btn icon ghost', href, title: label, 'aria-label': label, html: icons.stats });
 }
 
 // ---------- icons (inline SVG, stroke-based) ----------
