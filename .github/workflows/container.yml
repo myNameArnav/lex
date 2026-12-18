@@ -19,6 +19,7 @@ on:
     paths:
       - Dockerfile
       - scripts/linux-releases.sh
+      - cmd/lex/service.sh
       - deploy/lex.service
       - scripts/precompress.sh
       - scripts/asset-sizes.py

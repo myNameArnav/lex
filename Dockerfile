@@ -133,12 +133,14 @@ COPY scripts/linux-releases.sh /sources/scripts/
 COPY docker/ffmpeg-rpi.sh docker/package-linux.sh /sources/docker/
 COPY LICENSE THIRD_PARTY_NOTICES.md deploy/lex.service /bundle/lex/
 RUN bash /sources/docker/package-linux.sh
-COPY --from=build /out/lex /bundle/lex/lex
 
 FROM scratch AS download
 COPY --from=package /bundle/lex /lex
+COPY --from=build /out/lex /lex/lex
 COPY --from=package /sources /sources
 
+# Run the same executable as the native download, with the runtime stage’s
+# FFmpeg and libraries already on the system paths.
 FROM runtime
 COPY --from=build /out/lex /usr/local/bin/lex
 ENV LEX_ADDR=:8420 LEX_DATA=/data GOMEMLIMIT=96MiB GOGC=50

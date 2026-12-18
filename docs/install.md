@@ -17,28 +17,63 @@ on a 64-bit Raspberry Pi, run as a regular user with read access to your media.
 ```sh
 archive=lex-linux-arm64-rpi.tar.gz
 sha256sum --check --ignore-missing checksums.txt &&
-  tar -xzf "$archive" &&
-  ./lex/lex -data "$HOME/.local/share/lex"
+  tar -xzf "$archive"
 ```
+
+### Install a systemd service
+
+For a fresh install, run these commands from the directory where you unpacked the archive.
+
+```sh
+cd lex
+sudo ./lex install
+```
+
+This copies the bundle to `/opt/lex`, links `/usr/local/bin/lex`, creates a
+`lex` service account and starts `lex.service` at boot and immediately.
+The service stores its data in `/var/lib/lex`. Give the account read and
+directory traversal access to your media. For example, if your media group
+is named `media`, run `sudo usermod -aG media lex` and restart the service
+with `sudo systemctl restart lex`. The installer refuses to replace an
+existing account, service, installation or data directory. It does not
+import data from a portable run.
+
+To update the installed service, [back up your data](backups.md) and run the update command.
+
+```sh
+sudo lex update
+```
+
+Lex checks the latest stable GitHub release, verifies the matching archive
+against the release's SHA256 checksums and stages it before switching.
+An active service restarts, interrupting streams. A stopped service stays
+stopped. If startup fails, Lex restores the previous program files and
+tries to restart them. Database migrations are not rolled back. The unit and
+data directory stay in place. Docker and Podman users should update the image.
+
+### Run without installing
+
+From the directory where you unpacked the archive, run
+`./lex/lex -data "$HOME/.local/share/lex"`. To upgrade, back up your data,
+stop Lex, extract the new archive in a fresh directory and start it with
+the same `-data` path.
+
+### First login
 
 Open <http://localhost:8420> on the server. For a headless server, forward
 the port from your computer with `ssh -L 8420:127.0.0.1:8420 user@server`
 and open the same URL there. Create the first administrator before allowing
 LAN access. Add an absolute media path under **Settings → Libraries**.
-To listen on your LAN, stop Lex with Ctrl+C and restart it with
-`./lex/lex -data "$HOME/.local/share/lex" -addr :8420` behind a firewall.
+For LAN access behind a firewall, use `-addr :8420` for a portable run.
+For the installed service, change `127.0.0.1:8420` to `:8420` in
+`/etc/systemd/system/lex.service`, then run `sudo systemctl daemon-reload`
+and `sudo systemctl restart lex`. Keep port 8420 for the updater's health check.
 
 Keep the extracted directory together. Lex looks for FFmpeg and FFprobe in
 `bin/` beside its executable, then on `PATH`. Flags override environment
 variables, which override discovery. The Pi archive includes the hardware
 codec patches. Hardware acceleration also requires compatible drivers and
 device permissions. Check **Settings → Transcoding** for availability.
-
-To upgrade, back up your data, stop Lex, extract the new archive in a fresh
-directory and start it with the same `-data` path. The included `lex.service`
-example assumes the whole directory is at `/opt/lex`, a `lex` account with
-media access and a writable `/var/lib/lex` data directory. Review its groups
-and paths before enabling it.
 
 ## From source
 

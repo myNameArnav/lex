@@ -1,0 +1,128 @@
+# Embedded by service.go. Run only from a verified Linux release bundle.
+set -euo pipefail
+umask 022
+action=$1
+src=$2
+target=$3
+root=/opt/lex
+unit=/etc/systemd/system/lex.service
+cli=/usr/local/bin/lex
+data=/var/lib/lex
+die() { echo "$*" >&2; exit 1; }
+[[ $(cat "$src/target") == "$target" ]] || die "Wrong release variant"
+[[ -d /run/systemd/system ]] || die "Lex installation requires systemd"
+if [[ $action == install ]]; then
+    for path in "$root" "$cli" "$unit" "$data"; do
+        [[ ! -e $path && ! -L $path ]] || die "Existing installation or data at $path. Leaving it untouched."
+    done
+    [[ $(systemctl show -p LoadState --value lex.service) == not-found ]] || die "lex.service already exists"
+    if id lex >/dev/null 2>&1 || getent group lex >/dev/null; then
+        die "Existing lex user or group. Use the manual service instructions."
+    fi
+    mkdir -p /opt /usr/local/bin
+    mkdir "$root"
+else
+    [[ -f $root/managed && -f $unit && $(readlink "$cli") == "$root/current/lex" ]] ||
+        die "This service was not created by lex install"
+    old=$(readlink "$root/current")
+    [[ $old =~ ^release\.[a-zA-Z0-9]+$ ]] || die "Unexpected installed release path"
+fi
+
+# Copy only the release files, never a portable installation's data or cache.
+next=$(mktemp -d "$root/release.XXXXXXXX")
+switched=no
+created=no
+wait_ready() {
+    for attempt in {1..30}; do
+        if "$cli" -healthcheck 2>/dev/null && systemctl is-active --quiet lex.service; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+cleanup() {
+    status=$?
+    set +e
+    if [[ $status != 0 ]]; then
+        if [[ $action == install ]]; then
+            if [[ $switched == yes ]]; then
+                systemctl disable --now lex.service
+                rm -f "$unit" "$cli" "$root/current" "$root/managed"
+                systemctl daemon-reload
+            fi
+            if [[ $created == yes ]]; then
+                if [[ ! -e $data ]] || rmdir "$data" 2>/dev/null; then
+                    userdel lex
+                else
+                    echo "Preserved $data and the lex account after failed startup." >&2
+                fi
+            fi
+        elif [[ $switched == yes ]]; then
+            echo "Update failed. Restoring the previous Lex release." >&2
+            ln -s "$old" "$root/rollback" && mv -Tf "$root/rollback" "$root/current" || exit 1
+            if [[ $running == yes ]]; then
+                systemctl reset-failed lex.service
+                if systemctl restart lex.service && wait_ready; then
+                    echo "Previous release is healthy." >&2
+                else
+                    echo "Previous files restored but service is unhealthy. Check journalctl -u lex.service" >&2
+                fi
+            fi
+        fi
+        rm -rf -- "$next"
+        rm -f "$root/pending"
+        if [[ $action == install ]]; then rmdir "$root"; fi
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+chmod 755 "$next"
+install -m 755 "$src/lex" "$next/"
+install -m 644 "$src"/{target,lex.service,LICENSE,THIRD_PARTY_NOTICES.md} "$next/"
+mkdir "$next"/{lib,bin,licenses}
+install -m 755 "$src"/bin/{ffmpeg,ffprobe} "$next/bin/"
+install -m 644 "$src"/lib/* "$next/lib/"
+install -m 644 "$src"/licenses/* "$next/licenses/"
+"$next/bin/ffmpeg" -version >/dev/null
+"$next/bin/ffprobe" -version >/dev/null
+"$next/lex" -version
+ln -s "${next##*/}" "$root/pending"
+running=yes
+if [[ $action == install ]]; then
+    useradd --system --user-group --no-create-home --home-dir "$data" --shell /usr/sbin/nologin lex
+    created=yes
+    install -d -m 700 -o lex -g lex "$data"
+    for group in video render; do
+        if getent group "$group" >/dev/null; then usermod -aG "$group" lex; fi
+    done
+    switched=yes
+    sed -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
+    ln -s "$root/current/lex" "$cli"
+    touch "$root/managed"
+    systemctl daemon-reload
+else
+    case $(systemctl show -p ActiveState --value lex.service) in
+        active) running=yes ;;
+        inactive|failed) running=no ;;
+        *) die "Wait for lex.service to finish starting or stopping" ;;
+    esac
+fi
+mv -Tf "$root/pending" "$root/current"
+switched=yes
+if [[ $action == install ]]; then
+    systemctl enable --now lex.service
+elif [[ $running == yes ]]; then
+    systemctl restart lex.service
+fi
+if [[ $running == yes ]]; then
+    wait_ready || die "Lex startup failed. See journalctl -u lex.service"
+fi
+trap - EXIT
+if [[ $action == update ]]; then
+    rm -rf -- "$root/$old"
+    echo "Lex updated."
+else
+    echo "Lex installed. Open http://localhost:8420 and grant the lex user read access to your media."
+fi

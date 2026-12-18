@@ -12,6 +12,7 @@ for target in arm64-rpi arm64 amd64; do
     docker buildx build --platform "linux/$arch" --target download \
         --build-arg "COMMIT=$COMMIT" --build-arg "RPI_FFMPEG=$rpi" \
         --output "type=local,dest=$out/$target" .
+    echo "$target" > "$out/$target/lex/target"
     tar -C "$out/$target" -czf "dist/$name.tar.gz" lex
     tar -C "$out/$target" -czf "dist/$name-sources.tar.gz" sources
 
@@ -22,6 +23,8 @@ for target in arm64-rpi arm64 amd64; do
         -v "$out/check-$target/lex:/opt/lex:ro" debian:trixie-slim sh -ec '
         cd /tmp
         /opt/lex/lex -version
+        /opt/lex/lex install --help
+        /opt/lex/lex update --help
         /opt/lex/bin/ffmpeg -v error -f lavfi -i color=size=64x64 \
             -frames:v 1 -threads 1 -c:v libx264 test.mp4
         codec=$(/opt/lex/bin/ffprobe -v error -show_entries stream=codec_name \

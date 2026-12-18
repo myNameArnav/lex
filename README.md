@@ -15,7 +15,9 @@ Pi. One Go binary, SQLite, FFmpeg, and a web UI with no build step.
 
 [Linux releases](https://github.com/myNameArnav/lex/releases) include FFmpeg,
 FFprobe and the web UI. Pick AMD64, ARM64 or the 64-bit Raspberry Pi build.
-[Install and set up Lex](docs/install.md#linux-downloads).
+[Verify and extract the archive](docs/install.md#linux-downloads), then run
+`sudo ./lex install` inside the extracted directory for a systemd service.
+Use `sudo lex update` for subsequent releases.
 
 ## Why lex
 

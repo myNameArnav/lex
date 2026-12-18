@@ -59,6 +59,17 @@ func mediaToolAt(exe, name string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "install" || os.Args[1] == "update") {
+		if err := manageService(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: lex [flags] | lex install | lex update")
+		flag.PrintDefaults()
+	}
 	addr := flag.String("addr", env("LEX_ADDR", "127.0.0.1:8420"), "listen address")
 	dataDir := flag.String("data", env("LEX_DATA", "./data"), "data directory (database, artwork, subtitle cache)")
 	ffmpeg := flag.String("ffmpeg", env("LEX_FFMPEG", mediaTool("ffmpeg")), "ffmpeg binary")
