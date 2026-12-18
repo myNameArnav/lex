@@ -1,8 +1,10 @@
 build/
+dist/
 data/
 .git/
 *.db*
 deploy/
+!deploy/lex.service
 lex
 .env
 .env.*

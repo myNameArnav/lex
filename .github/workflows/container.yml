@@ -18,6 +18,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Dockerfile
+      - scripts/linux-releases.sh
+      - deploy/lex.service
       - scripts/precompress.sh
       - scripts/asset-sizes.py
       - .dockerignore
@@ -87,12 +89,17 @@ jobs:
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             --label org.opencontainers.image.version="$(cat internal/version/VERSION)" \
             "${args[@]}" .
+      - name: Build and smoke-test Linux downloads
+        if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          COMMIT: ${{ steps.meta.outputs.commit }}
+        run: bash scripts/linux-releases.sh
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/checksums.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Lex $GITHUB_REF_NAME" \
             --notes-file .github/release-notes.md --generate-notes

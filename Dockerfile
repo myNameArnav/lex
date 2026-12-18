@@ -68,6 +68,8 @@ RUN set -eux; \
       sh /tmp/ffmpeg-rpi.sh; \
       rpi_flags="--enable-v4l2-request --enable-libudev --enable-sand"; \
     fi; \
+    # Keep the exact source tree, including any Pi changes, for release downloads.
+    tar cf /ffmpeg-source.tar -C /src .; \
     # Everything built into FFmpeg (decoders, demuxers, filters, ...) stays;
     # only external libraries are opt-in. lavfi is the one input device Lex
     # uses (test sources); the rest of libavdevice is left out.
@@ -85,7 +87,7 @@ RUN set -eux; \
     make install DESTDIR=/out; \
     rm -rf /out/usr/local/include /out/usr/local/share /out/usr/local/lib/pkgconfig
 
-FROM debian:trixie-slim
+FROM debian:trixie-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/myNameArnav/lex" \
       org.opencontainers.image.title="Lex" \
       org.opencontainers.image.description="Lightweight self-hosted media server for small Linux hosts such as the Raspberry Pi" \
@@ -123,6 +125,21 @@ RUN if [ "$TARGETARCH" = "arm64" ] && [ "$RPI_FFMPEG" = "yes" ]; then \
       ffmpeg -hide_banner -h decoder=hevc 2>&1 | grep -q 'Supported hardware devices:.*drm' && \
       ffmpeg -hide_banner -encoders 2>/dev/null | grep -q ' h264_v4l2m2m '; \
     fi
+# Export native downloads separately. Keep packaging tools out of the image.
+FROM runtime AS package
+COPY --from=ffmpeg /ffmpeg-source.tar /sources/
+COPY Dockerfile /sources/
+COPY scripts/linux-releases.sh /sources/scripts/
+COPY docker/ffmpeg-rpi.sh docker/package-linux.sh /sources/docker/
+COPY LICENSE THIRD_PARTY_NOTICES.md deploy/lex.service /bundle/lex/
+RUN bash /sources/docker/package-linux.sh
+COPY --from=build /out/lex /bundle/lex/lex
+
+FROM scratch AS download
+COPY --from=package /bundle/lex /lex
+COPY --from=package /sources /sources
+
+FROM runtime
 COPY --from=build /out/lex /usr/local/bin/lex
 ENV LEX_ADDR=:8420 LEX_DATA=/data GOMEMLIMIT=96MiB GOGC=50
 USER lex

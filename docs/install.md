@@ -1,6 +1,46 @@
 # Installing lex
 
-## Quick start
+## Linux downloads
+
+Choose an archive from [GitHub Releases](https://github.com/myNameArnav/lex/releases).
+These builds target Debian 13 (Trixie) and compatible glibc systems.
+
+| Machine | Archive |
+| --- | --- |
+| Intel or AMD 64-bit Linux | `lex-linux-amd64.tar.gz` |
+| 64-bit Raspberry Pi OS | `lex-linux-arm64-rpi.tar.gz` |
+| Other 64-bit ARM Linux | `lex-linux-arm64.tar.gz` |
+
+Download the archive and `checksums.txt` into an empty directory. For example,
+on a 64-bit Raspberry Pi, run as a regular user with read access to your media.
+
+```sh
+archive=lex-linux-arm64-rpi.tar.gz
+sha256sum --check --ignore-missing checksums.txt &&
+  tar -xzf "$archive" &&
+  ./lex/lex -data "$HOME/.local/share/lex"
+```
+
+Open <http://localhost:8420> on the server. For a headless server, forward
+the port from your computer with `ssh -L 8420:127.0.0.1:8420 user@server`
+and open the same URL there. Create the first administrator before allowing
+LAN access. Add an absolute media path under **Settings → Libraries**.
+To listen on your LAN, stop Lex with Ctrl+C and restart it with
+`./lex/lex -data "$HOME/.local/share/lex" -addr :8420` behind a firewall.
+
+Keep the extracted directory together. Lex looks for FFmpeg and FFprobe in
+`bin/` beside its executable, then on `PATH`. Flags override environment
+variables, which override discovery. The Pi archive includes the hardware
+codec patches. Hardware acceleration also requires compatible drivers and
+device permissions. Check **Settings → Transcoding** for availability.
+
+To upgrade, back up your data, stop Lex, extract the new archive in a fresh
+directory and start it with the same `-data` path. The included `lex.service`
+example assumes the whole directory is at `/opt/lex`, a `lex` account with
+media access and a writable `/var/lib/lex` data directory. Review its groups
+and paths before enabling it.
+
+## From source
 
 Build with Go **1.26.12 or newer** and install FFmpeg/FFprobe:
 
@@ -18,7 +58,7 @@ use `-addr :8420` for LAN access behind a firewall, and read
 | --- | --- | --- |
 | `-addr` | `LEX_ADDR` | `127.0.0.1:8420` |
 | `-data` | `LEX_DATA` | `./data` |
-| `-ffmpeg` / `-ffprobe` | `LEX_FFMPEG` / `LEX_FFPROBE` | from `PATH` |
+| `-ffmpeg` / `-ffprobe` | `LEX_FFMPEG` / `LEX_FFPROBE` | bundled, then `PATH` |
 | `-debug` | `LEX_DEBUG=1` | off |
 | `-version`, `-healthcheck` | — | print version / probe the server and exit |
 | `-restore <file>` | — | replace the database with a backup and exit (stop lex first) |

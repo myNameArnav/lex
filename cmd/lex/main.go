@@ -42,11 +42,27 @@ func env(k, d string) string {
 	return d
 }
 
+// Resolve release tools relative to Lex, never the working directory.
+func mediaTool(name string) string {
+	if exe, err := os.Executable(); err == nil {
+		return mediaToolAt(exe, name)
+	}
+	return name
+}
+
+func mediaToolAt(exe, name string) string {
+	candidate := filepath.Join(filepath.Dir(exe), "bin", name)
+	if path, err := exec.LookPath(candidate); err == nil {
+		return path
+	}
+	return name // resolved through PATH at startup
+}
+
 func main() {
 	addr := flag.String("addr", env("LEX_ADDR", "127.0.0.1:8420"), "listen address")
 	dataDir := flag.String("data", env("LEX_DATA", "./data"), "data directory (database, artwork, subtitle cache)")
-	ffmpeg := flag.String("ffmpeg", env("LEX_FFMPEG", "ffmpeg"), "ffmpeg binary")
-	ffprobe := flag.String("ffprobe", env("LEX_FFPROBE", "ffprobe"), "ffprobe binary")
+	ffmpeg := flag.String("ffmpeg", env("LEX_FFMPEG", mediaTool("ffmpeg")), "ffmpeg binary")
+	ffprobe := flag.String("ffprobe", env("LEX_FFPROBE", mediaTool("ffprobe")), "ffprobe binary")
 	debugLog := flag.Bool("debug", os.Getenv("LEX_DEBUG") == "1", "verbose logging")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "check that the server on -addr answers, then exit (for container health checks)")

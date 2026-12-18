@@ -11,6 +11,12 @@ Pi. One Go binary, SQLite, FFmpeg, and a web UI with no build step.
 
 ![lex home screen](docs/screenshots/home.webp)
 
+## Download Lex
+
+[Linux releases](https://github.com/myNameArnav/lex/releases) include FFmpeg,
+FFprobe and the web UI. Pick AMD64, ARM64 or the 64-bit Raspberry Pi build.
+[Install and set up Lex](docs/install.md#linux-downloads).
+
 ## Why lex
 
 Most media servers transcode without telling you. lex tells you how each file
@@ -49,7 +55,7 @@ Details: [features and how playback works](docs/features.md).
 
 ## Docs
 
-- [Install](docs/install.md): from source (Go 1.26.12+), Docker, or as a service
+- [Install](docs/install.md): Linux downloads, from source (Go 1.26.12+), Docker, or as a service
 - [Backups](docs/backups.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md): read before exposing lex beyond your LAN
