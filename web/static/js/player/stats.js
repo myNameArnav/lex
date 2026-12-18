@@ -348,6 +348,7 @@ export const stats = {
     if (si.host) r('From', si.host, 'through the server', '', si.host);
     r('Container', 'live stream → fragmented MP4', 'progressive, no seeking');
     if (playingFor) r('Playing for', playingFor);
+    if (v.playbackRate && v.playbackRate !== 1) r('Playback speed', v.playbackRate + '×');
 
     sec('Buffer & network');
     sum(`${secs(cs.bufferAhead)} ahead${si.rate ? ` · ${fmtBitrate(si.rate)}` : ''}`);
@@ -493,6 +494,7 @@ export const stats = {
     const lines = [`lex playback stats · ${[...this.titleEl.children].map((c) => c.textContent).join(' · ')} · ${new Date().toISOString()}`, m.summary];
     for (const s of m.sections) {
       lines.push('', `[${s.title}]`);
+      if (s.title === 'Startup') lines.push(s.sum);
       for (const row of s.rows) lines.push(`${row.k}: ${row.full || row.v}${row.sub ? ` · ${row.sub}` : ''}`);
     }
     const text = lines.join('\n');

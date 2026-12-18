@@ -74,7 +74,9 @@ needs a transcode everywhere.
 
 - Resume, Up next, chapters, seek-bar thumbnails, speed, PiP.
 - Skip Intro / Skip Credits, detected with audio fingerprints. A title counts
-  as watched once the credits start.
+  as watched once the credits start. With autoplay on, the web player
+  prepares the next episode’s details shortly before credits. It waits
+  until the transition to request a playback plan.
 - Night mode and voice boost.
 - Keyboard and touch controls.
 - Find a line: search the subtitles and jump to that moment.
@@ -82,6 +84,11 @@ needs a transcode everywhere.
 - Stats for nerds: codecs in/out, reasons, buffer, bandwidth, dropped frames,
   server ffmpeg speed and disk wait. When playback buffers, it says whether the
   network or the server (disk, CPU, memory, throttling) is the cause.
+- Expand **Startup** to see elapsed time and the gap between each step
+  from Play to the first frame. A browser that only reports when playback
+  starts shows an estimate. Admins can inspect the same breakdown in
+  Dashboard → Playback → History. Median and 95th percentile times separate
+  estimates from frame measurements and exclude interrupted starts.
 
 ## Phone view
 
@@ -154,7 +161,9 @@ the saved library and any pending changes. Browser storage can also be evicted.
   one from there.
 - Optional SSD cache that copies what you're watching off a slow hard drive.
   The copy starts at the play position, playback switches to it once it's
-  ahead, and it pauses while another stream waits on the drive.
+  ahead, and it pauses while another stream waits on the drive. When space
+  runs low, Lex keeps copies used in the last four hours and prefers to
+  keep titles with a resume point updated in the last seven days.
 - Background work (subtitle extraction, trickplay, intro fingerprints) runs at
   idle priority and waits while something plays from the hard drive. Optional
   **quiet hours** (Settings → Analysis) hold it for a time window. Idle I/O

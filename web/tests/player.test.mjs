@@ -45,6 +45,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
   const history = { state: null, backs: 0, back() { this.backs++; } };
   const context = vm.createContext({
     performance: { now: () => now }, history, fetch: fetchImpl, navigator: {}, AbortController,
+    MediaMetadata: class {},
     document: new EventTarget(), window: new EventTarget(),
     setInterval: () => 1, clearInterval() {},
     setTimeout: (fn, ms) => { const id = ++timerID; timers.set(id, { fn, at: now + ms }); return id; },
@@ -166,18 +167,18 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
       player.tickUI(); await flush();
     } while (now < until);
   };
-  return { player, video, requests, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered, window: context.window };
+  return { player, video, requests, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered, navigator: context.navigator, window: context.window };
 }
 
 async function hdrFixture() {
-  const { player, video, window } = await fixture();
+  const { player, video, window, navigator } = await fixture();
   const stream = { type: 'video', codec: 'hevc', bitDepth: 10 };
   player.file.info = { streams: [stream] };
   player.host = [];
   video.playbackRate = 1;
   const cs = { bufferAhead: 20, bufferSeconds: 0, bufferEvents: 0, droppedFrames: 0, totalFrames: 100 };
   const hdr = () => player.statsModel(cs).sections.find(s => s.title === 'HDR');
-  return { player, window, stream, hdr };
+  return { player, window, stream, hdr, navigator };
 }
 
 test('HDR stats distinguish source format from browser support, even during a transcode', async () => {
@@ -1152,4 +1153,43 @@ test('prepared transition removes one 180 ms round trip before playback', async 
     assert.equal(f.player.startup.result.frame, prepared ? 180 : 360);
     assert.equal(f.requests.length, 1);
   }
+});
+
+test('Media Session pause during MSE open survives the delayed attach with effects enabled', async () => {
+  const g = gate();
+  const f = await fixture({ method: 'remux', openGate: g.promise });
+  const actions = {};
+  f.navigator.mediaSession = { setActionHandler(name, fn) { actions[name] = fn; } };
+  f.player.fx.active = f.player.fx.routed = true;
+  f.player.detail = {};
+  f.player.setupMediaSession();
+  const pending = f.player.attach(0);
+  actions.pause();
+  g.release();
+  await pending;
+  assert.equal(f.video.playCalls, 0);
+  await actions.play();
+  assert.equal(f.video.playCalls, 1);
+  assert.equal(f.video.paused, false);
+});
+
+test('Live TV and copied stats lose stale fps on switching to audio only', async () => {
+  const { player, navigator } = await hdrFixture();
+  player.live = { stream: true };
+  player.video.playbackRate = 1.25;
+  const cs = { bufferAhead: 20, bufferSeconds: 0, bufferEvents: 0, droppedFrames: 2, totalFrames: 100 };
+  player.streamInfo = { video: 'h264', fps: 23.976 };
+  const model = () => JSON.stringify(player.statsModel(cs));
+  assert.match(model(), /23\.976 fps/);
+  assert.match(model(), /1\.25×/);
+  player.streamInfo = { audio: 'aac' };
+  assert.doesNotMatch(model(), / fps|judder|pulldown|Motion| Hz/i);
+  assert.match(model(), /Stalls/);
+  player.titleEl = { children: [] };
+  player.clientStats = () => cs;
+  let copied;
+  navigator.clipboard = { writeText: text => { copied = text; } };
+  await player.copyStats();
+  assert.match(copied, /audio only/);
+  assert.doesNotMatch(copied, / fps|judder|pulldown|Motion| Hz/i);
 });

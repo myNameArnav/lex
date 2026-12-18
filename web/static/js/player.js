@@ -226,11 +226,31 @@ export class Player {
 
     // Media keys, the lock screen or PiP can still call play() after an
     // admin Stop: the stop sticks.
-    v.addEventListener('play', () => { if (this.stopped) { v.pause(); return; } if (!v.paused) { this.sourcePlaying = true; this.systemPaused = this.holdPause = false; } this.applyFx(); this.removeEndCard(); this.watchDirectStartup(); this.playBtn.classList.add('alternate'); this.labelButton(this.playBtn, 'Pause (k)'); this.poke(); this.beat(); });
-    v.addEventListener('pause', () => { if (v.paused) {
+    v.addEventListener('play', () => {
+      if (this.stopped) { v.pause(); return; }
+      if (v.paused) return;
+      this.sourcePlaying = true;
+      this.systemPaused = this.holdPause = false;
+      this.applyFx();
+      this.removeEndCard();
+      this.watchDirectStartup();
+      this.playBtn.classList.add('alternate');
+      this.labelButton(this.playBtn, 'Pause (k)');
+      this.poke();
+      this.beat();
+    });
+    v.addEventListener('pause', () => {
+      if (!v.paused) return;
       this.startupWatch = null;
-      if (this.sourcePlaying && !v.error && !v.ended) { this.holdPause = true; this.startup?.interrupt(); }
-    } this.playBtn.classList.remove('alternate'); this.labelButton(this.playBtn, 'Play (k)'); this.showUI(true); this.beat(); });
+      if (this.sourcePlaying && !v.error && !v.ended) {
+        this.holdPause = true;
+        this.startup?.interrupt();
+      }
+      this.playBtn.classList.remove('alternate');
+      this.labelButton(this.playBtn, 'Play (k)');
+      this.showUI(true);
+      this.beat();
+    });
     v.addEventListener('waiting', () => {
       this.showSpinner(true);
       if (!this.waitingSince) this.waitingSince = performance.now();
@@ -429,10 +449,10 @@ export class Player {
       this.started = false;
       this.startPosition = start;
       this.startup?.details(start);
+      this.setupMediaSession();
       this.preparedSub = prepared?.sub;
       await this.loadPlan(start, { preparedMtime: prepared ? this.file.mtime : undefined });
       if (stale()) return;
-      this.setupMediaSession();
       if (prefs.get('showStats') && !this.statsEl) this.toggleStats();
     } catch (e) {
       if (!stale() && prepared && e.status === 409) return this.start(itemId, null);
@@ -518,6 +538,7 @@ export class Player {
       this.waitForSlot(res.wait, () => this.loadPlan(start, overrides));
       return false;
     }
+    this.startup?.planned();
     this.plan = res.plan;
     this.cached = !!res.cached;
     if (res.segments) this.segments = res.segments;
@@ -870,6 +891,9 @@ export class Player {
     this.showSpinner(false);
     this.setStatus('');
     this.hideError();
+    this.startup?.cancel?.();
+    this.startup?.interrupt();
+    this.sourcePlaying = false;
     this.video.pause();
     const known = explainError(msg, { status, live: !!this.live, stream: !!this.live?.stream, admin: !!state.me?.isAdmin });
     const text = known ? known.text : msg;

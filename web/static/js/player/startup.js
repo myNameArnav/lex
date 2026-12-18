@@ -1,9 +1,12 @@
 // One clock per title. Source replacements cancel observers but keep the
 // original origin. Only the successful attempt contributes plan/byte offsets.
 export class StartupClock {
+  sent = false;
+  /** @type {import('../../../types/api.gen').Startup} */
+  result;
   constructor(entry, origin = performance.now()) {
     this.origin = origin;
-    this.sample = { entry, ready: this.elapsed(), interrupted: false };
+    this.sample = { entry, ready: this.elapsed(), details: 0, plan: 0, bytes: undefined, interrupted: false };
   }
 
   elapsed() { return Math.round(performance.now() - this.origin); }
@@ -16,10 +19,12 @@ export class StartupClock {
 
   interrupt() { if (!this.result) this.sample.interrupted = true; }
 
+  planned() { if (!this.result) this.planAt = this.elapsed(); }
+
   observe(video, start) {
     if (this.result) return;
     const sample = this.sample;
-    sample.plan = this.elapsed();
+    sample.plan = this.planAt ?? this.elapsed();
     delete sample.bytes;
     let id;
     const cancel = () => {
@@ -30,9 +35,9 @@ export class StartupClock {
     const finish = (time, estimated) => {
       if (this.cancel !== cancel) return;
       // Ignore a poster frame at zero while a resume seek is pending.
-      if (video.seeking || (start > 0 && (!(time > 0) || Math.abs(time - start) > 2))) {
-        if (!estimated && time < start) id = video.requestVideoFrameCallback(frame);
-        else cancel();
+      if (video.paused || video.seeking || (start > 0 && (!(time > 0) || Math.abs(time - start) > 2))) {
+        if (this.elapsed() > 600000 || time > start + 2) cancel();
+        else if (!estimated) id = video.requestVideoFrameCallback(frame);
         return;
       }
       cancel();
