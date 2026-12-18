@@ -377,3 +377,61 @@ func TestBuildPrefixCaching(t *testing.T) {
 		t.Errorf("build ids %q and %q", other.buildID, s.buildID)
 	}
 }
+
+func TestPackedStatic(t *testing.T) {
+	files := fstest.MapFS{"js/app.js": &fstest.MapFile{Data: []byte("original content")}}
+	s := &Server{Web: files}
+	if err := s.loadStatic(); err != nil {
+		t.Fatal(err)
+	}
+	id := s.buildID
+	for enc, body := range map[string]string{"br": "br!", "gzip": "gzip!"} {
+		files["packed/js/app.js."+enc] = &fstest.MapFile{Data: []byte(body)}
+	}
+	if err := s.loadStatic(); err != nil {
+		t.Fatal(err)
+	}
+	if s.buildID != id || len(s.static) != 1 {
+		t.Fatal("packed files changed public assets")
+	}
+	s.warmGzip(s.static)
+	if s.static["/js/app.js"].gz != nil {
+		t.Fatal("recompressed packed asset")
+	}
+	for _, tc := range []struct{ accept, enc, body string }{
+		{"gzip, br, zstd", "br", "br!"},
+		{"zstd, gzip;q=0.1", "gzip", "gzip!"},
+		{"zstd", "", "original content"},
+		{"gzip, br", "br", "br!"},
+		{"gzip, br;q=0.5", "gzip", "gzip!"},
+		{"*;q=1, BR;q=0", "gzip", "gzip!"},
+		{"gzip;q=0, br;q=0", "", "original content"},
+		{"identity, br;q=0.5", "", "original content"},
+		{"identity;q=0, gzip;q=0.1", "gzip", "gzip!"},
+		{"*;q=0, identity;q=1", "", "original content"},
+		{"", "", "original content"},
+	} {
+		for _, method := range []string{"HEAD", "GET"} {
+			r := httptest.NewRequest(method, s.versioned("/js/app.js"), nil)
+			r.Header.Set("Accept-Encoding", tc.accept)
+			w := httptest.NewRecorder()
+			s.serveStatic(w, r)
+			want := tc.body
+			if method == "HEAD" {
+				want = ""
+			}
+			if w.Header().Get("Content-Encoding") != tc.enc || w.Body.String() != want || w.Result().ContentLength != int64(len(tc.body)) {
+				t.Errorf("%s %q: %v %q", method, tc.accept, w.Header(), w.Body.String())
+			}
+		}
+	}
+	for _, accept := range []string{"*;q=0", "identity;q=0, zstd", "br;q=0, identity;q=0"} {
+		r := httptest.NewRequest("GET", "/js/app.js", nil)
+		r.Header.Set("Accept-Encoding", accept)
+		w := httptest.NewRecorder()
+		s.serveStatic(w, r)
+		if w.Code != http.StatusNotAcceptable {
+			t.Errorf("%q: got %d, want 406", accept, w.Code)
+		}
+	}
+}

@@ -18,6 +18,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Dockerfile
+      - scripts/precompress.sh
+      - scripts/asset-sizes.py
       - .dockerignore
       - docker/**
       - go.mod
@@ -94,3 +96,15 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Lex $GITHUB_REF_NAME" \
             --notes-file .github/release-notes.md --generate-notes
+  asset-sizes:
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y brotli zstd
+      - run: BENCHMARK_ZSTD=1 bash scripts/precompress.sh
+      - run: python3 scripts/asset-sizes.py
