@@ -4,6 +4,7 @@
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
 import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
+import { transition } from '../motion.js';
 import { api, img } from '../api.js';
 import { detectPlatform, playIntent, linkNote } from '../play-links.js';
 
@@ -49,11 +50,13 @@ export function start(app, state) {
     full);
   main = h('main', { id: 'main', class: 'pk-main' });
   root.append(top, main);
-  window.onhashchange = () => {
+  window.onhashchange = (event) => {
     if (!location.hash.startsWith('#/pocket')) { location.reload(); return; }
+    const from = lastDepth;
     markDepth();
     if (!location.hash.startsWith('#/pocket/search')) search.value = '';
-    render();
+    const samePage = event.oldURL.split('?')[0] === event.newURL.split('?')[0];
+    render(samePage ? '' : lastDepth > from ? 'forward' : lastDepth < from ? 'back' : '');
   };
   window.onpopstate = null;
   try { history.replaceState({ ...history.state, pk: 0 }, ''); } catch {}
@@ -74,7 +77,9 @@ function parse() {
   return { parts: path.split('/').filter(Boolean), query: new URLSearchParams(qs || '') };
 }
 
-async function render() {
+// Only history navigation supplies a direction. Initial load, search
+// refinements and retries replace the content in place.
+async function render(dir = '') {
   const token = ++ctxToken;
   const { parts, query } = parse();
   const spin = setTimeout(() => { if (token === ctxToken) clear(main).appendChild(spinner()); }, 150);
@@ -85,12 +90,17 @@ async function render() {
     else if (parts[0] === 'search') view = await searchView(query.get('q') || '');
     else view = await homeView();
   } catch (e) {
-    view = emptyState({ title: 'Couldn’t load this', text: e.message, alert: true, actions: [h('button', { class: 'btn primary', onclick: render }, 'Try again')] });
+    view = emptyState({ title: 'Couldn’t load this', text: e.message, alert: true, actions: [h('button', { class: 'btn primary', onclick: () => render() }, 'Try again')] });
   }
   clearTimeout(spin);
   if (token !== ctxToken) return;
-  main.replaceChildren(view);
-  window.scrollTo(0, 0);
+  const swap = () => {
+    if (token !== ctxToken) return;
+    main.replaceChildren(view);
+    window.scrollTo(0, 0);
+  };
+  if (dir) transition(swap, { dir });
+  else swap();
 }
 
 // ---------- lists ----------

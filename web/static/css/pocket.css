@@ -66,3 +66,16 @@
 .pk-actions .btn { height: 42px; padding: 0 10px; }
 .pk-actions .btn[hidden] { display: none; }
 .pk-prevnext { display: flex; justify-content: space-between; margin-top: 12px; }
+
+/* Keep the header in the same stationary layer as the full app's top bar. */
+.pk-top { view-transition-name: topbar; }
+@keyframes pk-push { from { opacity: 0; transform: translateX(24px); } }
+@keyframes pk-pop { to { opacity: 0; transform: translateX(24px); } }
+.pocket-mode[data-vt-dir=forward]::view-transition-new(root) {
+  animation: pk-push var(--dur-slow) var(--ease-move) both;
+}
+.pocket-mode[data-vt-dir=back]::view-transition-old(root) {
+  z-index: 1;
+  animation: pk-pop var(--dur-slow) var(--ease-move) both;
+}
+.pocket-mode[data-vt-dir=back]::view-transition-new(root) { animation: none; }
