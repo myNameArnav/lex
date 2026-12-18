@@ -1,5 +1,20 @@
 # Installing lex
 
+## One-command install
+
+On Debian 13 or compatible 64-bit Linux with systemd, Bash, curl, OpenSSL 3,
+tar and sha256sum, run the [installer](../install.sh) as a regular user.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | bash
+```
+
+This runs the current installer from the main branch. Review it first if you
+prefer. It detects the CPU and Raspberry Pi model, verifies the release using
+its embedded public key, then calls `sudo ./lex install`. It starts Lex on
+localhost. Continue with [first login](#first-login) and grant the service
+account [media access](#install-a-systemd-service).
+
 ## Linux downloads
 
 Choose an archive from [GitHub Releases](https://github.com/myNameArnav/lex/releases).
@@ -11,12 +26,15 @@ These builds target Debian 13 (Trixie) and compatible glibc systems.
 | 64-bit Raspberry Pi OS | `lex-linux-arm64-rpi.tar.gz` |
 | Other 64-bit ARM Linux | `lex-linux-arm64.tar.gz` |
 
-Download the archive and `checksums.txt` into an empty directory. For example,
-on a 64-bit Raspberry Pi, run as a regular user with read access to your media.
+Download the archive, `checksums.txt` and `checksums.txt.sig` from the same
+release into an empty directory. Copy the [release public key](../cmd/lex/release.pub)
+from a trusted checkout into that directory as `release.pub`. On a 64-bit
+Raspberry Pi, use the following commands.
 
 ```sh
 archive=lex-linux-arm64-rpi.tar.gz
-sha256sum --check --ignore-missing checksums.txt &&
+openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in checksums.txt -sigfile checksums.txt.sig &&
+  sha256sum "$archive" | grep -Fxf - checksums.txt &&
   tar -xzf "$archive"
 ```
 
@@ -34,18 +52,37 @@ This copies the bundle to `/opt/lex`, links `/usr/local/bin/lex`, creates a
 The service stores its data in `/var/lib/lex`. Give the account read and
 directory traversal access to your media. For example, if your media group
 is named `media`, run `sudo usermod -aG media lex` and restart the service
-with `sudo systemctl restart lex`. The installer refuses to replace an
+with `sudo lex restart`. The installer refuses to replace an
 unrelated account, service, installation or data directory. It does not
 import data from a portable run.
 
-To update the installed service, [back up your data](backups.md) and run the update command.
+### Management and diagnostics
+
+| Command | What it does |
+| --- | --- |
+| `lex version` | Print the version and build commit |
+| `lex status` | Show the systemd service state and recent messages |
+| `lex logs` | Print up to 100 journal entries. Use sudo if journal access is restricted |
+| `sudo lex start`, `sudo lex stop`, `sudo lex restart` | Control the managed service |
+| `sudo lex doctor` | Check FFmpeg, FFprobe, hardware support, free space, database access and library folders as the service user |
+| `lex update --check` | Compare versions without downloading an archive or restarting |
+
+For a portable installation use `LEX_DATA=/path/to/data ./lex doctor`.
+The doctor reads the library list without migrating the database or scanning
+media files. Missing optional hardware acceleration alone is informational.
+
+### Updates
+
+[Back up your data](backups.md) before updating the installed service.
 
 ```sh
 sudo lex update
 ```
 
 Lex checks the latest stable GitHub release, verifies the matching archive
-against the release's SHA256 checksums and stages it before switching.
+against the Ed25519-signed SHA256 checksums and stages it before switching.
+To select a newer stable release, use `sudo lex update --version X.Y.Z`.
+Unsigned releases, downgrades and mismatched signatures are refused.
 An active service restarts, interrupting streams. A stopped service stays
 stopped. If startup fails, Lex restores the previous program files and
 tries to restart them. Database migrations are not rolled back. The unit and
@@ -82,7 +119,7 @@ LAN access. Add an absolute media path under **Settings → Libraries**.
 For LAN access behind a firewall, use `-addr :8420` for a portable run.
 For the installed service, change `127.0.0.1:8420` to `:8420` in
 `/etc/systemd/system/lex.service`, then run `sudo systemctl daemon-reload`
-and `sudo systemctl restart lex`. Keep port 8420 for the updater's health check.
+and `sudo lex restart`. Keep port 8420 for the updater's health check.
 
 Keep the extracted directory together. Lex looks for FFmpeg and FFprobe in
 `bin/` beside its executable, then on `PATH`. Flags override environment

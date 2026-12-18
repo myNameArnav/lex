@@ -13,12 +13,21 @@ Pi. One Go binary, SQLite, FFmpeg, and a web UI with no build step.
 
 ## Download Lex
 
-[Linux releases](https://github.com/myNameArnav/lex/releases) include FFmpeg,
-FFprobe and the web UI. Pick AMD64, ARM64 or the 64-bit Raspberry Pi build.
-[Verify and extract the archive](docs/install.md#linux-downloads), then run
-`sudo ./lex install` inside the extracted directory for a systemd service.
-Use `sudo lex update` for subsequent releases or `sudo lex uninstall` to
-remove the service while keeping your data. Run `lex help` for all commands.
+On Debian 13 or compatible 64-bit Linux with systemd, run the
+[installer](install.sh) as your regular user.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | bash
+```
+
+It selects AMD64, ARM64 or Raspberry Pi, verifies the signed release and
+uses sudo to install Lex with FFmpeg and FFprobe. Open <http://localhost:8420>
+on the server or follow the [headless setup guide](docs/install.md#first-login).
+
+Run `lex help` for all commands, `lex update --check` to check for a release
+and `sudo lex doctor` to diagnose playback or file access problems.
+[Manual downloads](docs/install.md#linux-downloads) and [Docker](docs/install.md#docker)
+are also available.
 
 ## Why lex
 

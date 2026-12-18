@@ -1,22 +1,15 @@
 package main
 
 import (
-	"crypto/sha256"
 	_ "embed"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
-	"time"
 
-	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
 
 	ver "lex/internal/version"
@@ -26,11 +19,19 @@ import (
 var serviceScript string
 
 var commandHelp = map[string]string{
+	"version": "Usage: lex version\nPrint the version and build commit.",
+	"doctor":  "Usage: lex doctor\nCheck media tools, hardware, disk space, database and library access. Use sudo lex doctor for the installed service.",
+	"status":  "Usage: lex status\nShow the managed service state and recent messages.",
+	"logs":    "Usage: lex logs\nShow the last 100 journal entries for lex.service.",
+	"start":   "Usage: sudo lex start\nStart the installed service.",
+	"stop":    "Usage: sudo lex stop\nStop the installed service, interrupting playback.",
+	"restart": "Usage: sudo lex restart\nRestart the installed service, interrupting playback.",
 	"install": `Usage: sudo ./lex install
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
 Open http://localhost:8420 to finish setup. A reinstall reuses retained data.`,
-	"update": `Usage: sudo lex update
+	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
+Check without downloading a bundle, or install a newer stable version.
 Download and verify the latest stable release for this installation.
 An active service restarts, interrupting playback. Back up /var/lib/lex first.
 If startup fails, rollback restores program files only.`,
@@ -50,7 +51,7 @@ func runCommand(args []string) error {
 		case 2:
 			args = []string{args[1], "--help"}
 		default:
-			return fmt.Errorf("usage: lex help [install|update|uninstall]")
+			return fmt.Errorf("usage: lex help [command]")
 		}
 	}
 	action := args[0]
@@ -62,7 +63,38 @@ func runCommand(args []string) error {
 		fmt.Println(help)
 		return nil
 	}
-	if len(args) != 1 || os.Geteuid() != 0 {
+	requested := ""
+	if action == "update" && len(args) == 2 && args[1] == "--check" {
+		tag, err := latestRelease(fetchRelease)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Installed v%s, latest stable %s. ", ver.Release(), tag)
+		if newer(tag, "v"+ver.Release()) {
+			fmt.Println("Update available.")
+		} else {
+			fmt.Println("Up to date.")
+		}
+		return nil
+	}
+	if action == "update" && len(args) == 3 && args[1] == "--version" {
+		requested = "v" + strings.TrimPrefix(args[2], "v")
+		if !validTag(requested) || !newer(requested, "v"+ver.Release()) {
+			return fmt.Errorf("specify a newer stable version, e.g. X.Y.Z")
+		}
+	} else if len(args) != 1 {
+		return fmt.Errorf("%s", help)
+	}
+	switch action {
+	case "version":
+		fmt.Println("lex", version)
+		return nil
+	case "doctor":
+		return doctor()
+	case "status", "logs", "start", "stop", "restart":
+		return serviceControl(action)
+	}
+	if os.Geteuid() != 0 {
 		return fmt.Errorf("usage: sudo lex %s (Linux release bundles with systemd only)", action)
 	}
 	exe, err := os.Executable()
@@ -98,7 +130,7 @@ func runCommand(args []string) error {
 			return err
 		}
 		defer os.RemoveAll(tmp)
-		tag, err := downloadUpdate(tmp, target, "v"+ver.Release(), fetchRelease)
+		tag, err := downloadUpdate(tmp, target, "v"+ver.Release(), requested, fetchRelease, releaseKey)
 		if err != nil {
 			return err
 		}
@@ -114,69 +146,36 @@ func runCommand(args []string) error {
 	return cmd.Run()
 }
 
-var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
-
-func fetchRelease(url string, w io.Writer, limit int64) error {
-	client := &http.Client{Timeout: 10 * time.Minute}
-
-	resp, err := client.Get(url)
+func managedInstall() bool {
+	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return false
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", url, resp.Status)
+	path, err := filepath.EvalSymlinks("/opt/lex/current/lex")
+	if err != nil || path != exe {
+		return false
 	}
-	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
-	if n > limit {
-		return fmt.Errorf("oversized response from %s", url)
-	}
-	return err
+	_, err = os.Stat("/opt/lex/managed")
+	return err == nil
 }
 
-func downloadUpdate(dir, target, current string, get func(string, io.Writer, int64) error) (string, error) {
-	var body strings.Builder
-	if err := get("https://api.github.com/repos/myNameArnav/lex/releases/latest", &body, 2<<20); err != nil {
-		return "", err
+func serviceControl(action string) error {
+	if !managedInstall() {
+		return fmt.Errorf("lex %s requires a service created by lex install", action)
 	}
-	var release struct {
-		Tag string `json:"tag_name"`
+	var cmd *exec.Cmd
+	switch action {
+	case "logs":
+		cmd = exec.Command("/usr/bin/journalctl", "--no-pager", "-n", "100", "-u", "lex.service")
+	case "status":
+		fmt.Printf("Lex %s, data /var/lib/lex\n", version)
+		cmd = exec.Command("/usr/bin/systemctl", "--no-pager", "status", "lex.service")
+	default:
+		if os.Geteuid() != 0 {
+			return fmt.Errorf("run sudo lex %s", action)
+		}
+		cmd = exec.Command("/usr/bin/systemctl", action, "lex.service")
 	}
-	if err := json.Unmarshal([]byte(body.String()), &release); err != nil {
-		return "", err
-	}
-	tag := release.Tag
-	if !releaseTag.MatchString(tag) || !semver.IsValid(tag) {
-		return "", fmt.Errorf("invalid release tag %q", tag)
-	}
-	if semver.Compare(tag, current) <= 0 {
-		return "", nil
-	}
-	name := "lex-linux-" + target + ".tar.gz"
-	base := "https://github.com/myNameArnav/lex/releases/download/" + tag + "/"
-	fmt.Printf("Downloading Lex %s (%s)…\n", tag, target)
-	body.Reset()
-	if err := get(base+"checksums.txt", &body, 1<<20); err != nil {
-		return "", err
-	}
-	f, err := os.Create(filepath.Join(dir, "release.tar.gz"))
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.New()
-	err = get(base+name, io.MultiWriter(f, hash), 512<<20)
-	closeErr := f.Close()
-	if err != nil {
-		return "", err
-	}
-	if closeErr != nil {
-		return "", closeErr
-	}
-	if !strings.Contains("\n"+body.String()+"\n", fmt.Sprintf("\n%x  %s\n", hash.Sum(nil), name)) {
-		return "", fmt.Errorf("missing or incorrect checksum for %s", name)
-	}
-	cmd := exec.Command("/usr/bin/tar", "--no-same-owner", "-xzf", f.Name(), "-C", dir)
-	cmd.Env = []string{"PATH=/usr/bin:/bin"}
-	cmd.Stderr = os.Stderr
-	return tag, cmd.Run()
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
 }

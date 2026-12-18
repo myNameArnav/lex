@@ -66,8 +66,11 @@ Run lex without arguments to start the server on localhost:8420.
 
 Commands for Linux release bundles:
   install     Set up and start a systemd service
-  update      Update the installed service to the latest stable release
+  update      Install a newer release or use --check to check without installing
   uninstall   Remove the service and programs, keeping your data
+  start, stop, restart, status, logs   Manage the installed service
+  doctor      Check media tools, data and library access
+  version     Print the version and build commit
   help        Show this help or use "lex help <command>" for details
 
 Server and maintenance flags:`)

@@ -22,10 +22,11 @@ for target in arm64-rpi arm64 amd64; do
     docker run --rm --pull always --platform "linux/$arch" --network none \
         -v "$out/check-$target/lex:/opt/lex:ro" debian:trixie-slim sh -ec '
         cd /tmp
-        /opt/lex/lex -version
+        test "$(/opt/lex/lex version)" = "$(/opt/lex/lex -version)"
+        if /opt/lex/lex start; then exit 1; fi
         /opt/lex/lex help | grep -q uninstall
         /opt/lex/lex --help 2>&1 | grep -q -- -healthcheck
-        for command in install update uninstall; do
+        for command in install update uninstall start stop restart status doctor logs version; do
             /opt/lex/lex help "$command" > topic
             /opt/lex/lex "$command" --help > direct
             test "$(cat topic)" = "$(cat direct)"
@@ -39,6 +40,13 @@ for target in arm64-rpi arm64 amd64; do
             -of default=nw=1:nk=1 test.mp4)
         test "$codec" = h264
     '
+    if [[ $arch == amd64 ]]; then
+        docker run --rm --platform linux/amd64 --network none \
+            -v "$out/check-$target/lex:/download:ro" \
+            -v "$PWD/scripts/test-service.sh:/test-service.sh:ro" \
+            debian:trixie-slim bash /test-service.sh
+    fi
 done
+echo "# v$(cat internal/version/VERSION)" > dist/checksums.txt
 cd dist
-sha256sum lex-linux-*.tar.gz > checksums.txt
+sha256sum lex-linux-*.tar.gz >> checksums.txt
