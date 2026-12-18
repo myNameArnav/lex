@@ -80,3 +80,17 @@ scripts            release, WebAssembly builds and publication privacy checks
 
 lex is licensed under the [MIT License](LICENSE). By contributing, you agree
 that your contributions are licensed under the same terms.
+
+## Signing Linux downloads
+
+The tagged build stages a draft release. A separate publish job signs
+`checksums.txt` (including its version header) using the Ed25519 key in
+the `lex-release` GitHub environment. Only `v*` tags can use that environment.
+The job verifies the signature against `cmd/lex/release.pub` before publishing.
+The installer carries the same public key. Keep both copies in sync.
+Run `bash scripts/test-installer.sh` for an offline test with a disposable key.
+
+The private key is the environment secret `LEX_RELEASE_KEY`. Never add it
+to the repository. Key changes require a transition release trusted by
+existing clients. If the key is lost, clients will need to reinstall from
+a trusted source before they can accept updates signed with a replacement.

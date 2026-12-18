@@ -18,6 +18,14 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Dockerfile
+      - install.sh
+      - scripts/sign-release.sh
+      - scripts/test-service.sh
+      - scripts/test-installer.sh
+      - cmd/lex/release.pub
+      - scripts/linux-releases.sh
+      - cmd/lex/service.sh
+      - deploy/lex.service
       - scripts/precompress.sh
       - scripts/asset-sizes.py
       - .dockerignore
@@ -34,12 +42,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   image:
+    outputs:
+      checksums: ${{ steps.draft.outputs.checksums }}
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check signed installer with offline fixtures
+        run: bash scripts/test-installer.sh
       - name: Tags
         id: meta
         run: |
@@ -87,15 +99,47 @@ jobs:
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             --label org.opencontainers.image.version="$(cat internal/version/VERSION)" \
             "${args[@]}" .
-      - name: Publish release
+      - name: Build and smoke-test Linux downloads
+        if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          COMMIT: ${{ steps.meta.outputs.commit }}
+        run: bash scripts/linux-releases.sh
+      - name: Stage draft and pass the build checksums to the signer
+        id: draft
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          echo "checksums=$(base64 -w0 dist/checksums.txt)" >> "$GITHUB_OUTPUT"
+          gh release create "$GITHUB_REF_NAME" --draft dist/*.tar.gz dist/checksums.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Lex $GITHUB_REF_NAME" \
             --notes-file .github/release-notes.md --generate-notes
+  publish:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: lex-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Sign checksums from the build job
+        env:
+          LEX_RELEASE_KEY: ${{ secrets.LEX_RELEASE_KEY }}
+          CHECKSUMS: ${{ needs.image.outputs.checksums }}
+        run: |
+          printf '%s' "$CHECKSUMS" | base64 -d > checksums.txt
+          test "$(head -1 checksums.txt)" = "# $GITHUB_REF_NAME"
+          bash scripts/sign-release.sh cmd/lex/release.pub
+      - name: Attach signature and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" checksums.txt.sig --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false
   asset-sizes:
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest

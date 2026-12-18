@@ -42,17 +42,61 @@ func env(k, d string) string {
 	return d
 }
 
+// Resolve release tools relative to Lex, never the working directory.
+func mediaTool(name string) string {
+	if exe, err := os.Executable(); err == nil {
+		return mediaToolAt(exe, name)
+	}
+	return name
+}
+
+func mediaToolAt(exe, name string) string {
+	candidate := filepath.Join(filepath.Dir(exe), "bin", name)
+	if path, err := exec.LookPath(candidate); err == nil {
+		return path
+	}
+	return name // resolved through PATH at startup
+}
+
 func main() {
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), `Usage: lex [flags] | lex <command>
+
+Run lex without arguments to start the server on localhost:8420.
+
+Commands for Linux release bundles:
+  install     Set up and start a systemd service
+  update      Install a newer release or use --check to check without installing
+  uninstall   Remove the service and programs, keeping your data
+  start, stop, restart, status, logs   Manage the installed service
+  doctor      Check media tools, data and library access
+  version     Print the version and build commit
+  help        Show this help or use "lex help <command>" for details
+
+Server and maintenance flags:`)
+		flag.PrintDefaults()
+	}
 	addr := flag.String("addr", env("LEX_ADDR", "127.0.0.1:8420"), "listen address")
 	dataDir := flag.String("data", env("LEX_DATA", "./data"), "data directory (database, artwork, subtitle cache)")
-	ffmpeg := flag.String("ffmpeg", env("LEX_FFMPEG", "ffmpeg"), "ffmpeg binary")
-	ffprobe := flag.String("ffprobe", env("LEX_FFPROBE", "ffprobe"), "ffprobe binary")
+	ffmpeg := flag.String("ffmpeg", env("LEX_FFMPEG", mediaTool("ffmpeg")), "ffmpeg binary")
+	ffprobe := flag.String("ffprobe", env("LEX_FFPROBE", mediaTool("ffprobe")), "ffprobe binary")
 	debugLog := flag.Bool("debug", os.Getenv("LEX_DEBUG") == "1", "verbose logging")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "check that the server on -addr answers, then exit (for container health checks)")
 	restore := flag.String("restore", "", "replace the database in -data with this backup file, then exit (stop lex first)")
 	resetUser := flag.String("reset-password", "", "set a new password for this account (asked for, or read from stdin), sign out its devices, then exit (stop lex first)")
 	flag.Parse()
+	if flag.NArg() > 0 {
+		if flag.NFlag() > 0 {
+			fmt.Fprintln(os.Stderr, "Use server flags or a command separately. See lex help.")
+			os.Exit(2)
+		}
+		if err := runCommand(flag.Args()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *showVersion {
 		fmt.Println("lex", version)
 		return

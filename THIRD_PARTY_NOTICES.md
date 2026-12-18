@@ -1,5 +1,18 @@
 # Third-party notices
 
+## Linux release archives
+
+The separate FFmpeg and FFprobe executables use FFmpeg 9.1 built with
+`--enable-gpl` and x264. The Raspberry Pi build includes changes from
+[Pi FFmpeg](https://github.com/jc-kynesim/rpi-ffmpeg/commit/3d2e4f437aa9b4895de92d1175e3bd2a525d1df1).
+See `licenses/` in each download for FFmpeg and library notices. The matching
+`-sources.tar.gz` release asset contains the FFmpeg tree before configuration,
+the Debian source packages for bundled libraries and the build scripts.
+To rebuild from the tagged Lex checkout with Docker Buildx and ARM64
+emulation, run `COMMIT=$(git rev-parse --short HEAD) bash scripts/linux-releases.sh`.
+The FFmpeg stage of the Dockerfile shows the configuration for each target.
+
+
 ## FFmpeg 9.1 (`web/static/vendor/lexaudio/`)
 
 The browser's AC-3/E-AC-3/DTS/TrueHD → AAC audio converter. `audio.wasm`
