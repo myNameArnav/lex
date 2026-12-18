@@ -195,6 +195,7 @@
 .ps-sec-h .t { flex: none; color: #fff; font-weight: 700; }
 .ps-sec-h .s.warn { color: var(--warn); } .ps-sec-h .s.bad { color: var(--bad-ink); }
 .ps-sec-h .s { flex: 1; min-width: 0; color: rgba(255,255,255,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.ps-startup .ps-sec-h .s, .p-stats .ps-startup td:first-child { white-space: normal; overflow-wrap: normal; }
 .ps-sec-b table { margin: 2px 0 6px 18px; width: calc(100% - 18px); }
 .upnext { position: absolute; right: max(24px, var(--sar)); bottom: calc(110px + var(--sab)); width: 340px; background: rgba(20,21,26,.96); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); z-index: 4; transition: bottom var(--dur-slow) var(--ease-move); }
 .upnext img { width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #111; }

@@ -401,12 +401,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .side-nav.has-ink > .ink { background: color-mix(in srgb, var(--accent-fill) 12%, transparent); }
 .side-nav.has-ink > a.active { background: none; }
 
-.startup summary { cursor: pointer; white-space: nowrap; }
-.startup > div { display: grid; grid-template-columns: minmax(7em, 1fr) auto auto; gap: 10px; font-variant-numeric: tabular-nums; }
+.session .startup summary, .history .startup summary { cursor: pointer; width: auto; white-space: normal; overflow-wrap: anywhere; }
+.startup > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .startup[open] { width: min(290px, 100%); }
 .tbl.history .h-startup { vertical-align: top; }
 @media (max-width: 700px) {
   .tbl.history .h-startup { order: 5; flex-basis: 100%; font-size: 12px; }
   .h-startup::before { content: 'Startup '; color: var(--text3); }
-  .h-startup details { display: inline-block; vertical-align: top; }
+  .h-startup details { display: inline-block; vertical-align: top; max-width: 100%; }
 }

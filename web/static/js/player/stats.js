@@ -431,7 +431,7 @@ export const stats = {
           prefs.set('statsOpen', [...now]);
           this.renderStats(this.clientStats());
         } }, h('span', { class: 'chev', html: icons.chevR }), h('span', { class: 't' }, sec.title), h('span', { class: 's' }));
-        el = { box: h('div', { class: 'ps-sec' }, btn, h('div', { id, class: 'ps-sec-b' })), btn };
+        el = { box: h('div', { class: sec.title === 'Startup' ? 'ps-sec ps-startup' : 'ps-sec' }, btn, h('div', { id, class: 'ps-sec-b' })), btn };
         this.statsSecs.set(sec.title, el);
       }
       const isOpen = open.has(sec.title);

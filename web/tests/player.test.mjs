@@ -1193,3 +1193,47 @@ test('Live TV and copied stats lose stale fps on switching to audio only', async
   assert.match(copied, /audio only/);
   assert.doesNotMatch(copied, / fps|judder|pulldown|Motion| Hz/i);
 });
+
+test('a system pause at the end cannot be undone by autoplay', async () => {
+  const f = await episodeFixture(null);
+  f.player.systemPaused = true;
+  let finished = false;
+  f.player.onMovieEnd = () => { finished = true; };
+  f.player.onEnded();
+  assert.ok(finished);
+  await f.player.playNext(true);
+  assert.equal(f.requests.length, 0);
+  await f.player.playNext();
+  assert.equal(f.requests.length, 1, 'the viewer can still choose Next');
+});
+
+test('preparation follows playlist order before credits and drops late, expired or cancelled data', async () => {
+  const g = gate();
+  const paths = [];
+  const f = await episodeFixture(async path => {
+    paths.push(path);
+    if (path.endsWith('/7')) await g.promise;
+    return episodeResponse(Number(path.split('/').pop()));
+  });
+  const next = id => ({ id, kind: 'episode' });
+  const p = f.player;
+  p.segments = [{ kind: 'credits', start: 80, end: 100 }];
+  const first = p.prepareNext(next(7), p.credits().start);
+  await p.prepareNext(next(4), 80);
+  g.release();
+  await first;
+  assert.equal(p.readyNext(4).detail.item.id, 4);
+  assert.equal(p.readyNext(7), undefined);
+  p.prepared.expires = 0;
+  assert.equal(p.readyNext(4), undefined);
+  await p.prepareNext(next(3), 80);
+  f.video.dispatchEvent(new Event('seeking'));
+  assert.equal(p.readyNext(3), undefined);
+  await p.prepareNext(next(3), 80);
+  await p.prepareNext({ id: 8, kind: 'movie' }, 80);
+  await p.prepareNext(null, 80);
+  f.navigator.connection = { saveData: true };
+  await p.prepareNext(next(2), 80);
+  assert.deepEqual(paths, ['/api/items/7', '/api/items/4', '/api/items/3']);
+  assert.equal(f.requests.length, 0);
+});

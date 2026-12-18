@@ -574,7 +574,10 @@ export class Player {
 
   async attach(start) {
     // The pause event can still be queued when a replacement plan arrives.
-    if (this.sourcePlaying && this.video.paused && !this.video.error && !this.video.ended) this.holdPause = true;
+    if (this.sourcePlaying && this.video.paused && !this.video.error && !this.video.ended) {
+      this.holdPause = true;
+      this.startup?.interrupt();
+    }
     this.teardown();
     const generation = this.attachGeneration;
     const v = this.video;

@@ -32,7 +32,7 @@ export const preparation = {
     const owner = state.me?.id;
     const t = this.video.currentTime;
     const network = /** @type {Navigator & {connection?: {saveData?: boolean, effectiveType?: string}}} */ (navigator).connection;
-    if (!owner || !prefs.get('autoplayNext') || next?.kind !== 'episode' || this.live || this.extra ||
+    if (!owner || !this.started || !prefs.get('autoplayNext') || next?.kind !== 'episode' || this.live || this.extra ||
         this.upNextDismissed || this.closed || this.stopped || this.errEl || !at || t < at - 20 ||
         network?.saveData || network?.effectiveType?.includes('2g') || navigator.onLine === false ||
         this.recovering || this.waitingSince || this.video.seeking || this.video.readyState < 3) {
@@ -41,7 +41,7 @@ export const preparation = {
     }
     const id = next.id;
     if (this.prepared && (this.prepared.id !== id || this.prepared.owner !== owner || this.prepared.expires <= performance.now())) this.discardNext();
-    if (this.video.paused || t >= at || this.attemptedNext === id || this.prepared) return;
+    if (this.video.paused || this.systemPaused || t >= at || this.attemptedNext === id || this.prepared) return;
     this.attemptedNext = id;
     const controller = new AbortController();
     const entry = this.prepared = { owner, id, controller, expires: performance.now() + 60000 };

@@ -71,7 +71,7 @@ export const upNext = {
 
   onEnded() {
     if (this.live) return this.nextProgram();
-    if (this.detail?.next && prefs.get('autoplayNext') && !this.upNextDismissed) this.playNext(true);
+    if (this.detail?.next && prefs.get('autoplayNext') && !this.upNextDismissed && !this.systemPaused && !this.holdPause) this.playNext(true);
     else this.onMovieEnd();
   },
 
@@ -108,7 +108,7 @@ export const upNext = {
   async playNext(automatic = false) {
     if (this.live) return this.switchChannel(1);
     const next = this.detail?.next;
-    if (!next || this.stopped) return;
+    if (!next || this.stopped || this.closed || (automatic && (this.systemPaused || this.holdPause))) return;
     const startup = new StartupClock(automatic ? 'autoplay' : 'next');
     const prepared = this.readyNext(next.id);
     if (this.queue) this.queue.pos++;
