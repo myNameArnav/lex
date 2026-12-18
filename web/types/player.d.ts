@@ -26,6 +26,7 @@ declare module '../static/js/player.js' {
     // State the parts keep on the player.
     menu: HTMLElement | null; // menus.js
     statsEl: HTMLElement | null; // stats.js
+    stopRefresh?: () => void;
     trick: any; // trickplay.js: the sprite sheet layout
     trickTried: number; // trickplay.js
     subTrack: TextTrack | null; // subtitles.js

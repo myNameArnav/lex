@@ -5,6 +5,7 @@
 // this.statsEl and the panel's parts, this.bufHist (buffer history for the
 // graph), this.plan / this.file / this.engine for what they report.
 
+import { motionAdvice, watchRefresh } from './motion.js';
 import { fxLabel } from '../audio-fx.js';
 import { prefs } from '../prefs.js';
 import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock, plural } from '../ui.js';
@@ -50,6 +51,19 @@ function frameRows(r, v, cs, { dropPct, dropLvl }) {
   r('Dropped', plural(cs.droppedFrames, 'frame'), `${cs.totalFrames} decoded · ${dropPct.toFixed(2)}%`, dropLvl);
 }
 
+function motionSection({ sec, sum, r }, fps, speed, hz) {
+  sec('Motion');
+  const refresh = hz === undefined ? 'Measuring…' : hz === null ? 'Unstable timing' : `≈${Math.round(hz)} Hz`;
+  const advice = motionAdvice(fps * speed, hz);
+  sum(advice ? `${refresh} · ${advice.risk.toLowerCase()} judder risk` : refresh);
+  r('Refresh', refresh, 'Browser estimate. Power saving or adaptive refresh can affect it.');
+  r('Source', fps ? `${+fps.toFixed(3)} fps` : 'Unknown', speed !== 1 ? `${speed}× playback` : '');
+  if (!advice) return;
+  r('Cadence', advice.cadence, 'Estimated at current speed');
+  r('Judder risk', advice.risk, '', advice.risk === 'Low' ? '' : 'warn');
+  r('Display', advice.tip);
+}
+
 // The Stalls and Dropped tiles, and the dropped-frames issue.
 const commonTiles = (cs, { dropPct, dropLvl }) => [
   { k: 'Stalls', v: String(cs.bufferEvents), sub: `${cs.bufferSeconds.toFixed(1)}s total`, lvl: stallsLvl(cs) },
@@ -60,6 +74,7 @@ const dropIssue = ({ dropPct, dropLvl }) => ({ lvl: dropLvl, text: `This device 
 export const stats = {
   toggleStats() {
     if (this.statsEl) {
+      this.stopRefresh?.();
       this.statsRO?.disconnect();
       this.statsEl.remove(); this.statsEl = null; prefs.set('showStats', false); this.statsChanged(); return;
     }
@@ -89,6 +104,11 @@ export const stats = {
       this.statsBody);
     this.root.appendChild(this.statsEl);
     this.statsDrag();
+    this.refreshHz = undefined;
+    this.stopRefresh = watchRefresh(hz => {
+      this.refreshHz = hz;
+      this.renderStats(this.clientStats());
+    });
     this.renderStats(this.clientStats());
     this.statsChanged();
     this.beat();
@@ -183,7 +203,8 @@ export const stats = {
     const es = this.engine ? this.engine.stats() : null;
     const j = this.lastJob;
     const t = v.currentTime, d = this.duration(), method = METHOD_LABEL[p.method];
-    const { list: sections, sec, sum, r } = sectionList();
+    const panel = sectionList();
+    const { list: sections, sec, sum, r } = panel;
 
     // Health. A short buffer is fine once the rest of the file is in it.
     const needMore = d - t - cs.bufferAhead > 1;
@@ -248,6 +269,7 @@ export const stats = {
     r('Output', copied(p.videoOut));
     if (p.method !== 'direct' && p.mime) r('MIME', p.mime, '', '', p.mime);
     frameRows(r, v, cs, hl);
+    if (vs) motionSection(panel, vs.frameRate, v.playbackRate, this.refreshHz);
 
     sec('Audio');
     if (as) sum(`${as.codec.toUpperCase()} ${channelName(as.channels)} → ${p.audioOut && / \(copy\)$/.test(p.audioOut) ? 'copied' : (p.audioOut || 'none')}`);
@@ -293,7 +315,8 @@ export const stats = {
   // server's answers come from pollStreamInfo.
   streamStatsModel(cs) {
     const live = this.live, v = this.video, si = this.streamInfo || {};
-    const { list: sections, sec, sum, r } = sectionList();
+    const panel = sectionList();
+    const { list: sections, sec, sum, r } = panel;
     const name = (c) => ({ h264: 'H.264', hevc: 'HEVC', mpeg2video: 'MPEG-2', aac: 'AAC', mp2: 'MP2', ac3: 'AC-3', eac3: 'E-AC-3', mp3: 'MP3' })[c] || (c || '').toUpperCase();
 
     // A live buffer is a few seconds by nature: only nearly empty is a warning.
@@ -327,6 +350,7 @@ export const stats = {
       r('Output', si.convert ? 'H.264, converted on the server' : 'copied', si.convert ? 'takes server CPU' : '');
     } else if (si.audio) r('Source', 'none', 'audio only');
     frameRows(r, v, cs, hl);
+    if (si.video && !si.interlaced) motionSection(panel, si.fps, v.playbackRate, this.refreshHz);
 
     sec('Audio');
     if (si.audio) {

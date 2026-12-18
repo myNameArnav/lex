@@ -1324,6 +1324,7 @@ export class Player {
   close({ fromHistory = false, keepHistory = false } = {}) {
     if (this.closed) return;
     this.closed = true;
+    this.stopRefresh?.();
     window.removeEventListener('popstate', this.onPop);
     if (!fromHistory && !keepHistory && history.state?.lexPlayer) history.back();
     this.sendStop();
