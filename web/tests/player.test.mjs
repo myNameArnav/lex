@@ -1054,3 +1054,17 @@ test('a native pause while a replacement plan is pending survives attach', async
   await f.video.play();
   assert.equal(f.video.paused, false);
 });
+
+test('video details report fractional source fps once, independent of speed', async () => {
+  const { player, stream } = await hdrFixture();
+  player.video.playbackRate = 1.5;
+  for (const fps of [23.976, 24, undefined]) {
+    stream.frameRate = fps;
+    const output = JSON.stringify(player.statsModel({ bufferAhead: 20, bufferSeconds: 0, bufferEvents: 0, droppedFrames: 2, totalFrames: 100 }));
+    assert.equal(output.split(' fps').length - 1, fps ? 1 : 0);
+    if (fps) assert.ok(output.includes(fps + ' fps'));
+    assert.match(output, /1.5x/);
+    assert.match(output, /Dropped/);
+    assert.doesNotMatch(output, /judder|Motion|pulldown|Cadence| Hz/i);
+  }
+});

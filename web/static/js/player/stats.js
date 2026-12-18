@@ -5,7 +5,6 @@
 // this.statsEl and the panel's parts, this.bufHist (buffer history for the
 // graph), this.plan / this.file / this.engine for what they report.
 
-import { motionAdvice, watchRefresh } from './motion.js';
 import { fxLabel } from '../audio-fx.js';
 import { prefs } from '../prefs.js';
 import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock, plural } from '../ui.js';
@@ -51,18 +50,6 @@ function frameRows(r, v, cs, { dropPct, dropLvl }) {
   r('Dropped', plural(cs.droppedFrames, 'frame'), `${cs.totalFrames} decoded · ${dropPct.toFixed(2)}%`, dropLvl);
 }
 
-function motionSection({ sec, sum, r }, fps, speed, hz) {
-  sec('Motion');
-  const refresh = hz === undefined ? 'Measuring…' : hz === null ? 'Unstable timing' : `≈${Math.round(hz)} Hz`;
-  const advice = motionAdvice(fps * speed, hz);
-  sum(advice ? `${refresh} · ${advice.risk.toLowerCase()} judder risk` : refresh);
-  r('Refresh', refresh, 'Browser estimate. Power saving or adaptive refresh can affect it.');
-  r('Source', fps ? `${+fps.toFixed(3)} fps` : 'Unknown', speed !== 1 ? `${speed}× playback` : '');
-  if (!advice) return;
-  r('Cadence', advice.cadence, 'Estimated at current speed');
-  r('Judder risk', advice.risk, '', advice.risk === 'Low' ? '' : 'warn');
-  r('Display', advice.tip);
-}
 
 // MediaQueryList stays current when the window changes screens. Prefer the
 // video plane where available. A browser with neither query tells us nothing.
@@ -102,7 +89,6 @@ const dropIssue = ({ dropPct, dropLvl }) => ({ lvl: dropLvl, text: `This device 
 export const stats = {
   toggleStats() {
     if (this.statsEl) {
-      this.stopRefresh?.();
       this.statsRO?.disconnect();
       this.statsEl.remove(); this.statsEl = null; prefs.set('showStats', false); this.statsChanged(); return;
     }
@@ -132,11 +118,6 @@ export const stats = {
       this.statsBody);
     this.root.appendChild(this.statsEl);
     this.statsDrag();
-    this.refreshHz = undefined;
-    this.stopRefresh = watchRefresh(hz => {
-      this.refreshHz = hz;
-      this.renderStats(this.clientStats());
-    });
     this.renderStats(this.clientStats());
     this.statsChanged();
     this.beat();
@@ -293,11 +274,10 @@ export const stats = {
     sec('Video');
     if (vs) sum(`${vs.codec.toUpperCase()} ${vs.height}p → ${p.videoOut && / \(copy\)$/.test(p.videoOut) ? 'copied' : (p.videoOut || '?')}`);
     if (vs) r('Source', `${vs.codec.toUpperCase()} ${vs.profile || ''} ${vs.width}x${vs.height}`.replace(/\s+/g, ' '),
-      `${vs.frameRate ? vs.frameRate.toFixed(3).replace(/\.?0+$/, '') + 'fps · ' : ''}${vs.bitDepth || 8}-bit ${vs.hdr || 'SDR'}`);
+      `${vs.frameRate ? vs.frameRate.toFixed(3).replace(/\.?0+$/, '') + ' fps · ' : ''}${vs.bitDepth || 8}-bit ${vs.hdr || 'SDR'}`);
     r('Output', copied(p.videoOut));
     if (p.method !== 'direct' && p.mime) r('MIME', p.mime, '', '', p.mime);
     frameRows(r, v, cs, hl);
-    if (vs) motionSection(panel, vs.frameRate, v.playbackRate, this.refreshHz);
     if (vs || f.hdr || f.vcodec) hdrSection(panel, vs?.hdr || f.hdr, vs?.dvProfile);
 
     sec('Audio');
@@ -375,11 +355,10 @@ export const stats = {
     if (si.video) {
       sum(`${name(si.video)} ${si.height ? `${si.height}${si.interlaced ? 'i' : 'p'}` : ''} → ${si.convert ? 'converted' : 'copied'}`.replace(/\s+/g, ' '));
       r('Source', `${name(si.video)} ${si.videoProfile || ''} ${si.width && si.height ? `${si.width}x${si.height}` : ''}`.replace(/\s+/g, ' ').trim(),
-        [si.fps ? `${si.fps.toFixed(3).replace(/\.?0+$/, '')}fps` : '', si.interlaced ? 'interlaced' : ''].filter(Boolean).join(' · '));
+        [si.fps ? `${si.fps.toFixed(3).replace(/\.?0+$/, '')} fps` : '', si.interlaced ? 'interlaced' : ''].filter(Boolean).join(' · '));
       r('Output', si.convert ? 'H.264, converted on the server' : 'copied', si.convert ? 'takes server CPU' : '');
     } else if (si.audio) r('Source', 'none', 'audio only');
     frameRows(r, v, cs, hl);
-    if (si.video && !si.interlaced) motionSection(panel, si.fps, v.playbackRate, this.refreshHz);
     if (si.video) hdrSection(panel, si.hdr, si.dvProfile);
 
     sec('Audio');

@@ -601,6 +601,7 @@ export class Player {
   }
 
   async replan(overrides = {}) {
+    if (overrides.resume && this.video.error) this.sourcePlaying = this.holdPause = false;
     // Metadata may never arrive for an unsupported native container, so
     // currentTime is still zero even when playback was requested at a resume point.
     const t = this.video.currentTime || (!this.started && this.startPosition) || 0;
@@ -885,6 +886,7 @@ export class Player {
   // The error paused the video; Retry means play again. The item itself (or
   // the next episode) may never have loaded.
   retry() {
+    this.sourcePlaying = this.holdPause = this.systemPaused = false;
     this.hideError();
     // Live TV rejoins what's on now.
     if (this.live) { this.resetForNext(); this.tune(this.live.channelId); return; }
@@ -898,6 +900,7 @@ export class Player {
   // slots and can stop a session. Close, an error or a newer plan ends the
   // wait. slots: the server's answer, or null to ask straight away.
   waitForSlot(slots, resume) {
+    this.sourcePlaying = false;
     this.startupWatch = null;
     this.showSpinner(false);
     this.hideError();
