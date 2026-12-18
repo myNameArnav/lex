@@ -7,7 +7,7 @@ import { api, img, castImg } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile, episodeWarning } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
-import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
+import { state, titleRequests, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove, FLAGS, putFlag } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
@@ -57,9 +57,9 @@ export function extrasRow(it, extras) {
 export async function itemView(ctx, id) {
   // How it plays here is asked for alongside the title, so the verdict is
   // there when the page first draws: arriving later, it moved the Play row.
-  const compat = api(`/api/items/${id}/compat`, { method: 'POST', body: compatRequest(), signal: ctx.signal });
+  const { data, compat } = titleRequests(id, ctx.signal);
   compat.catch(() => {});
-  const d = await takeEarly(`/api/items/${id}`, ctx.signal);
+  const d = await data;
   const it = d.item;
   if (it.kind === 'season') {
     location.replace(`#/item/${it.showId}?season=${it.id}`);
