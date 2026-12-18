@@ -261,3 +261,34 @@ func TestVideoFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestStartupHistoryReopen(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []*Startup{nil, {Entry: "play", Method: "direct", Frame: 100}, {Entry: "resume", Method: "direct", Frame: 301}, {Entry: "autoplay", Method: "direct", Frame: 800, Estimated: true}, {Entry: "play", Method: "remux", Frame: 500, Interrupted: true}, {Entry: "next", Method: "remux", Frame: 707}} {
+		if err := st.AddHistory(&HistoryEntry{UserID: 1, ItemID: 1, StartedAt: now(), Method: "transcode", Startup: sample}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+	st, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rows, err := st.History(10, 0)
+	if err != nil || len(rows) != 6 || rows[5].Startup != nil || rows[0].Startup.Frame != 707 {
+		t.Fatalf("rows %v: %v", rows, err)
+	}
+	stats, err := st.PlaybackStats(7, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := stats.Startup
+	if len(g) != 3 || g[0].Median != 200.5 || g[0].P95 != 301 || g[0].Count != 2 || !g[1].Estimated || g[2].Count != 1 {
+		t.Fatalf("groups %+v", g)
+	}
+}

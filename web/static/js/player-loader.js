@@ -26,8 +26,9 @@ export function warmPlayer() {
 }
 
 export async function openPlayer(opts) {
+  const origin = performance.now();
   try {
-    return (await warmPlayer()).openPlayer(opts);
+    return (await warmPlayer()).openPlayer({ ...opts, origin });
   } catch (e) {
     toast(`Couldn’t load the player: ${e.message}`, 'error');
     return null;

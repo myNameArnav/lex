@@ -326,6 +326,10 @@ export class MseEngine {
           break;
         }
         const n = r.value.byteLength;
+        if (n && gen === this.gen && this.opts.onFirstBytes) {
+          this.opts.onFirstBytes();
+          this.opts.onFirstBytes = null;
+        }
         this.bytes += n;
         this.measure(n, performance.now() - t0);
         // Firefox can return hundreds of MB in one read after we pause

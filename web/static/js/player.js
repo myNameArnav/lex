@@ -19,6 +19,7 @@ import { END_FMT, skipIcon } from './player/format.js';
 import { pickAudio, pickSubtitle } from './player/tracks.js';
 import { retryApi } from './player/retry.js';
 import { liveTv } from './player/live-tv.js';
+import { StartupClock } from './player/startup.js';
 import { upNext } from './player/up-next.js';
 import { makeQueue, queueNext } from './player/queue.js';
 import { skipSegments } from './player/skip-segments.js';
@@ -89,7 +90,8 @@ export class Player {
   // TV channel id to tune into, and channels the list to switch through.
   // extra: the file id of one of the item's local extras (a trailer...) to
   // play instead of the item; it starts from the top and saves no progress.
-  constructor({ itemId, start = null, onClose, reuseHistory = false, shuffle = null, queue = null, channel = null, channels = [], extra = null }) {
+  constructor({ origin = performance.now(), itemId, start = null, onClose, reuseHistory = false, shuffle = null, queue = null, channel = null, channels = [], extra = null }) {
+    if (!channel) this.startup = new StartupClock('play', origin);
     this.onClose = onClose;
     this.extra = extra;
     this.queue = makeQueue({ queue, shuffle });
@@ -226,7 +228,7 @@ export class Player {
     v.addEventListener('play', () => { if (this.stopped) { v.pause(); return; } if (!v.paused) { this.sourcePlaying = true; this.systemPaused = this.holdPause = false; } this.applyFx(); this.removeEndCard(); this.watchDirectStartup(); this.playBtn.classList.add('alternate'); this.labelButton(this.playBtn, 'Pause (k)'); this.poke(); this.beat(); });
     v.addEventListener('pause', () => { if (v.paused) {
       this.startupWatch = null;
-      if (this.sourcePlaying && !v.error && !v.ended) this.holdPause = true;
+      if (this.sourcePlaying && !v.error && !v.ended) { this.holdPause = true; this.startup?.interrupt(); }
     } this.playBtn.classList.remove('alternate'); this.labelButton(this.playBtn, 'Play (k)'); this.showUI(true); this.beat(); });
     v.addEventListener('waiting', () => {
       this.showSpinner(true);
@@ -425,6 +427,7 @@ export class Player {
       // Retry resumes here even if this first plan fails before attach().
       this.started = false;
       this.startPosition = start;
+      this.startup?.details(start);
       await this.loadPlan(start);
       if (stale()) return;
       this.setupMediaSession();
@@ -532,6 +535,7 @@ export class Player {
   nativeHls() { return (this.hlsOK ??= !!this.video.canPlayType('application/vnd.apple.mpegurl')); }
 
   teardown() {
+    this.startup?.cancel?.();
     this.sourcePlaying = false;
     this.startupWatch = null;
     this.attachGeneration = (this.attachGeneration || 0) + 1;
@@ -551,6 +555,7 @@ export class Player {
     const v = this.video;
     this.started = false;
     this.startPosition = start;
+    this.startup?.observe(v, start);
     if (this.plan.hls) {
       // Native HLS (Safari, iOS, AirPlay): the playlist covers the whole file,
       // with segment N starting at N x segment length, so seek like a file.
@@ -565,6 +570,9 @@ export class Player {
       }
     } else {
       this.engine = new MseEngine(v, this.plan, {
+        onFirstBytes: () => {
+          if (generation === this.attachGeneration) this.startup?.bytes();
+        },
         forward: prefs.get('bufferAhead'),
         back: prefs.get('backBuffer'),
         onError: (msg, status, decode, rebuild) => {
@@ -592,6 +600,7 @@ export class Player {
       // has already armed a fresh startup watch on this same source.
       if (e.name === 'AbortError' && !v.paused) return;
       this.startupWatch = null;
+      if (e.name === 'NotAllowedError') this.startup?.interrupt();
       // Autoplay with sound blocked: show paused state, user clicks play.
       this.playBtn.classList.remove('alternate');
       this.showSpinner(false);
@@ -1231,9 +1240,11 @@ export class Player {
   async beat() {
     if (!this.sessionId || this.closed || !this.plan || this.stopped) return;
     const sessionId = this.sessionId;
+    const startup = this.startup?.result;
     try {
-      const r = await api('/api/playback/progress', { resume: this.resumePoint(), method: 'POST', body: { sessionId, fileId: this.file?.id, method: this.plan.method, position: this.video.currentTime, paused: this.video.paused, stats: this.clientStats() } });
+      const r = await api('/api/playback/progress', { resume: this.resumePoint(), method: 'POST', body: { sessionId, fileId: this.file?.id, method: this.plan.method, position: this.video.currentTime, paused: this.video.paused, stats: { ...this.clientStats(), startup: this.startup?.sent ? undefined : startup } } });
       if (this.closed || sessionId !== this.sessionId) return;
+      if (startup) this.startup.sent = true;
       this.lastJob = r.job || null;
       this.serverRate = r.serverRate || 0;
       this.diskWait = r.diskWait || 0;
@@ -1315,7 +1326,7 @@ export class Player {
       });
       const ms = navigator.mediaSession;
       ms.setActionHandler('play', () => this.video.play());
-      ms.setActionHandler('pause', () => { this.systemPaused = true; this.video.pause(); });
+      ms.setActionHandler('pause', () => { this.systemPaused = true; this.startup?.interrupt(); this.video.pause(); });
       ms.setActionHandler('seekbackward', this.live ? null : () => this.skip(-prefs.get('skipBack')));
       ms.setActionHandler('seekforward', this.live ? null : () => this.skip(prefs.get('skipFwd')));
       ms.setActionHandler('seekto', this.live ? null : (d) => this.seekTo(d.seekTime));

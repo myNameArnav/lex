@@ -461,3 +461,22 @@ func TestHeartbeatJobProgress(t *testing.T) {
 		t.Fatal("stale progress after encoder detached")
 	}
 }
+
+func TestStartupHeartbeatFirstValidWins(t *testing.T) {
+	m := &Manager{m: map[string]*Session{}}
+	_, err := m.Open(&Session{ID: "start", UserID: 1, ItemID: 10, Method: "direct", Extra: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := 9
+	for i, x := range []*store.Startup{{Entry: "bad", Frame: 1}, {Entry: "play", Plan: 10, Bytes: &bad, Frame: 100}, {Entry: "play", Details: 5, Plan: 2, Frame: 30}, {Entry: "next", Frame: 600001}, {Entry: "resume", Frame: 420, Method: "untrusted"}, nil, {Entry: "play", Frame: 100}} {
+		s, err := m.Heartbeat("start", 1, 0, true, ClientStats{Startup: x})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := s.Client_.Startup
+		if i < 4 && got != nil || i >= 4 && (got == nil || got.Frame != 420 || got.Method != "direct") {
+			t.Fatalf("heartbeat %d: %+v", i, got)
+		}
+	}
+}

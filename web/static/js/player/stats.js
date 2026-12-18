@@ -1,3 +1,4 @@
+import { startupLabel, startupRows } from './startup.js';
 // Stats for nerds: the panel's model (statsModel), drawing it and the
 // buffer graph, copying it, and turning it on and off.
 //
@@ -240,6 +241,13 @@ export const stats = {
     }
     r('Container', `${(f.name || '').split('.').pop()} → ${p.hls ? 'HLS' : p.method === 'direct' ? 'original file' : 'fragmented MP4'}`,
       p.hls ? p.mime : p.method === 'direct' ? 'range requests' : p.clientRemux ? 'remuxed in the browser · MSE' : 'MSE');
+
+    const startup = this.startup?.result;
+    if (startup) {
+      sec('Startup');
+      sum(startupLabel(startup));
+      for (const [name, value, delta] of startupRows(startup)) r(name, value, delta);
+    }
 
     sec('Buffer & network');
     if (es) {

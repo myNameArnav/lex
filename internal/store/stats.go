@@ -190,21 +190,22 @@ type DayStat struct {
 }
 
 type PlaybackStats struct {
-	Plays          int       `json:"plays"`
-	Hours          float64   `json:"hours"`
-	Bytes          int64     `json:"bytes"`
-	UniqueItems    int       `json:"uniqueItems"`
-	RemotePlays    int       `json:"remotePlays"`
-	BufferEvents   int       `json:"bufferEvents"`
-	BufferSeconds  float64   `json:"bufferSeconds"`
-	Methods        []Bucket  `json:"methods"`
-	Users          []Bucket  `json:"users"`
-	Clients        []Bucket  `json:"clients"`
-	TopItems       []TopItem `json:"topItems"`
-	Reasons        []Bucket  `json:"reasons"`
-	BufferByMethod []Bucket  `json:"bufferByMethod"`
-	Days           []DayStat `json:"days"`
-	Hours24        []Bucket  `json:"hoursOfDay"`
+	Startup        []StartupGroup `json:"startup"`
+	Plays          int            `json:"plays"`
+	Hours          float64        `json:"hours"`
+	Bytes          int64          `json:"bytes"`
+	UniqueItems    int            `json:"uniqueItems"`
+	RemotePlays    int            `json:"remotePlays"`
+	BufferEvents   int            `json:"bufferEvents"`
+	BufferSeconds  float64        `json:"bufferSeconds"`
+	Methods        []Bucket       `json:"methods"`
+	Users          []Bucket       `json:"users"`
+	Clients        []Bucket       `json:"clients"`
+	TopItems       []TopItem      `json:"topItems"`
+	Reasons        []Bucket       `json:"reasons"`
+	BufferByMethod []Bucket       `json:"bufferByMethod"`
+	Days           []DayStat      `json:"days"`
+	Hours24        []Bucket       `json:"hoursOfDay"`
 }
 
 // TopItem is a title in "Most watched". ID is the show or movie to link to,
@@ -298,6 +299,9 @@ func (s *Store) PlaybackStats(days, tzMinutes int) (*PlaybackStats, error) {
 		COALESCE(SUM(buffer_events),0),COALESCE(SUM(buffer_seconds),0) FROM history WHERE started_at>=?`, since).
 		Scan(&st.Plays, &st.Hours, &st.Bytes, &st.RemotePlays, &st.BufferEvents, &st.BufferSeconds)
 	if err != nil {
+		return nil, err
+	}
+	if st.Startup, err = s.startupGroups(since); err != nil {
 		return nil, err
 	}
 	if st.Methods, err = s.buckets(`SELECT method, COUNT(*), SUM(watched)/3600.0 FROM history WHERE started_at>=? GROUP BY method ORDER BY 2 DESC`, since); err != nil {
