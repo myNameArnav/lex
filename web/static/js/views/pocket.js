@@ -253,24 +253,34 @@ async function playView(d) {
   // the viewer stopped instead of offering Resume.
   const canResume = platform === 'android' && resumeAt > 0;
   let fromStart = !canResume;
-  let link = null; // { query, expires, fileId }
-
-  const fresh = () => link && link.fileId === file.id && link.expires * 1000 > Date.now() + 60_000;
-  const getLink = async () => {
-    if (fresh()) return link;
-    const r = await api(`/api/files/${file.id}/link`, { method: 'POST' });
-    link = { ...r, fileId: file.id };
-    return link;
+  // Share a prefetch with taps on the same version. A completed request
+  // must leave the pending map so expiry and failed requests can retry.
+  const links = new Map(), pending = new Map();
+  const getLink = (id) => {
+    const cached = links.get(id);
+    if (cached && cached.expires * 1000 > Date.now() + 60_000) return cached;
+    if (!pending.has(id)) {
+      const request = api(`/api/files/${id}/link`, { method: 'POST' })
+        .then((result) => { links.set(id, result); return result; })
+        .finally(() => pending.delete(id));
+      pending.set(id, request);
+    }
+    return pending.get(id);
   };
-  // Fetched ahead, so a tap opens the player at once: a page may only open
-  // another app straight from the tap.
-  let pending = null;
-  const prefetch = () => { pending = getLink(); pending.catch(() => { pending = null; }); };
-  const videoUrl = () => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${link.query}`;
-  const subUrl = (s) => `${location.origin}/api/files/${file.id}/subs/${s.index}${/ass|ssa/i.test(s.codec) ? '.ass' : '.vtt'}?${link.query}`;
+
   const ready = async () => {
-    if (fresh()) return true;
-    try { await (pending || getLink()); return true; } catch (err) { toast(err.message, 'error'); return false; }
+    const selected = file;
+    try {
+      const { query } = await getLink(selected.id);
+      if (file !== selected || !playBtn.isConnected) return null;
+      const base = `${location.origin}/api/files/${selected.id}`;
+      const video = `${base}/direct/${encodeURIComponent(selected.name || 'video.mkv')}?${query}`;
+      const subtitle = (s) => `${base}/subs/${s.index}${/ass|ssa/i.test(s.codec) ? '.ass' : '.vtt'}?${query}`;
+      return { video, subtitle };
+    } catch (err) {
+      if (file === selected && playBtn.isConnected) toast(err.message, 'error');
+      return null;
+    }
   };
 
   const copy = async (text, what) => {
@@ -282,14 +292,15 @@ async function playView(d) {
   // share it (to VLC, Infuse, ...); a computer copies the link.
   const playBtn = h('button', { class: 'btn primary lg pk-go', type: 'button' });
   playBtn.addEventListener('click', async () => {
-    if (!(await ready())) return;
+    const link = await ready();
+    if (!link) return;
     const fullTitle = it.kind === 'episode' ? `${title} – ${sub}` : title;
-    if (platform === 'android') { location.href = playIntent({ video: videoUrl(), title: fullTitle, start: fromStart ? 0 : resumeAt }); return; }
+    if (platform === 'android') { location.href = playIntent({ video: link.video, title: fullTitle, start: fromStart ? 0 : resumeAt }); return; }
     if (platform === 'ios' && navigator.share) {
-      try { await navigator.share({ title: fullTitle, url: videoUrl() }); } catch (err) { if (err.name !== 'AbortError') toast(err.message, 'error'); }
+      try { await navigator.share({ title: fullTitle, url: link.video }); } catch (err) { if (err.name !== 'AbortError') toast(err.message, 'error'); }
       return;
     }
-    copy(videoUrl(), 'Video link');
+    copy(link.video, 'Video link');
   });
 
   const fields = h('div', { class: 'pk-fields' });
@@ -314,12 +325,13 @@ async function playView(d) {
     const sidecars = sidecarSubs(file);
     const subBtn = sidecars.length ? h('button', { class: 'btn', type: 'button', onclick: async (e) => {
       const btn = e.currentTarget;
-      if (!(await ready())) return;
-      if (sidecars.length === 1) { copy(subUrl(sidecars[0]), 'Subtitle link'); return; }
-      popupMenu(btn, sidecars.map((s) => ({ label: subLabel(s), onClick: () => copy(subUrl(s), 'Subtitle link') })));
+      const link = await ready();
+      if (!link) return;
+      if (sidecars.length === 1) { copy(link.subtitle(sidecars[0]), 'Subtitle link'); return; }
+      popupMenu(btn, sidecars.map((s) => ({ label: subLabel(s), onClick: () => copy(link.subtitle(s), 'Subtitle link') })));
     } }, h('span', { html: icons.cc }), ' Subtitle file') : null;
     actions.replaceChildren(...[platform === 'other' ? null : copyBtn, subBtn, watchedBtn].filter(Boolean));
-    if (!fresh()) prefetch();
+    Promise.resolve(getLink(file.id)).catch(() => {});
   };
 
   let played = !!ud?.played;
@@ -330,7 +342,7 @@ async function playView(d) {
     try { await api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }); played = !played; setWatchedLabel(); toast(played ? 'Marked watched' : 'Marked unwatched'); }
     catch (err) { toast(err.message, 'error'); }
   };
-  const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await ready()) copy(videoUrl(), 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
+  const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const link = await ready(); if (link) copy(link.video, 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
   build();
 
   const nav = it.kind === 'episode' ? h('div', { class: 'pk-prevnext' },
