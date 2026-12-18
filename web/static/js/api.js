@@ -99,6 +99,13 @@ export function img(item, kind = 'poster', w = 320) {
   return `/api/items/${item.id}/image/${kind}?w=${w}&v=${item.updatedAt || 0}`;
 }
 
+// Use the same URL for speculative and visible hero art. Limit high-DPI
+// phones to 1.5x for this full-bleed background.
+export function backdropURL(item) {
+  const pixels = window.innerWidth * Math.min(window.devicePixelRatio || 1, 1.5);
+  return img(item, 'backdrop', pixels <= 640 ? 640 : pixels <= 960 ? 960 : 1280);
+}
+
 // Cast indices refer to the stored, unfiltered cast list; no remote URL is sent by the browser.
 /** @param {{ id: number, updatedAt?: number }} item */
 export function castImg(item, index, w = 160) {

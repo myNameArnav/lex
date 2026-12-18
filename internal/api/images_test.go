@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	"image/jpeg"
 	"image/png"
 	"math/rand/v2"
 	"net/http"
@@ -195,7 +196,7 @@ func TestResizedFormatFollowsAccept(t *testing.T) {
 		}
 	}
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, src); err != nil {
+	if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&encoded, src); err != nil {
 		t.Fatal(err)
 	}
 	poster := filepath.Join(t.TempDir(), "poster.png")
@@ -325,4 +326,40 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+func TestNativeSizeWebP(t *testing.T) {
+	s := &Server{Images: meta.NewImageCache(t.TempDir()), resizeSem: make(chan struct{}, 1)}
+	src := filepath.Join(s.Images.Dir, "backdrop.jpg")
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 160, 90)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, width := range []int{160, 320} {
+		path, err := s.resized(src, width, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || format != "webp" || cfg.Width != 160 || cfg.Height != 90 || len(data) >= buf.Len() {
+			t.Fatalf("width %d: %s %dx%d, %d bytes: %v", width, format, cfg.Width, cfg.Height, len(data), err)
+		}
+		// An older cached variant can also be larger than the source.
+		if err := os.WriteFile(path, make([]byte, buf.Len()+1), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.resized(src, width, true); err != nil || got != src {
+			t.Fatalf("larger cached variant: %q, %v", got, err)
+		}
+	}
+	if got, err := s.resized(src, 160, false); err != nil || got != src {
+		t.Fatalf("JPEG fallback: %q, %v", got, err)
+	}
 }

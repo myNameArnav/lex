@@ -69,6 +69,7 @@ type Server struct {
 	loginFail map[string]*failWindow
 	thumbSem  chan struct{}
 	resizeSem chan struct{}
+	artQueue  chan string
 	live      restreams // live channels being fetched
 	// Files whose subtitle prefetch waits for their SSD cache copy
 	// (prefetchSubs).
@@ -112,6 +113,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	s.loginFail = map[string]*failWindow{}
 	s.thumbSem = make(chan struct{}, 1)
 	s.resizeSem = make(chan struct{}, 2)
+	s.artQueue = make(chan string, 64)
 	if s.TV == nil {
 		s.TV = tv.New(s.St)
 	}

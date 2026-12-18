@@ -239,17 +239,29 @@ func NewImageCache(dir string) *ImageCache {
 	return &ImageCache{Dir: dir}
 }
 
-// Fetch downloads url (if not cached) and returns a "cache:<name>" reference.
-func (c *ImageCache) Fetch(ctx context.Context, url string) (string, error) {
-	if url == "" {
-		return "", nil
-	}
+func imageName(url string) string {
 	h := sha1.Sum([]byte(url))
 	ext := strings.ToLower(filepath.Ext(strings.SplitN(url, "?", 2)[0]))
 	if ext != ".png" && ext != ".webp" {
 		ext = ".jpg"
 	}
-	name := hex.EncodeToString(h[:10]) + ext
+	return hex.EncodeToString(h[:10]) + ext
+}
+
+// CachedPath resolves remote artwork without starting a download.
+func (c *ImageCache) CachedPath(ref string) string {
+	if url, ok := strings.CutPrefix(ref, "url:"); ok {
+		return filepath.Join(c.Dir, imageName(url))
+	}
+	return c.Path(ref)
+}
+
+// Fetch downloads url (if not cached) and returns a "cache:<name>" reference.
+func (c *ImageCache) Fetch(ctx context.Context, url string) (string, error) {
+	if url == "" {
+		return "", nil
+	}
+	name := imageName(url)
 	dst := filepath.Join(c.Dir, name)
 	if _, err := os.Stat(dst); err == nil {
 		return "cache:" + name, nil

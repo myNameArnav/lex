@@ -218,6 +218,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go srv.WarmBackdrops(ctx)
 
 	// Zero-config metadata: use a local Radarr as a TMDB source if present.
 	if c := st.Config(); c.RadarrURL == "" && !c.RadarrDetectDone {
