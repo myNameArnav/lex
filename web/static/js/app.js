@@ -2,6 +2,7 @@ import { applyTheme, applyFont } from './theme.js';
 import { prefs } from './prefs.js';
 import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
 import { api } from './api.js';
+import { installRecovery } from './recovery.js';
 import { opensPocket } from './play-links.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
@@ -59,12 +60,7 @@ window.addEventListener('lex:unauthorized', () => {
   renderAuth(false, 'Your session ended. Sign in again to continue.');
 });
 
-// The service worker (sw.js) shows a "Can't reach your Lex server" page
-// instead of a browser error when the installed app opens offline. Browsers
-// only allow it in a secure context (HTTPS or localhost).
-if ('serviceWorker' in navigator && window.isSecureContext) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }, { once: true });
-}
+installRecovery(isPlayerOpen, toast);
 
 // What boot needs comes in one round trip instead of one after another: the
 // requests don't depend on each other, and on a remote link each costs as
@@ -101,7 +97,7 @@ function signedIn(me) {
   applyFont();
 }
 
-async function boot() {
+async function boot(autoRetry = true) {
   try {
     const infoReq = api('/api/public/info', { timeout: GIVE_UP_MS });
     const meReq = api('/api/me', { timeout: GIVE_UP_MS });
@@ -121,9 +117,12 @@ async function boot() {
     early.clear();
     if (e.status === 401) return renderAuth(false);
     const down = e.status === 0 || e.status >= 502;
+    if (down && autoRetry) window.addEventListener('lex:reconnected', () => {
+      if (app.querySelector('[data-boot-retry]')) boot(false);
+    }, { once: true });
     clear(app).appendChild(h('main', { id: 'main' }, emptyState({
       title: down ? 'Can’t reach lex' : 'Couldn’t start lex', text: down ? 'It may be restarting. Try again in a moment.' : e.message, alert: true,
-      actions: [h('button', { class: 'btn primary', onclick: () => { clear(app).appendChild(spinner()); boot(); } }, 'Try again')],
+      actions: [h('button', { class: 'btn primary', dataset: { bootRetry: '1' }, onclick: () => { clear(app).appendChild(spinner()); boot(); } }, 'Try again')],
     })));
   }
 }

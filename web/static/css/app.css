@@ -245,7 +245,7 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
 .warn { color: var(--warn); }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ellipsis:has(> a) { padding: 5px; margin: -5px; }
-.stale { opacity: .55; transition: opacity .2s; }
+.stale { opacity: .55; transition: opacity var(--dur-base) var(--ease-out); }
 .stale-banner { margin: 0 0 14px; color: var(--warn); font-weight: 600; }
 /* Warnings carry the alert-triangle, so colour isn't the only sign. */
 .warn-ic { display: inline-flex; gap: 6px; align-items: baseline; }
@@ -262,7 +262,7 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   height: 38px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg3); cursor: pointer; font-weight: 600; white-space: nowrap;
-  transition: background .15s, border-color .15s, transform .05s;
+  transition: background var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), transform var(--dur-quick) var(--ease-out);
 }
 .btn:hover { background: var(--bg4); }
 .btn:active { transform: translateY(1px); }
@@ -287,7 +287,7 @@ main:focus, h1[tabindex='-1']:focus { outline: none; }
 
 input[type=text], input[type=password], input[type=number], input[type=search], input[type=time], select, textarea {
   background: var(--bg2); border: 1px solid var(--line-strong); border-radius: 8px; height: 38px; padding: 0 12px;
-  min-width: 0; transition: border-color .15s;
+  min-width: 0; transition: border-color var(--dur-base) var(--ease-out);
 }
 textarea { height: auto; padding: 10px 12px; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
@@ -302,13 +302,13 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 
 .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch i { position: absolute; inset: 0; background: var(--bg4); border-radius: 22px; transition: .2s; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.switch i { position: absolute; inset: 0; background: var(--bg4); border-radius: 22px; transition: all var(--dur-base) var(--ease-out); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .switch i::before { content: ""; position: absolute; inset: 3px 21px 3px 3px; background: #fff; border-radius: 9px; }
 .switch input:checked + i { background: var(--accent-fill); box-shadow: none; }
 .switch input:checked + i::before { left: 21px; right: 3px; }
 /* The leading edge moves first in either direction. */
 @media (prefers-reduced-motion: no-preference) {
-  .switch i::before { transition: left 150ms var(--ease-move), right 150ms var(--ease-move) 24ms; }
+  .switch i::before { transition: left var(--dur-slow) var(--ease-move), right var(--dur-slow) var(--ease-move) 24ms; }
   .switch input:checked + i::before { transition-delay: 24ms, 0ms; }
 }
 .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -414,7 +414,7 @@ main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
 .shelf-track > * { scroll-snap-align: start; }
 .shelf-arrow {
   position: absolute; top: 0; bottom: 12px; width: 44px; border: none; cursor: pointer; z-index: 2; color: var(--text);
-  background: linear-gradient(to right, rgba(var(--bg-rgb),.95), rgba(var(--bg-rgb),0)); opacity: 0; transition: opacity .2s;
+  background: linear-gradient(to right, rgba(var(--bg-rgb),.95), rgba(var(--bg-rgb),0)); opacity: 0; transition: opacity var(--dur-base) var(--ease-out);
 }
 .shelf-arrow.right { right: 0; background: linear-gradient(to left, rgba(var(--bg-rgb),.95), rgba(var(--bg-rgb),0)); }
 .shelf-arrow.left { left: 0; }
@@ -425,24 +425,24 @@ main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
 .card { width: var(--poster-w); flex: none; cursor: pointer; position: relative; }
 .card .art {
   position: relative; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--bg3);
-  box-shadow: 0 4px 14px rgba(0,0,0,.35); transition: transform .18s, box-shadow .18s;
+  box-shadow: 0 4px 14px rgba(0,0,0,.35); transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }
 .card.land { width: var(--land-w); }
 .card.land .art { aspect-ratio: 16 / 9; }
-.card .art img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
+.card .art img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 /* A delayed, finite sweep keeps cached art quiet and leaves failed titles readable.
    lazyImg removes failed images, so the placeholder returns to its plain state. */
 @media (prefers-reduced-motion: no-preference) {
   :is(.card .art, .hero-poster) > .ph:has(+ img:not(.loaded)) {
     background-image: linear-gradient(105deg, transparent 35%, var(--hover-strong) 50%, transparent 65%);
     background-size: 300% 100%;
-    animation: art-loading 1.2s ease-in-out 180ms 3;
+    animation: art-loading 1.2s ease-in-out var(--dur-base) 3;
   }
 }
 @keyframes art-loading { from { background-position: 100% 0 } to { background-position: 0 0 } }
 .card .art img.loaded, .hero-poster img.loaded { opacity: 1; }
 .card .art .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--text3); font-weight: 700; font-size: 15px; background: var(--ph); }
-.card .play-hover { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(0,0,0,.35); opacity: 0; transition: opacity .2s; }
+.card .play-hover { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(0,0,0,.35); opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 .card .play-hover span { width: 52px; height: 52px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); display: grid; place-items: center; }
 .card .play-hover svg { width: 26px; height: 26px; }
 .card.land .art { display: block; width: 100%; border: 0; padding: 0; color: inherit; cursor: pointer; }
@@ -573,14 +573,14 @@ a.az:focus-visible { outline-offset: 0; }
 /* ---------- detail ---------- */
 .hero { position: relative; min-height: 560px; margin-top: calc(-1 * var(--top)); padding-top: var(--top); }
 .hero-bg { position: absolute; inset: 0; overflow: hidden; }
-.hero-bg img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; opacity: 0; transition: opacity .5s; }
+.hero-bg img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; opacity: 0; transition: opacity var(--dur-quick) var(--ease-out); }
 .hero-bg img.loaded { opacity: .55; }
 .hero-bg img.blur { filter: blur(40px) saturate(1.3); transform: scale(1.2); }
 .hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(var(--bg-rgb),.97) 0%, rgba(var(--bg-rgb),.88) 45%, rgba(var(--bg-rgb),.35) 100%), linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb),0) 45%); }
 .hero-inner { position: relative; display: flex; gap: 36px; padding: 48px 34px 30px; align-items: flex-start; }
 .hero-poster { width: 260px; flex: none; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); aspect-ratio: 2/3; background: var(--bg3); }
 .hero-poster.land { width: 420px; aspect-ratio: 16/9; }
-.hero-poster img { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); width: 100%; height: 100%; object-fit: cover; }
+.hero-poster img { opacity: 0; transition: opacity var(--dur-base) var(--ease-out);; width: 100%; height: 100%; object-fit: cover; }
 .hero-info { flex: 1; min-width: 0; max-width: 860px; }
 .hero-info h1 { font-size: 40px; line-height: 1.1; margin: 4px 0 8px; letter-spacing: -.025em; font-weight: 800; }
 .hero-info .kicker { color: var(--accent); font-weight: 700; font-size: 14px; }
@@ -589,7 +589,9 @@ a.az:focus-visible { outline-offset: 0; }
    warning text only when the server has to convert it or can't play it. It
    opens the reasons in a popover (.info-text). (Not .compat: that's the
    Library dashboard's two-column grid.) */
-.facts .play-tier { background: none; color: inherit; font: inherit; font-size: 12px; line-height: inherit; cursor: pointer; transition: border-color .15s; }
+.episode-compat { display: inline-flex; }
+.episode-compat > button:disabled { visibility: hidden; }
+.facts .play-tier { background: none; color: inherit; font: inherit; font-size: 12px; line-height: inherit; cursor: pointer; transition: border-color var(--dur-base) var(--ease-out); }
 .facts .play-tier:hover, .facts .play-tier.on { border-color: var(--text3); }
 .facts .play-tier[data-tier="transcode"], .facts .play-tier[data-tier="unplayable"] { color: var(--method-transcode); }
 .tier-pop p, .tier-pop ul { margin: 6px 0 0; }
@@ -655,7 +657,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .episode .art { position: relative; aspect-ratio: 16/9; border: 0; padding: 0; border-radius: 8px; overflow: hidden; background: var(--bg3); cursor: pointer; }
 .episode-info { display: block; border-radius: 4px; }
 .episode .art img { position: relative; width: 100%; height: 100%; object-fit: cover; }
-.episode .art .ep-play { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.35); opacity: 0; transition: .2s; }
+.episode .art .ep-play { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.35); opacity: 0; transition: all var(--dur-base) var(--ease-out); }
 .episode .art:focus-visible .ep-play { opacity: 1; }
 @media (hover: hover) { .episode:hover .ep-play { opacity: 1; } }
 .episode .ep-play svg { width: 40px; height: 40px; }
@@ -701,7 +703,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .lines-q { width: 100%; }
 .lines-status { margin: -6px 0 0; min-height: 1.4em; }
 .lines-list { height: min(56vh, 520px); overflow-y: auto; margin: 0 -8px; padding: 0 8px; display: grid; align-content: start; gap: 2px; }
-.lines-list[aria-busy="true"] { opacity: .6; transition: opacity .15s .15s; }
+.lines-list[aria-busy="true"] { opacity: .6; transition: opacity var(--dur-base) var(--ease-out) var(--dur-base); }
 .lines-hit { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: var(--text2); font: inherit; text-align: left; cursor: pointer; }
 .lines-hit:hover, .lines-hit:focus-visible { background: var(--hover-strong); color: var(--text); }
 .lines-at { flex: none; width: 64px; display: grid; gap: 2px; color: var(--text3); font-variant-numeric: tabular-nums; }
@@ -711,7 +713,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .lines-text { line-height: 1.4; }
 .lines-text mark { background: none; color: var(--text); font-weight: 650; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .lines-sub { font-size: 12px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lines-play { flex: none; align-self: center; width: 16px; height: 16px; color: var(--text); opacity: 0; transition: opacity .12s; }
+.lines-play { flex: none; align-self: center; width: 16px; height: 16px; color: var(--text); opacity: 0; transition: opacity var(--dur-quick) var(--ease-out); }
 .lines-play svg { width: 16px; height: 16px; }
 .lines-hit:hover .lines-play, .lines-hit:focus-visible .lines-play { opacity: 1; }
 
@@ -779,7 +781,7 @@ a.person:focus-visible { outline-offset: 2px; }
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
 /* Toasts never take taps: only an error toast's close button does. */
 .toasts { position: fixed; bottom: calc(20px + var(--sab)); left: 50%; transform: translateX(-50%); z-index: 1000; display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 24px); pointer-events: none; }
-.toast { display: flex; align-items: center; gap: 9px; max-width: min(100%, 520px); padding: 8px 16px; border-radius: 18px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, .28); animation: toast-in .24s cubic-bezier(.2, .8, .25, 1); pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 9px; max-width: min(100%, 520px); padding: 8px 16px; border-radius: 18px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, .28); animation: toast-in var(--dur-base) var(--ease-out); pointer-events: none; }
 /* An icon carries the kind: a check for done, a circled ! for a problem. */
 .toast:is(.ok, .error) { padding-left: 12px; }
 .toast .toast-ic { order: -1; flex: none; display: grid; place-items: center; }
@@ -789,7 +791,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .toast .toast-x:hover { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
 .toast .toast-x svg { width: 14px; height: 14px; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .toast { animation: fade .2s; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: fade var(--dur-base) var(--ease-out); } }
 /* Only the page's own stack: in a phone dialog it is pinned to the top. */
 body:has(.save-bar) > .toasts { bottom: calc(80px + var(--sab)); }
 /* In the player: under the title bar, clear of the seek bar and toolbar. */
@@ -878,7 +880,7 @@ select:disabled { opacity: .5; cursor: default; }
 .player video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; object-fit: contain; }
 .seek { position: relative; height: 22px; display: flex; align-items: center; cursor: pointer; margin: 0 6px 4px; touch-action: none; }
 .seek::before { content: ''; position: absolute; left: 0; right: 0; top: -10px; bottom: -4px; } /* bigger hit area, same layout */
-.seek .rail { position: absolute; left: 0; right: 0; height: 4px; border-radius: 4px; background: rgba(255,255,255,.2); transition: height .1s; overflow: hidden; }
+.seek .rail { position: absolute; left: 0; right: 0; height: 4px; border-radius: 4px; background: rgba(255,255,255,.2); transition: height var(--dur-quick) var(--ease-out); overflow: hidden; }
 .seek:hover .rail, .seek:focus-visible .rail, .seek.drag .rail { height: 6px; }
 .seek .buf { position: absolute; top: 0; bottom: 0; background: rgba(255,255,255,.35); }
 .seek .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
@@ -905,7 +907,7 @@ select:disabled { opacity: .5; cursor: default; }
 .player .p-subs {
   position: absolute; left: 5%; right: 5%; bottom: var(--sub-bottom, 10%); z-index: 2; pointer-events: none;
   font-size: calc(var(--sub-scale, 1) * clamp(16px, 3.2vh, 40px));
-  transition: bottom .25s ease;
+  transition: bottom var(--dur-slow) var(--ease-move);
 }
 .p-subs .cue { background: var(--sub-bg, rgba(0,0,0,.6)); text-shadow: var(--sub-shadow, none); padding: .08em .45em; border-radius: .2em; white-space: pre-line; max-width: 100%; }
 /* Settings: a sample line over a light half and a dark half, to check the
@@ -1118,7 +1120,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .pl-pos { width: 2ch; text-align: right; color: var(--text3); font-variant-numeric: tabular-nums; flex: none; }
 .pl-thumb { position: relative; width: 112px; aspect-ratio: 16/9; flex: none; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--bg3); cursor: pointer; }
 .pl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pl-play { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.35); color: #fff; opacity: 0; transition: opacity .2s; }
+.pl-play { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.35); color: #fff; opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 .pl-play svg { width: 26px; height: 26px; }
 .pl-thumb:hover .pl-play, .pl-thumb:focus-visible .pl-play { opacity: 1; }
 .pl-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -1143,3 +1145,14 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .edit-art-tile.poster .edit-art-pic { width: 96px; aspect-ratio: 2/3; }
 .edit-art-tile.backdrop .edit-art-pic { width: 192px; aspect-ratio: 16/9; }
 @media (max-width: 480px) { .edit-pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* Connection and update notices sit below the player and modal overlays. */
+.connection-notice {
+  position: fixed; bottom: calc(18px + var(--sab)); left: 50%; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  width: max-content; max-width: calc(100vw - 24px); padding: 10px 14px;
+  background: var(--bg2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: var(--shadow); z-index: 110; font-size: 14px;
+}
+.connection-notice span { font-weight: 600; margin-right: 6px; }
+.offline #retry-status { font-size: 14px; color: var(--text2); min-height: 1.5em; }

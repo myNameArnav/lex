@@ -26,3 +26,36 @@ test('nextLabel: movies by title, episodes of another show with the show', () =>
   assert.equal(nextLabel(ep, { kind: 'episode', showTitle: 'Show A' }, fmt), 'S1 E1 · Pilot');
   assert.equal(nextLabel(ep, { kind: 'movie', title: 'Film' }, fmt), 'Show A · S1 E1 · Pilot');
 });
+
+test('repeated shuffle responses start differently and Next follows the new order', () => {
+  const episodes = [3, 1, 2, 4].map(id => ({ id, showId: 10, season: 1, episode: id }));
+  let previous;
+  for (let n = 0; n < 20; n++) {
+    const q = makeQueue({ shuffle: episodes });
+    assert.notEqual(q.items[0].id, previous);
+    previous = q.items[0].id;
+    const ids = [previous];
+    while (queueNext(q)) {
+      ids.push(queueNext(q).id);
+      q.pos++;
+    }
+    assert.deepEqual(ids.slice().sort(), [1, 2, 3, 4]);
+    assert.notDeepEqual(ids, [1, 2, 3, 4]);
+  }
+  assert.deepEqual(episodes.map(it => it.id), [3, 1, 2, 4]);
+});
+
+test('shuffle avoids normal episode order, even across a season boundary', () => {
+  const episodes = [1, 2, 3].map(id => ({ id, showId: 11, season: id === 3 ? 2 : 1, episode: id === 3 ? 1 : id }));
+  assert.notDeepEqual(makeQueue({ shuffle: episodes }).items, episodes);
+  assert.deepEqual(makeQueue({ queue: { items: episodes } }).items, episodes);
+});
+
+test('two episodes alternate openers and a single episode still plays', () => {
+  const episodes = [1, 2].map(id => ({ id, showId: 12, season: 2, episode: id }));
+  const first = makeQueue({ shuffle: episodes });
+  const second = makeQueue({ shuffle: episodes });
+  assert.equal(first.items[0], episodes[1]);
+  assert.equal(second.items[0], episodes[0]);
+  assert.equal(makeQueue({ shuffle: [episodes[0]] }).items[0], episodes[0]);
+});

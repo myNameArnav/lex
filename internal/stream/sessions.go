@@ -502,7 +502,7 @@ func (s *Session) estimateTick(now time.Time, force bool) (float64, bool) {
 	if s.est == nil || (!force && now.Sub(s.estAt) < externalSaveEvery) {
 		return 0, false
 	}
-	pos := s.est.position(now)
+	pos := s.est.position()
 	if pos < 0 {
 		return 0, false
 	}
@@ -520,12 +520,6 @@ func (s *Session) estimateTick(now time.Time, force bool) (float64, bool) {
 // externalRewind is how far before an outside player's estimated position
 // its resume point is saved.
 const externalRewind = 5.0
-
-// playingToEnd reports whether s is an outside player that has downloaded
-// the rest of the file and, by the clock, is still playing it (m.mu held).
-func (s *Session) playingToEnd(now time.Time) bool {
-	return s.est != nil && s.est.atEOF() && s.est.position(now) < s.est.dur && now.Sub(s.est.lastWrite) < 6*time.Hour
-}
 
 // externalSaveEvery is how often an outside player's estimated position is
 // saved.
@@ -836,9 +830,7 @@ func (m *Manager) loop() {
 			}
 			// Idle sessions (no heartbeat, no open stream) expire. Paused
 			// players still heartbeat, so they survive.
-			// An outside player that has the rest of the file reads no
-			// more: its session lasts until it would have reached the end.
-			if s.active <= 0 && now.Unix()-s.LastSeen > 45 && !s.playingToEnd(now) {
+			if s.active <= 0 && now.Unix()-s.LastSeen > 45 {
 				delete(m.m, id)
 				s.end()
 				ended = append(ended, s)

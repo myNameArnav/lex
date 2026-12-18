@@ -5,7 +5,7 @@
 import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural, motionOK } from '../ui.js';
 import { api, img, castImg } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
-import { versionLabel, orderFiles, chosenFile, rememberFile } from '../versions.js';
+import { versionLabel, orderFiles, chosenFile, rememberFile, episodeWarning } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
 import { state, takeEarly, play, refreshSoft, refreshLater } from '../app.js';
 import { scroller, rove, FLAGS, putFlag } from './cards.js';
@@ -292,7 +292,7 @@ function mediaView(ctx, d, compatReq, compatNow) {
   // Play plays the version last chosen on this device (see versions.js).
   const files = orderFiles(d.files || []);
   const file = files.length ? chosenFile(it.id, files) : null;
-  const compat = file ? compatBadge(file, compatReq, compatNow) : null;
+  const compat = file ? compatBadge(file.id, compatReq, compatNow) : null;
   const info = [];
   if (isEp && d.show) {
     info.push(h('a', { class: 'kicker', href: `#/item/${d.show.id}?season=${it.parentId}` }, `${d.show.title} · Season ${it.season}`));
@@ -376,19 +376,35 @@ function versionPicker(it, files, file) {
   return h('label', { class: 'row version-pick' }, h('span', { class: 'muted small' }, parts ? `${files.length} parts` : `${files.length} versions`), sel);
 }
 
+// Reserve the chip's exact footprint while the season and verdict load.
+// Replacing the slot on episode changes isolates late responses.
+export function episodeCompat(next, signal) {
+  if (!next) return h('span', { hidden: true });
+  const label = fmtEpisode(next);
+  const slot = h('span', { class: 'episode-compat' },
+    h('button', { class: 'pill play-tier', type: 'button', disabled: true, 'aria-hidden': 'true' }, TIERS.unplayable.label));
+  api(`/api/items/${next.id}/compat`, { method: 'POST', body: compatRequest(), signal }).then(async (r) => {
+    const warning = await episodeWarning(next.id, r.files, async () =>
+      (await api(`/api/items/${next.id}`, { signal })).files || []);
+    if (!warning || signal.aborted) return;
+    const { pill, pop } = compatBadge(warning.fileId, null, r, label);
+    slot.replaceChildren(pill, pop);
+  }).catch(() => {});
+  return slot;
+}
+
 // compatBadge says how the file the Play button plays (the chosen one) plays in
 // this browser: a chip next to the resolution that opens the reasons in a
 // popover, with what would fix it when the file won't play. The chip stays
 // hidden until the server answers (req; now is its answer if it is already
 // in), and on error. The popover takes no room, so the answer arriving late
 // never moves the page.
-/** @param {fileView} file @param {Promise<any>} req @param {any} now */
-function compatBadge(file, req, now) {
+function compatBadge(fileId, req, now, episode = '') {
   const pill = h('button', { type: 'button', class: 'pill play-tier', hidden: true });
   const pop = h('div', { class: 'info-text tier-pop', popover: 'auto' });
   linkPopover(pill, pop);
   const show = (r) => {
-    const v = r.files.find((f) => f.fileId === file.id);
+    const v = r.files.find((f) => f.fileId === fileId);
     if (!v || v.tier === 'unknown') return;
     const tier = TIERS[v.tier];
     const causes = verdictCauses(v.tier, v.causes);
@@ -397,7 +413,8 @@ function compatBadge(file, req, now) {
     const why = oneCausePerKey(causes.filter((c) => !(c.kind === 'setting' && c.key === 'transcode'))).map((c) => causeLabel(c, r));
     pill.textContent = tier.label;
     pill.dataset.tier = v.tier;
-    pill.setAttribute('aria-label', `${tier.label} in this browser: why`);
+    const heading = [episode, `${tier.label} in this browser`].filter(Boolean).join(' · ');
+    pill.setAttribute('aria-label', `${heading}: why`);
     let fix = null;
     if (v.tier === 'unplayable' && off) {
       fix = state.me?.isAdmin
@@ -405,7 +422,7 @@ function compatBadge(file, req, now) {
         : h('p', null, 'Converting video is turned off on the server. Ask an admin to turn it on', codec ? ', or use another browser.' : '.');
     }
     fill(pop,
-      h('p', { class: 'tier-pop-head' }, `${tier.label} in this browser`),
+      h('p', { class: 'tier-pop-head' }, heading),
       h('p', null, tier.text),
       why.length ? h('ul', null, why.map((w) => h('li', null, w))) : null,
       fix);

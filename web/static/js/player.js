@@ -423,6 +423,7 @@ export class Player {
       this.started = false;
       this.startPosition = start;
       await this.loadPlan(start);
+      if (stale()) return;
       this.setupMediaSession();
       if (prefs.get('showStats') && !this.statsEl) this.toggleStats();
     } catch (e) {
@@ -560,8 +561,12 @@ export class Player {
       this.engine = new MseEngine(v, this.plan, {
         forward: prefs.get('bufferAhead'),
         back: prefs.get('backBuffer'),
-        onError: (msg, status, decode, rebuild) => this.onStreamError(msg, status, decode, rebuild),
-        onEvent: (event, detail) => this.logEvent(event, detail),
+        onError: (msg, status, decode, rebuild) => {
+          if (!this.closed && generation === this.attachGeneration) return this.onStreamError(msg, status, decode, rebuild);
+        },
+        onEvent: (event, detail) => {
+          if (!this.closed && generation === this.attachGeneration) this.logEvent(event, detail);
+        },
       });
       await this.engine.open(start);
     }
@@ -638,8 +643,9 @@ export class Player {
     // The server went away mid-file: that says nothing about the codec.
     if (err.code === 2) return this.recoverNetwork(); // MEDIA_ERR_NETWORK
     // A stopped session's media requests fail too; the heartbeat says why.
+    const generation = this.attachGeneration;
     await this.beat();
-    if (this.closed || this.stopped) return;
+    if (this.closed || this.stopped || generation !== this.attachGeneration) return;
     // MEDIA_ERR_SRC_NOT_SUPPORTED on direct play, or decode errors: fall back.
     await this.fallback(`${this.plan.method} failed (${err.message || 'media error ' + err.code})`);
   }
@@ -662,10 +668,12 @@ export class Player {
   // Direct/HLS playback waiting on data: a quick check tells a server outage
   // (reconnect now) from a slow network (just keep waiting).
   async probeServer() {
+    const generation = this.attachGeneration;
     this.lastProbe = performance.now();
     try {
       await api('/api/public/info');
     } catch (e) {
+      if (generation !== this.attachGeneration) return;
       if (e.name !== 'AbortError' && [0, 502, 503, 504].includes(e.status) && this.waitingSince) this.recoverNetwork();
     }
   }
@@ -1205,15 +1213,17 @@ export class Player {
 
   async beat() {
     if (!this.sessionId || this.closed || !this.plan || this.stopped) return;
+    const sessionId = this.sessionId;
     try {
-      const r = await api('/api/playback/progress', { method: 'POST', body: { sessionId: this.sessionId, fileId: this.file?.id, method: this.plan.method, position: this.video.currentTime, paused: this.video.paused, stats: this.clientStats() } });
+      const r = await api('/api/playback/progress', { method: 'POST', body: { sessionId, fileId: this.file?.id, method: this.plan.method, position: this.video.currentTime, paused: this.video.paused, stats: this.clientStats() } });
+      if (this.closed || sessionId !== this.sessionId) return;
       this.lastJob = r.job || null;
       this.serverRate = r.serverRate || 0;
       this.diskWait = r.diskWait || 0;
       this.host = r.host || [];
       this.load = r.load || null;
     } catch (e) {
-      if (e.status === 410) this.stopByServer(e.message);
+      if (!this.closed && sessionId === this.sessionId && e.status === 410) this.stopByServer(e.message);
     }
   }
 
@@ -1244,8 +1254,18 @@ export class Player {
     this.cancelUpNext(false);
     this.removeEndCard();
     this.sendStop();
+    // Invalidate old requests now, before the next item or channel loads.
+    this.startGen = (this.startGen || 0) + 1;
+    this.planGeneration = (this.planGeneration || 0) + 1;
     this.stopSent = false;
     this.sessionId = null;
+    this.plan = null;
+    this.waitingSince = 0;
+    this.lastJob = null;
+    this.serverRate = this.diskWait = 0;
+    this.host = [];
+    this.load = null;
+    this.bufHist = [];
     this.upNextShown = false;
     this.chaptersDrawn = false;
     this.segments = [];

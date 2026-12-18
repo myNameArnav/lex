@@ -52,3 +52,19 @@ test('an unreadable version gives way to a readable one', () => {
   // The parts of a split film aren't alternatives: part 1 still comes first.
   assert.equal(chosenFile(21, [f(3, { part: 1, unreadable: true }), f(4, { part: 2 })]).id, 3);
 });
+
+test('the show warning follows the playable version selected for the episode', async () => {
+  const { episodeWarning } = await import('../static/js/versions.js');
+  const bad = { fileId: 21, tier: 'unplayable' };
+  const ok = { fileId: 22, tier: 'direct' };
+  const unexpected = () => assert.fail('unnecessary episode request');
+  assert.equal(await episodeWarning(90, [bad], unexpected), bad);
+  assert.equal(await episodeWarning(90, [ok], unexpected), null);
+  assert.equal(await episodeWarning(90, [], unexpected), null);
+  const files = [f(21), f(22)];
+  assert.equal(await episodeWarning(90, [bad, ok], () => files), bad);
+  rememberFile(90, 22, files);
+  assert.equal(await episodeWarning(90, [bad, ok], () => files), null);
+  files[1].unreadable = true;
+  assert.equal(await episodeWarning(90, [bad, ok], () => files), bad);
+});

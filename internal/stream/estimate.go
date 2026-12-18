@@ -11,9 +11,8 @@ import "time"
 //   - clock: it can't be further than where it last seeked to plus the time
 //     it has been playing since. A playing player keeps reading (to keep its
 //     buffer full); a paused or closed one stops. So only time while data is
-//     flowing counts, up to the last write. Once it has the
-//     rest of the file there is nothing left to read, so from then on the
-//     clock runs on its own (see atEOF).
+//     flowing counts, up to the last write. Even at EOF, a full cache tells
+//     us nothing about whether the viewer kept watching.
 //
 // A read counts as playback (a "run") only once it has delivered a few
 // seconds' worth: players open a file by reading its header and index (the
@@ -54,9 +53,6 @@ func newReadEstimate(size int64, dur float64) *readEstimate {
 	}
 	return &readEstimate{size: size, dur: dur}
 }
-
-// atEOF reports whether the current run has sent the end of the file.
-func (e *readEstimate) atEOF() bool { return e.run && e.runEnd >= e.size }
 
 // posOf maps a byte offset to a time, assuming a steady bitrate.
 func (e *readEstimate) posOf(off int64) float64 {
@@ -107,20 +103,10 @@ func (e *readEstimate) wrote(r *readTracker, n int64, now time.Time) {
 	e.runEnd = max(e.runEnd, end)
 }
 
-// position is the estimated playback position at now, or -1 before any
-// playback. It stays at the last read: a player that stops reading has
-// paused or quit, and resuming a little early beats resuming past the point
-// left off. Only once the player has the rest of the file (atEOF), when
-// there is nothing left to read, does the clock run on its own.
-func (e *readEstimate) position(now time.Time) float64 {
+// position is the estimate at the last write, or -1 before any playback.
+func (e *readEstimate) position() float64 {
 	if !e.run {
 		return -1
 	}
-	gap := 0.0
-	if e.atEOF() {
-		// Stopping within the player's buffer of the end can read as
-		// finishing.
-		gap = max(now.Sub(e.lastWrite).Seconds(), 0)
-	}
-	return min(e.anchorPos+e.flow+gap, e.posOf(e.runEnd))
+	return min(e.anchorPos+e.flow, e.posOf(e.runEnd))
 }

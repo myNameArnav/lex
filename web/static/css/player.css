@@ -3,22 +3,22 @@
 /* PGS subtitles (pgs.js): drawn over the picture, sized like the video. */
 .player .p-pgs { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .player.hide-ui { cursor: none; }
-.player .shade-top, .player .shade-bot { position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity .3s; }
+.player .shade-top, .player .shade-bot { position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-out); }
 .player .shade-top { top: 0; height: 140px; background: linear-gradient(to bottom, rgba(0,0,0,.75), transparent); }
 .player .shade-bot { bottom: 0; height: 200px; background: linear-gradient(to top, rgba(0,0,0,.85), transparent); }
-.player .p-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: max(16px, var(--sat)) max(20px, var(--sar)) 16px max(20px, var(--sal)); transition: opacity .3s; }
+.player .p-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: max(16px, var(--sat)) max(20px, var(--sar)) 16px max(20px, var(--sal)); transition: opacity var(--dur-base) var(--ease-out); }
 .player .p-title { min-width: 0; }
 .player .p-time, .player .p-ends, .player .p-title { text-shadow: 0 1px 2px rgba(0,0,0,.8); }
 .player .p-title b { display: block; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player .p-title span { color: rgba(255,255,255,.7); font-size: 13.5px; }
-.player .p-bot { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 max(20px, var(--sar)) max(14px, var(--sab)) max(20px, var(--sal)); transition: opacity .3s; }
+.player .p-bot { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 max(20px, var(--sar)) max(14px, var(--sab)) max(20px, var(--sal)); transition: opacity var(--dur-base) var(--ease-out); }
 .player.hide-ui .p-top, .player.hide-ui .p-bot, .player.hide-ui .shade-top, .player.hide-ui .shade-bot { opacity: 0; pointer-events: none; }
 .pbtn { background: none; border: none; color: #fff; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; position: relative; }
 @media (hover: hover) { .pbtn:hover { background: rgba(255,255,255,.12); } }
 .pbtn svg { width: 24px; height: 24px; }
 .pbtn.big svg { width: 30px; height: 30px; }
 /* Stack both glyphs so rapid reversals crossfade from the current frame. */
-.pbtn.swap-icon > svg { grid-area: 1 / 1; transition: opacity 90ms, transform 90ms var(--ease-out); }
+.pbtn.swap-icon > svg { grid-area: 1 / 1; transition: opacity var(--dur-quick) var(--ease-out), transform var(--dur-quick) var(--ease-out); }
 .pbtn.swap-icon:not(.alternate) > svg:last-child,
 .pbtn.swap-icon.alternate > svg:first-child { opacity: 0; transform: scale(.8); }
 .pbtn:disabled { opacity: .35; }
@@ -36,11 +36,11 @@
 .p-method { font: inherit; font-size: 12px; font-weight: 600; padding: 3px 7px; border: 0; border-radius: 4px; background: rgba(255,255,255,.12); color: inherit; cursor: pointer; margin-right: 6px; }
 .p-method:empty { display: none; }
 .p-method.direct { color: var(--method-direct); } .p-method.remux { color: var(--method-remux); } .p-method.transcode { color: var(--method-transcode); }
-.seek .knob { position: absolute; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(242,179,61,.25); transform: scale(0); transition: transform .1s; }
+.seek .knob { position: absolute; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(242,179,61,.25); transform: scale(0); transition: transform var(--dur-quick) var(--ease-out); }
 .seek:hover .knob, .seek:focus-visible .knob, .seek.drag .knob { transform: scale(1); }
 .seek .chap { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0,0,0,.7); }
 .vol { display: flex; align-items: center; flex-direction: row-reverse; } /* the slider opens to the left: the button stays under the cursor */
-.vol input { width: 0; opacity: 0; transition: width .2s, opacity .2s; accent-color: var(--accent); }
+.vol input { width: 0; opacity: 0; transition: width var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); accent-color: var(--accent); }
 .vol:hover input, .vol input:focus { width: 90px; opacity: 1; margin-right: 6px; }
 .p-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .p-center > * { grid-area: 1 / 1; } /* spinner, flashes and messages overlap */
@@ -68,9 +68,9 @@
 /* The raw text opens as a popover under Details, so the dialog doesn't move. */
 .p-error .p-err-details p { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 40px)); margin: 0; padding: 10px 12px; text-align: left; background: rgb(24,25,30); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,.55); color: rgba(255,255,255,.75); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .p-error .p-err-details p::before { content: ''; position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; margin-left: -5px; background: rgb(24,25,30); border: solid rgba(255,255,255,.12); border-width: 1px 0 0 1px; transform: rotate(45deg); }
-.p-menu { position: absolute; right: max(20px, var(--sar)); bottom: calc(90px + var(--sab)); width: 320px; max-height: min(70vh, calc(100% - 120px - var(--sab))); overflow: auto; overscroll-behavior: contain; background: rgba(24,25,30,.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.55), 0 0 0 100vmax rgb(0 0 0 / 18%); padding: 0 6px 6px; /* no top padding: scrolled rows can't show above the sticky header */ z-index: 4; font-size: 14px; animation: pm-in .14s ease-out; }
+.p-menu { position: absolute; right: max(20px, var(--sar)); bottom: calc(90px + var(--sab)); width: 320px; max-height: min(70vh, calc(100% - 120px - var(--sab))); overflow: auto; overscroll-behavior: contain; background: rgba(24,25,30,.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.55), 0 0 0 100vmax rgb(0 0 0 / 18%); padding: 0 6px 6px; /* no top padding: scrolled rows can't show above the sticky header */ z-index: 4; font-size: 14px; animation: pm-in var(--dur-base) var(--ease-out); }
 /* Closing: a quick fade out (menus.js removes it when this ends). */
-.p-menu.closing { animation: pm-out .1s ease-in forwards; pointer-events: none; }
+.p-menu.closing { animation: pm-out var(--dur-quick) var(--ease-in) forwards; pointer-events: none; }
 .p-menu .pm-title { padding: 16px 12px 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.6); }
 .p-menu .pm-sep { height: 1px; margin: 6px 8px; background: rgba(255,255,255,.08); }
 .p-menu .pm-row, .p-menu .pm-opt { display: flex; width: 100%; min-height: 42px; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; background: none; border: none; color: #fff; border-radius: 9px; cursor: pointer; text-align: left; font: inherit; }
@@ -114,7 +114,7 @@
 .p-menu .pm-action .ck { color: rgba(255,255,255,.5); }
 .p-menu .pm-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 4px; }
 .p-menu .pm-chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px 0 8px; border-radius: 15px; border: 1px solid rgba(255,255,255,.16); background: none; color: rgba(255,255,255,.85); font: 13px/1 inherit; cursor: pointer; }
-.p-menu .pm-chip .ck { display: inline-flex; width: 0; overflow: hidden; transition: width .12s; }
+.p-menu .pm-chip .ck { display: inline-flex; width: 0; overflow: hidden; transition: width var(--dur-quick) var(--ease-out); }
 .p-menu .pm-chip .ck svg { width: 15px; height: 15px; }
 .p-menu .pm-chip.on { border-color: var(--accent); color: #fff; background: rgba(242,179,61,.14); }
 .p-menu .pm-chip.on .ck { width: 15px; color: var(--accent); }
@@ -188,7 +188,7 @@
 .ps-secs { border-top: 1px solid rgba(255,255,255,.1); margin-top: 6px; padding-top: 2px; }
 .ps-sec-h { display: flex; align-items: center; gap: 6px; width: calc(100% + 8px); margin: 0 -4px; padding: 3px 4px; background: none; border: none; color: #fff; font: inherit; text-align: left; border-radius: 6px; cursor: pointer; }
 @media (hover: hover) { .ps-sec-h:hover { background: rgba(255,255,255,.08); } }
-.ps-sec-h .chev { flex: none; display: inline-flex; width: 12px; height: 12px; color: rgba(255,255,255,.5); transition: transform .12s; }
+.ps-sec-h .chev { flex: none; display: inline-flex; width: 12px; height: 12px; color: rgba(255,255,255,.5); transition: transform var(--dur-quick) var(--ease-out); }
 .ps-sec-h .chev svg { width: 12px; height: 12px; }
 .ps-sec.open .ps-sec-h .chev { transform: rotate(90deg); }
 /* Plain white: orange and red in the panel are kept for warnings and errors. */
@@ -196,13 +196,13 @@
 .ps-sec-h .s.warn { color: var(--warn); } .ps-sec-h .s.bad { color: var(--bad-ink); }
 .ps-sec-h .s { flex: 1; min-width: 0; color: rgba(255,255,255,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .ps-sec-b table { margin: 2px 0 6px 18px; width: calc(100% - 18px); }
-.upnext { position: absolute; right: max(24px, var(--sar)); bottom: calc(110px + var(--sab)); width: 340px; background: rgba(20,21,26,.96); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); z-index: 4; transition: bottom .3s ease; }
+.upnext { position: absolute; right: max(24px, var(--sar)); bottom: calc(110px + var(--sab)); width: 340px; background: rgba(20,21,26,.96); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); z-index: 4; transition: bottom var(--dur-slow) var(--ease-move); }
 .upnext img { width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #111; }
 .upnext .b { padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
 .upnext .row { flex-wrap: wrap; gap: 8px; }
 .player.hide-ui .upnext { bottom: calc(40px + var(--sab)); }
 .upnext.end-card { display: block; }
-.skip-intro { position: absolute; right: max(24px, var(--sar)); bottom: calc(118px + var(--sab)); z-index: 4; background: rgba(245,245,245,.95); color: #111; border-color: transparent; height: 44px; padding: 0 18px; font-size: 15px; box-shadow: var(--shadow); transition: bottom .3s ease, background .15s, border-color .15s, transform .05s; }
+.skip-intro { position: absolute; right: max(24px, var(--sar)); bottom: calc(118px + var(--sab)); z-index: 4; background: rgba(245,245,245,.95); color: #111; border-color: transparent; height: 44px; padding: 0 18px; font-size: 15px; box-shadow: var(--shadow); transition: bottom var(--dur-slow) var(--ease-move), background var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), transform var(--dur-quick) var(--ease-out); }
 .skip-intro:hover { background: #fff; }
 .skip-intro span { width: 18px; display: inline-flex; }
 .player.hide-ui .skip-intro { bottom: calc(40px + var(--sab)); }
