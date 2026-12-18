@@ -8,7 +8,7 @@ import { diskLevel } from '../static/js/buffering.js';
 
 // Run the actual Player methods with a native video whose play() stays
 // pending and never emits an error, as in the Firefox MKV startup hang.
-async function fixture({ method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, prefValues = {}, fetchImpl = null, planError = null } = {}) {
+async function fixture({ method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null } = {}) {
   let now = 0;
   let timerID = 0;
   const timers = new Map();
@@ -57,6 +57,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
         if (path.startsWith('/api/items/')) return { item: { id: 1, userData: { position: 45 } }, files: [{ id: 2 }] };
         if (path === '/api/playback/event') { events.push(body); return { ok: true }; }
         if (path === '/api/playback/progress') {
+          if (progressGate) await progressGate;
           if (progressError) throw Object.assign(new Error(progressError.message), { status: progressError.status });
           return {};
         }
@@ -82,6 +83,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
     './app.js': { state: { me: { id: 1, isAdmin: false }, caps: {} } },
     './prefs.js': { prefs: { get: k => k in prefValues ? prefValues[k] : k === 'heartbeat' ? 10 : 0, set: (k, v) => { prefValues[k] = v; } }, QUALITIES: [], qualityOptions: () => [], lang1to3: (l) => l },
     './mse.js': { clock: t => String(Math.floor(t)), MseEngine: class {
+      constructor(video, plan, options) { this.options = options; }
       async open() {
         if (openGate) await (typeof openGate === 'function' ? openGate() : openGate);
         // MediaSource.addSourceBuffer refusing the stream's codecs.
@@ -933,4 +935,61 @@ test('feature modules in player/ are installed as Player methods, like its own',
   }
   // Own methods stay where they were.
   assert.equal(Object.getOwnPropertyDescriptor(proto, 'seekTo').enumerable, false);
+});
+
+test('a delayed admin stop from the previous session cannot stop the next episode', async () => {
+  const f = await fixture({ progressError: { status: 410, message: 'stopped' } });
+  delete f.player.beat;
+  const old = f.player.beat();
+  f.player.sessionId = 'next';
+  await old;
+  assert.ok(!f.player.stopped);
+  assert.deepEqual(f.errors, []);
+});
+
+test('a delayed heartbeat cannot overwrite a new session’s diagnostics', async () => {
+  const f = await fixture();
+  delete f.player.beat;
+  const old = f.player.beat();
+  f.player.sessionId = 'next';
+  f.player.serverRate = 123;
+  await old;
+  assert.equal(f.player.serverRate, 123);
+});
+
+test('a decode error awaiting server status cannot replan a replacement source', async () => {
+  const wait = gate();
+  const f = await fixture({ progressGate: wait.promise });
+  delete f.player.beat;
+  f.video.error = { code: 3, message: 'decode failed' };
+  const handling = f.player.onVideoError();
+  f.player.plan = { ...f.player.plan, method: 'remux' };
+  f.player.teardown();
+  wait.release();
+  await handling;
+  assert.equal(f.requests.length, 0);
+});
+
+test('switching titles invalidates a plan still loading for the previous one', async () => {
+  const wait = gate();
+  const f = await fixture({ apiGate: wait.promise });
+  f.player.rail = { querySelectorAll: () => [] };
+  const old = f.player.loadPlan(0, { mode: 'remux' });
+  f.player.resetForNext();
+  wait.release();
+  assert.equal(await old, false);
+  assert.equal(f.player.sessionId, null);
+});
+
+test('a detached stream cannot report an error or event against a replacement', async () => {
+  const f = await fixture({ method: 'remux' });
+  await f.player.attach(0);
+  const old = f.player.engine.options;
+  await f.player.attach(12);
+  const before = f.events.length;
+  old.onEvent('waiting', 'previous stream');
+  await old.onError('previous stream stopped', 410);
+  assert.equal(f.events.length, before);
+  assert.ok(!f.player.stopped);
+  assert.deepEqual(f.errors, []);
 });
