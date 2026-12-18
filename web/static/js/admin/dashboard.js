@@ -16,13 +16,26 @@ import { editDetails } from '../views/edit-details.js';
 /** @typedef {import('../../../types/api.gen').PlaybackStats} PlaybackStats */
 /** @typedef {import('../../../types/api.gen').ClientStats} ClientStats */
 
-function startupDetails(sample, prefix = '') {
+// Keep the timeline out of the auto-sized History columns. Opening it
+// should never resize a row or move the other sessions.
+function startupDetails(sample, title, prefix = '') {
   if (!sample) return prefix + '—';
-  return h('details', { class: 'startup' },
-    h('summary', null, prefix + startupLabel(sample)),
-    h('div', { class: 'small muted' }, METHOD_LABEL[sample.method] || sample.method),
-    startupRows(sample).map(([name, value, delta]) =>
-      h('div', { class: 'small' }, name, h('span', null, value), h('span', { class: 'muted' }, delta))));
+  const label = startupLabel(sample);
+  const method = METHOD_LABEL[sample.method] || sample.method;
+  return h('button', {
+    type: 'button', class: 'startup-link', 'aria-haspopup': 'dialog',
+    'aria-label': `Startup time for ${title}, ${label}`,
+    onclick: () => modal({
+      title: 'Startup time',
+      body: [
+        h('div', null, h('strong', null, title), h('div', { class: 'small muted' }, method, ' · ', label)),
+        h('table', { class: 'startup-timeline' },
+          h('thead', null, h('tr', null, ['Milestone', 'Elapsed', 'Step'].map(name => h('th', { scope: 'col' }, name)))),
+          h('tbody', null, startupRows(sample).map(([name, value, delta]) =>
+            h('tr', null, h('th', { scope: 'row' }, name), h('td', null, value), h('td', { class: 'muted' }, delta))))),
+      ],
+    }),
+  }, prefix, label);
 }
 
 const DASH = [['live', 'Live'], ['playback', 'Playback'], ['library', 'Library']];
@@ -239,7 +252,7 @@ function sessionCard(s0, refresh) {
     /** @type {Partial<ClientStats>} */
     const c = s.clientStats || {};
     if (!hasStartup && c.startup) {
-      startup.replaceChildren(startupDetails(c.startup, 'Startup · '));
+      startup.replaceChildren(startupDetails(c.startup, s.title, 'Startup · '));
       hasStartup = true;
     }
     const j = s.job;
@@ -356,15 +369,9 @@ async function playbackTab(ctx) {
         dataTable([weekly ? 'Week' : 'Day', 'Hours', 'Plays'], full.map((l, i) => (plays[i] ? [l, fmtHours(hours[i]), plays[i]] : null)), weekly ? 'Weeks without plays are left out.' : 'Days without plays are left out.')),
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Plays by hour of day'), hourBox,
         dataTable(['Hour', 'Plays'], hod.map((v, i) => (v ? [hourName(i), v] : null)), 'Hours without plays are left out.'))),
-    st.startup?.length ? h('section', { class: 'panel table-wrap' },
-      h('h2', { class: 'panel-title' }, 'Startup time'),
-      h('table', { class: 'tbl' },
-        h('tr', null, ['Method', 'Measurement', 'Median', '95th percentile', 'Samples'].map(label => h('th', { scope: 'col' }, label))),
-        st.startup.map(g => h('tr', null, [METHOD_LABEL[g.method] || g.method, g.estimated ? 'Playing (estimate)' : 'First frame',
-          g.median + ' ms', g.p95 + ' ms', String(g.count)].map(value => h('td', null, value))))),
-      h('p', { class: 'small muted' }, 'Excludes starts that waited for viewer interaction.')) : null,
     h('div', { class: 'dash-3' },
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'How streams played'), methodsTable(st),
+        startupTimes(st.startup),
         st.reasons?.length ? [h('h3', { class: 'panel-sub' }, 'Why streams were converted'),
           h('p', { class: 'small dim', style: { margin: '-4px 0 8px' } }, 'A play can count toward several reasons.'),
           barList(st.reasons.map((m) => ({ label: reasonLabel(m.key), value: m.count })), (v) => `${v}`, null, { wrap: true })] : null),
@@ -396,6 +403,24 @@ const fmtHours = (v) => {
   const min = Math.round(v * 60);
   return !(v > 0) ? '0 h' : min < 1 ? '<1 min' : min < 60 ? `${min} min` : v < 100 ? `${v.toFixed(1)} h` : `${Math.round(v).toLocaleString()} h`;
 };
+
+// A single observation has no distribution to compare. Show it once.
+/** @param {PlaybackStats['startup']} groups */
+function startupTimes(groups) {
+  if (!groups?.length) return null;
+  const time = ms => ms < 1000 ? ms + ' ms' : +(ms / 1000).toFixed(2) + ' s';
+  return h('section', { class: 'startup-times' },
+    h('h3', { class: 'panel-sub' }, 'Startup time'),
+    groups.map(g => h('div', { class: 'startup-group' },
+      h('div', null,
+        h('span', null, METHOD_LABEL[g.method] || g.method),
+        h('div', { class: 'dim small' }, g.estimated ? 'Playing (estimate)' : 'First frame', ' · ', plural(g.count, 'sample'))),
+      g.count === 1 ? h('span', null, time(g.median)) :
+        h('div', { class: 'startup-values' },
+          h('span', null, h('span', { class: 'dim small' }, 'Median '), time(g.median)),
+          h('span', null, h('span', { class: 'dim small' }, '95th percentile '), time(g.p95))))),
+    h('p', { class: 'small dim' }, 'Excludes starts that waited for viewer interaction.'));
+}
 
 // Plays, share and stall time per playback method, in one table.
 /** @param {PlaybackStats} st */
@@ -576,7 +601,7 @@ async function historySection(ctx, days) {
         h('td', { class: 'h-user' }, r.userName),
         h('td', { class: 'h-title' }, h('a', { href: `#/item/${r.itemId}` }, r.title), r.subtitle ? h('div', { class: 'dim small' }, r.subtitle) : null),
         h('td', { class: 'h-method', title: reasons(r) || null }, h('span', { class: `method ${r.method}` }, METHOD_LABEL[r.method] || r.method), r.reasons ? h('div', { class: 'dim small h-reasons' }, reasons(r)) : null),
-        h('td', { class: 'h-startup' }, startupDetails(r.startup)),
+        h('td', { class: 'h-startup' }, startupDetails(r.startup, r.title)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Watched' }, secs(r.watched)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Data' }, fmtBytes(r.bytes)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Stalls' }, r.bufferEvents ? `${r.bufferEvents} (${r.bufferSeconds.toFixed(0)}s)` : '0'),
