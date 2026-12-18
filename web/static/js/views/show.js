@@ -10,7 +10,7 @@ import { linesButton } from './lines.js';
 import { ink, settle } from '../motion.js';
 import { prefs } from '../prefs.js';
 import { localDay, aired, missingLabel, mergeSeason, absentSeasons, missingSummary, seasonNote } from '../missing.js';
-import { trailerButton, extrasRow, hero, heroPoster, facts, watchedButton, favButton, watchlistButton, genreLinks, moreButton, castRow, retryWhileFetching } from './title.js';
+import { trailerButton, extrasRow, hero, heroPoster, facts, episodeCompat, watchedButton, favButton, watchlistButton, genreLinks, moreButton, castRow, retryWhileFetching } from './title.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').UserData} UserData */
@@ -56,9 +56,10 @@ export async function showView(ctx, d) {
   const poster = heroPoster(it, 'poster', false);
   const next = d.nextEpisode;
   let cta = heroActions(d);
+  let warning = episodeCompat(next, ctx.signal);
   const n = seasons.filter((s) => s.season > 0).length;
   const info = [h('h1', null, it.title),
-    facts(it, [n ? h('span', null, plural(n, 'season')) : null, it.studios?.length ? h('span', null, it.studios[0]) : null])];
+    facts(it, [n ? h('span', null, plural(n, 'season')) : null, it.studios?.length ? h('span', null, it.studios[0]) : null, warning])];
   if (it.genres?.length) info.push(genreLinks(it));
   info.push(cta);
   info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));
@@ -105,6 +106,9 @@ export async function showView(ctx, d) {
       const n = heroActions(nd);
       cta.replaceWith(n);
       cta = n;
+      const updated = episodeCompat(nd.nextEpisode, ctx.signal);
+      warning.replaceWith(updated);
+      warning = updated;
       if (key) n.querySelector(`[data-focus-key="${key}"]`)?.focus({ preventScroll: true });
     }, delay);
   };

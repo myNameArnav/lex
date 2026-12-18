@@ -5,6 +5,8 @@
 
 import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
 import { offlineSettings } from '../offline-sync.js';
+import { libraryPage, pageSize } from '../pocket-library.js';
+import { transition } from '../motion.js';
 import { api, img } from '../api.js';
 import { detectPlatform, playIntent, linkNote } from '../play-links.js';
 
@@ -25,23 +27,46 @@ let root, main, ctxToken = 0;
 // only to a Pocket page and never out of lex.
 const depth = () => (typeof history.state?.pk === 'number' ? history.state.pk : 0);
 let lastDepth = 0;
+// Positions are indexed by history entry so two visits to the same title
+// can return to different rows. New branches discard forward positions.
+const positions = new Map();
+function rememberPosition() {
+  positions.set(lastDepth, scrollY);
+}
+function discardForward() {
+  for (const key of positions.keys()) if (key > lastDepth) positions.delete(key);
+}
 function markDepth() {
-  if (typeof history.state?.pk !== 'number') try { history.replaceState({ ...history.state, pk: lastDepth + 1 }, ''); } catch {}
+  if (typeof history.state?.pk !== 'number') {
+    discardForward();
+    try { history.replaceState({ ...history.state, pk: lastDepth + 1 }, ''); } catch {}
+  }
   lastDepth = depth();
 }
 
 /** @param {HTMLElement} app @param {{ serverName: string }} state */
 export function start(app, state) {
   setPreferred(true);
+  lastDepth = 0;
+  positions.clear();
   document.documentElement.classList.add('pocket-mode');
   root = clear(app);
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search movies & shows', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
-  search.addEventListener('input', debounce(() => {
+  const searchChanged = debounce(() => {
     const q = search.value.trim();
     const url = q ? `#/pocket/search?q=${encodeURIComponent(q)}` : '#/pocket';
-    if (location.hash.startsWith('#/pocket/search')) history.replaceState(history.state, '', url); else { history.pushState({ pk: depth() + 1 }, '', url); lastDepth = depth(); }
+    if (location.hash.startsWith('#/pocket/search')) {
+      history.replaceState(history.state, '', url);
+      positions.delete(lastDepth);
+    } else {
+      rememberPosition();
+      discardForward();
+      history.pushState({ pk: depth() + 1 }, '', url);
+      lastDepth = depth();
+    }
     render();
-  }, 300));
+  }, 300);
+  search.addEventListener('input', searchChanged);
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter') search.blur(); });
   const full = h('button', { class: 'pk-full', type: 'button', onclick: leave }, 'Full app');
   const top = h('header', { class: 'pk-top' },
@@ -50,11 +75,15 @@ export function start(app, state) {
     full);
   main = h('main', { id: 'main', class: 'pk-main' });
   root.append(top, main);
-  window.onhashchange = () => {
+  window.onhashchange = (event) => {
     if (!location.hash.startsWith('#/pocket')) { location.reload(); return; }
+    searchChanged.cancel();
+    rememberPosition();
+    const from = lastDepth;
     markDepth();
-    if (!location.hash.startsWith('#/pocket/search')) search.value = '';
-    render();
+    search.value = parse().query.get('q') || '';
+    const samePage = new URL(event.oldURL).hash.split('?')[0] === location.hash.split('?')[0];
+    render(samePage ? '' : lastDepth > from ? 'forward' : lastDepth < from ? 'back' : '');
   };
   window.onpopstate = null;
   try { history.replaceState({ ...history.state, pk: 0 }, ''); } catch {}
@@ -75,23 +104,31 @@ function parse() {
   return { parts: path.split('/').filter(Boolean), query: new URLSearchParams(qs || '') };
 }
 
-async function render() {
+// Only history navigation supplies a direction. Initial load, search
+// refinements and retries replace the content in place.
+async function render(dir = '') {
   const token = ++ctxToken;
   const { parts, query } = parse();
+  const restoreY = positions.get(lastDepth) || 0;
   const spin = setTimeout(() => { if (token === ctxToken) clear(main).appendChild(spinner()); }, 150);
   let view;
   try {
-    if (parts[0] === 'item') view = await itemView(+parts[1]);
-    else if (parts[0] === 'lib') view = await libView(+parts[1]);
+    if (parts[0] === 'item') view = await itemView(+parts[1], token);
+    else if (parts[0] === 'lib') view = await libView(+parts[1], query);
     else if (parts[0] === 'search') view = await searchView(query.get('q') || '');
     else view = await homeView();
   } catch (e) {
-    view = emptyState({ title: 'Couldn’t load this', text: e.message, alert: true, actions: [h('button', { class: 'btn primary', onclick: render }, 'Try again')] });
+    view = emptyState({ title: 'Couldn’t load this', text: e.message, alert: true, actions: [h('button', { class: 'btn primary', onclick: () => render() }, 'Try again')] });
   }
   clearTimeout(spin);
   if (token !== ctxToken) return;
-  main.replaceChildren(view);
-  window.scrollTo(0, 0);
+  const swap = () => {
+    if (token !== ctxToken) return;
+    main.replaceChildren(view);
+    window.scrollTo(0, restoreY);
+  };
+  if (dir) transition(swap, { dir });
+  else swap();
 }
 
 // ---------- lists ----------
@@ -138,17 +175,22 @@ async function homeView() {
   return out;
 }
 
-async function libView(id) {
-  const libs = await api('/api/libraries');
+async function libView(id, query) {
+  const { page, sort, path, href, offset } = libraryPage(id, query);
+  const [libs, r] = await Promise.all([api('/api/libraries'), api(path)]);
   const lib = libs.find((l) => l.id === id);
-  const sort = new URLSearchParams(location.hash.split('?')[1] || '').get('sort') === 'title' ? 'title' : 'added';
-  const r = await api(`/api/items?library=${id}&sort=${sort}${sort === 'added' ? '&desc=1' : ''}&limit=200`);
+  const pages = Math.ceil(r.total / pageSize);
+  const pager = () => pages > 1 || page > 1 ? h('nav', { class: 'pk-pager', 'aria-label': 'Library pages' },
+    page > 1 ? h('a', { class: 'btn', href: href(Math.max(1, Math.min(page - 1, pages))) }, 'Previous') : h('span'),
+    h('span', { class: 'muted small' }, page > pages ? 'Page unavailable' : `${offset + 1}–${offset + r.items.length} of ${r.total}`),
+    page < pages ? h('a', { class: 'btn', href: href(page + 1) }, 'Next') : h('span')) : null;
   const tab = (s, label) => h('a', { class: 'pk-seg' + (s === sort ? ' on' : ''), href: `#/pocket/lib/${id}?sort=${s}`, 'aria-current': s === sort ? 'true' : null }, label);
   return h('div', null,
     h('div', { class: 'pk-head' }, backLink('#/pocket'), h('h1', null, lib?.name || 'Library')),
     h('div', { class: 'pk-segs' }, tab('added', 'Newest'), tab('title', 'A–Z')),
+    pager(),
     h('div', { class: 'pk-list' }, ...r.items.filter(Boolean).map((it) => row(it))),
-    r.total > r.items.length ? h('p', { class: 'pk-note' }, `Showing ${r.items.length} of ${r.total}. Search to find the rest.`) : null);
+    r.items.length > 8 ? pager() : null);
 }
 
 async function searchView(q) {
@@ -168,14 +210,14 @@ function backLink(href) {
 
 // ---------- a show or season ----------
 
-async function itemView(id) {
+async function itemView(id, token) {
   const d = await api(`/api/items/${id}`);
   const it = d.item;
-  if (it.kind === 'show' || it.kind === 'season') return showView(d);
+  if (it.kind === 'show' || it.kind === 'season') return showView(d, token);
   return playView(d);
 }
 
-async function showView(d) {
+async function showView(d, token) {
   const it = d.item;
   const show = it.kind === 'show' ? it : d.show || it;
   const seasons = (it.kind === 'show' ? d.children : null) || (d.show ? (await api(`/api/items/${d.show.id}`)).children : []) || [];
@@ -186,11 +228,21 @@ async function showView(d) {
   const eps = h('div', { class: 'pk-list' });
   const tabs = h('div', { class: 'pk-segs scroll', role: 'tablist' });
   const load = async (s) => {
+    if (token !== ctxToken) return;
     cur = s;
     /** @type {HTMLElement[]} */ ([...tabs.children]).forEach((b) => { b.classList.toggle('on', +b.dataset.id === s.id); b.setAttribute('aria-selected', String(+b.dataset.id === s.id)); });
     history.replaceState(history.state, '', `#/pocket/item/${show.id}?season=${s.id}`);
     eps.replaceChildren(spinner());
-    const children = (await api(`/api/items/${s.id}/children`)).filter(Boolean);
+    let children;
+    try { children = (await api(`/api/items/${s.id}/children`)).filter(Boolean); }
+    catch (err) {
+      if (cur === s && token === ctxToken) eps.replaceChildren(emptyState({
+        title: 'Couldn’t load episodes', text: err.message, alert: true,
+        actions: [h('button', { class: 'btn', onclick: () => load(s) }, 'Try again')],
+      }));
+      return;
+    }
+    if (cur !== s || token !== ctxToken) return;
     eps.replaceChildren(...children.map((e) => {
       const r = row({ ...e, showTitle: '' }, { wide: true });
       r.querySelector('.pk-row-title').textContent = `${e.episode}. ${e.title}`;
@@ -199,7 +251,8 @@ async function showView(d) {
     }));
   };
   for (const s of list) tabs.append(h('button', { class: 'pk-seg', role: 'tab', type: 'button', 'data-id': s.id, onclick: () => load(s) }, s.season === 0 ? 'Specials' : `Season ${s.season}`));
-  if (cur) load(cur);
+  // The list must have its full height before Back restores scroll.
+  if (cur) await load(cur);
   return h('div', null,
     h('div', { class: 'pk-head' }, backLink('#/pocket'), h('h1', null, show.title)),
     show.overview ? h('p', { class: 'pk-overview' }, show.overview) : null,
@@ -245,24 +298,34 @@ async function playView(d) {
   // the viewer stopped instead of offering Resume.
   const canResume = platform === 'android' && resumeAt > 0;
   let fromStart = !canResume;
-  let link = null; // { query, expires, fileId }
-
-  const fresh = () => link && link.fileId === file.id && link.expires * 1000 > Date.now() + 60_000;
-  const getLink = async () => {
-    if (fresh()) return link;
-    const r = await api(`/api/files/${file.id}/link`, { method: 'POST' });
-    link = { ...r, fileId: file.id };
-    return link;
+  // Share a prefetch with taps on the same version. A completed request
+  // must leave the pending map so expiry and failed requests can retry.
+  const links = new Map(), pending = new Map();
+  const getLink = (id) => {
+    const cached = links.get(id);
+    if (cached && cached.expires * 1000 > Date.now() + 60_000) return cached;
+    if (!pending.has(id)) {
+      const request = api(`/api/files/${id}/link`, { method: 'POST' })
+        .then((result) => { links.set(id, result); return result; })
+        .finally(() => pending.delete(id));
+      pending.set(id, request);
+    }
+    return pending.get(id);
   };
-  // Fetched ahead, so a tap opens the player at once: a page may only open
-  // another app straight from the tap.
-  let pending = null;
-  const prefetch = () => { pending = getLink(); pending.catch(() => { pending = null; }); };
-  const videoUrl = () => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${link.query}`;
-  const subUrl = (s) => `${location.origin}/api/files/${file.id}/subs/${s.index}${/ass|ssa/i.test(s.codec) ? '.ass' : '.vtt'}?${link.query}`;
+
   const ready = async () => {
-    if (fresh()) return true;
-    try { await (pending || getLink()); return true; } catch (err) { toast(err.message, 'error'); return false; }
+    const selected = file;
+    try {
+      const { query } = await getLink(selected.id);
+      if (file !== selected || !playBtn.isConnected) return null;
+      const base = `${location.origin}/api/files/${selected.id}`;
+      const video = `${base}/direct/${encodeURIComponent(selected.name || 'video.mkv')}?${query}`;
+      const subtitle = (s) => `${base}/subs/${s.index}${/ass|ssa/i.test(s.codec) ? '.ass' : '.vtt'}?${query}`;
+      return { video, subtitle };
+    } catch (err) {
+      if (file === selected && playBtn.isConnected) toast(err.message, 'error');
+      return null;
+    }
   };
 
   const copy = async (text, what) => {
@@ -274,14 +337,15 @@ async function playView(d) {
   // share it (to VLC, Infuse, ...); a computer copies the link.
   const playBtn = h('button', { class: 'btn primary lg pk-go', type: 'button' });
   playBtn.addEventListener('click', async () => {
-    if (!(await ready())) return;
+    const link = await ready();
+    if (!link) return;
     const fullTitle = it.kind === 'episode' ? `${title} – ${sub}` : title;
-    if (platform === 'android') { location.href = playIntent({ video: videoUrl(), title: fullTitle, start: fromStart ? 0 : resumeAt }); return; }
+    if (platform === 'android') { location.href = playIntent({ video: link.video, title: fullTitle, start: fromStart ? 0 : resumeAt }); return; }
     if (platform === 'ios' && navigator.share) {
-      try { await navigator.share({ title: fullTitle, url: videoUrl() }); } catch (err) { if (err.name !== 'AbortError') toast(err.message, 'error'); }
+      try { await navigator.share({ title: fullTitle, url: link.video }); } catch (err) { if (err.name !== 'AbortError') toast(err.message, 'error'); }
       return;
     }
-    copy(videoUrl(), 'Video link');
+    copy(link.video, 'Video link');
   });
 
   const fields = h('div', { class: 'pk-fields' });
@@ -306,12 +370,13 @@ async function playView(d) {
     const sidecars = sidecarSubs(file);
     const subBtn = sidecars.length ? h('button', { class: 'btn', type: 'button', onclick: async (e) => {
       const btn = e.currentTarget;
-      if (!(await ready())) return;
-      if (sidecars.length === 1) { copy(subUrl(sidecars[0]), 'Subtitle link'); return; }
-      popupMenu(btn, sidecars.map((s) => ({ label: subLabel(s), onClick: () => copy(subUrl(s), 'Subtitle link') })));
+      const link = await ready();
+      if (!link) return;
+      if (sidecars.length === 1) { copy(link.subtitle(sidecars[0]), 'Subtitle link'); return; }
+      popupMenu(btn, sidecars.map((s) => ({ label: subLabel(s), onClick: () => copy(link.subtitle(s), 'Subtitle link') })));
     } }, h('span', { html: icons.cc }), ' Subtitle file') : null;
     actions.replaceChildren(...[platform === 'other' ? null : copyBtn, subBtn, watchedBtn].filter(Boolean));
-    if (!fresh()) prefetch();
+    Promise.resolve(getLink(file.id)).catch(() => {});
   };
 
   let played = !!ud?.played;
@@ -322,7 +387,7 @@ async function playView(d) {
     try { await api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }); played = !played; setWatchedLabel(); toast(played ? 'Marked watched' : 'Marked unwatched'); }
     catch (err) { toast(err.message, 'error'); }
   };
-  const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await ready()) copy(videoUrl(), 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
+  const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const link = await ready(); if (link) copy(link.video, 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
   build();
 
   const nav = it.kind === 'episode' ? h('div', { class: 'pk-prevnext' },

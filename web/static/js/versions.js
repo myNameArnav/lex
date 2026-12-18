@@ -62,3 +62,13 @@ export function rememberFile(itemId, fileId, files = []) {
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX))) delete m[k];
   try { localStorage.setItem(KEY, JSON.stringify(m)); } catch {}
 }
+
+// The show page only needs episode details when several versions need checking for
+// playability. Use the same file selection as Play in that case.
+export async function episodeWarning(id, verdicts, loadFiles) {
+  const blocked = verdicts.filter((v) => v.tier === 'unplayable');
+  if (!blocked.length) return null;
+  if (verdicts.length === 1) return blocked[0];
+  const file = chosenFile(id, orderFiles(await loadFiles()));
+  return blocked.find((v) => v.fileId === file?.id) || null;
+}

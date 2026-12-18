@@ -29,7 +29,7 @@
 .settings-layout { display: grid; grid-template-columns: 232px minmax(0, 960px); gap: 40px; align-items: start; }
 .settings-side { position: sticky; top: calc(var(--top) + 20px); display: grid; gap: 14px; align-content: start; }
 .settings-side .side-nav { position: static; }
-.settings-content { min-width: 0; transition: opacity .15s; }
+.settings-content { min-width: 0; transition: opacity var(--dur-base) var(--ease-out); }
 /* The page being left stays up, dimmed, until the next one is ready (after a
    short delay, so quick loads don't flicker). */
 .settings-content.pending { opacity: .5; pointer-events: none; transition-delay: .12s; }
@@ -133,12 +133,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .link-btn:hover { color: var(--text); }
 .stat canvas { display: block; width: 100%; height: 44px; margin-top: 8px; }
 .meter { height: 6px; background: var(--bg4); border-radius: 6px; overflow: hidden; margin-top: 8px; }
-.meter i { display: block; height: 100%; background: var(--chart); border-radius: 6px; transition: width .4s; }
+.meter i { display: block; height: 100%; background: var(--chart); border-radius: 6px; transition: width var(--dur-slow) var(--ease-move); }
 .meter i.hot { background: var(--bad); }
 .meter i.ok { background: var(--good); }
 .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 6px; margin-top: 10px; }
 .core { height: 38px; background: var(--bg4); border-radius: 5px; position: relative; overflow: hidden; }
-.core i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--chart); transition: height .4s; }
+.core i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--chart); transition: height var(--dur-slow) var(--ease-move); }
 .core span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; font-weight: 700; z-index: 1; text-shadow: 0 1px 2px #000; }
 
 .sessions { display: grid; gap: 14px; }
@@ -266,10 +266,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tv-off-bar { padding: 8px 0 0; }
 .tv-off-bar:has(> [hidden]) { display: none; }
 .tv-off-toggle[hidden] { display: none; }
-.tv-off-toggle .chev { display: inline-flex; transition: transform .15s ease; }
+.tv-off-toggle .chev { display: inline-flex; transition: transform var(--dur-base) var(--ease-out); }
 .tv-off-toggle .chev svg { width: 14px; height: 14px; }
 .tv-off-toggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) { .tv-off-toggle .chev { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tv-off-toggle .chev { transition: none;; } }
 .tv-lineup-off[hidden] { display: none; }
 .tv-row-num { font-size: 18px; font-weight: 800; color: var(--text2); font-variant-numeric: tabular-nums; text-align: right; }
 .tv-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

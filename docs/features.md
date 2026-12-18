@@ -83,6 +83,9 @@ needs a transcode everywhere.
 - The link is signed and stops working when that device is signed out.
 - On Android, Play can start the player where you stopped. A shared or copied
   link starts at 0:00, so the page says where you stopped instead.
+- Lex estimates progress from the bytes a player requests. Once the player
+  caches the rest, Lex cannot see further playback. You may need to mark
+  the title watched yourself.
 
 ## Offline browsing
 
