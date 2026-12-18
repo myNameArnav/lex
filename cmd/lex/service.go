@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,11 +25,41 @@ import (
 //go:embed service.sh
 var serviceScript string
 
-func manageService(args []string) error {
+var commandHelp = map[string]string{
+	"install": `Usage: sudo ./lex install
+Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
+creates the lex service account, and enables and starts lex.service.
+Open http://localhost:8420 to finish setup. A reinstall reuses retained data.`,
+	"update": `Usage: sudo lex update
+Download and verify the latest stable release for this installation.
+An active service restarts, interrupting playback. Back up /var/lib/lex first.
+If startup fails, rollback restores program files only.`,
+	"uninstall": `Usage: sudo lex uninstall
+Stop and disable lex.service and remove its unit, programs and command link.
+Keeps /var/lib/lex, the lex account and media. Run sudo ./lex install from
+an extracted bundle to reinstall. Only services created by lex install qualify.`,
+}
+
+func runCommand(args []string) error {
+	if args[0] == "help" {
+		switch len(args) {
+		case 1:
+			flag.CommandLine.SetOutput(os.Stdout)
+			flag.Usage()
+			return nil
+		case 2:
+			args = []string{args[1], "--help"}
+		default:
+			return fmt.Errorf("usage: lex help [install|update|uninstall]")
+		}
+	}
 	action := args[0]
+	help, ok := commandHelp[action]
+	if !ok {
+		return fmt.Errorf("unknown command %q. See lex help", action)
+	}
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
-		fmt.Println("sudo ./lex install    Install this Linux bundle as a localhost systemd service")
-		fmt.Println("sudo lex update       Update that service to the latest stable GitHub release")
+		fmt.Println(help)
 		return nil
 	}
 	if len(args) != 1 || os.Geteuid() != 0 {
@@ -55,11 +86,13 @@ func manageService(args []string) error {
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return fmt.Errorf("could not lock Lex installation: %w", err)
 	}
-	if action == "update" {
+	if action != "install" {
 		current, err := filepath.EvalSymlinks("/opt/lex/current")
 		if err != nil || current != dir || filepath.Dir(dir) != "/opt/lex" {
-			return fmt.Errorf("use sudo /usr/local/bin/lex update on a service created by lex install")
+			return fmt.Errorf("use sudo /usr/local/bin/lex %s on a service created by lex install", action)
 		}
+	}
+	if action == "update" {
 		tmp, err := os.MkdirTemp("/opt/lex", ".download-")
 		if err != nil {
 			return err

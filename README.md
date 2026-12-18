@@ -17,7 +17,8 @@ Pi. One Go binary, SQLite, FFmpeg, and a web UI with no build step.
 FFprobe and the web UI. Pick AMD64, ARM64 or the 64-bit Raspberry Pi build.
 [Verify and extract the archive](docs/install.md#linux-downloads), then run
 `sudo ./lex install` inside the extracted directory for a systemd service.
-Use `sudo lex update` for subsequent releases.
+Use `sudo lex update` for subsequent releases or `sudo lex uninstall` to
+remove the service while keeping your data. Run `lex help` for all commands.
 
 ## Why lex
 

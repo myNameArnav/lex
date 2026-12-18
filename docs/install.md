@@ -35,7 +35,7 @@ The service stores its data in `/var/lib/lex`. Give the account read and
 directory traversal access to your media. For example, if your media group
 is named `media`, run `sudo usermod -aG media lex` and restart the service
 with `sudo systemctl restart lex`. The installer refuses to replace an
-existing account, service, installation or data directory. It does not
+unrelated account, service, installation or data directory. It does not
 import data from a portable run.
 
 To update the installed service, [back up your data](backups.md) and run the update command.
@@ -50,6 +50,21 @@ An active service restarts, interrupting streams. A stopped service stays
 stopped. If startup fails, Lex restores the previous program files and
 tries to restart them. Database migrations are not rolled back. The unit and
 data directory stay in place. Docker and Podman users should update the image.
+
+### Uninstall or reinstall
+
+Run `sudo lex uninstall` to stop and disable the managed service and remove
+its systemd unit, command link and program files. This ends active streams.
+Your media, `/var/lib/lex` and the `lex` account stay in place. A root-owned
+marker at `/var/lib/lex.retained` records the data owner's IDs. To reinstall,
+run `sudo ./lex install` from a newly extracted bundle. Lex reuses the retained
+data and creates a fresh localhost-only unit. Save any custom unit edits first.
+
+### Command help
+
+Run `lex help` to see commands and server flags, or `lex help uninstall` for
+one command. Each command also accepts `-h` and `--help` without sudo.
+Use `./lex` in place of `lex` inside an extracted bundle.
 
 ### Run without installing
 

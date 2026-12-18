@@ -23,8 +23,16 @@ for target in arm64-rpi arm64 amd64; do
         -v "$out/check-$target/lex:/opt/lex:ro" debian:trixie-slim sh -ec '
         cd /tmp
         /opt/lex/lex -version
-        /opt/lex/lex install --help
-        /opt/lex/lex update --help
+        /opt/lex/lex help | grep -q uninstall
+        /opt/lex/lex --help 2>&1 | grep -q -- -healthcheck
+        for command in install update uninstall; do
+            /opt/lex/lex help "$command" > topic
+            /opt/lex/lex "$command" --help > direct
+            test "$(cat topic)" = "$(cat direct)"
+            grep -q "lex $command" topic
+        done
+        if /opt/lex/lex help unknown; then exit 1; fi
+        test ! -e /tmp/data
         /opt/lex/bin/ffmpeg -v error -f lavfi -i color=size=64x64 \
             -frames:v 1 -threads 1 -c:v libx264 test.mp4
         codec=$(/opt/lex/bin/ffprobe -v error -show_entries stream=codec_name \

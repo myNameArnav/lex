@@ -8,15 +8,24 @@ root=/opt/lex
 unit=/etc/systemd/system/lex.service
 cli=/usr/local/bin/lex
 data=/var/lib/lex
+retained=/var/lib/lex.retained
+reuse=no
 die() { echo "$*" >&2; exit 1; }
 [[ $(cat "$src/target") == "$target" ]] || die "Wrong release variant"
 [[ -d /run/systemd/system ]] || die "Lex installation requires systemd"
 if [[ $action == install ]]; then
-    for path in "$root" "$cli" "$unit" "$data"; do
+    for path in "$root" "$cli" "$unit"; do
         [[ ! -e $path && ! -L $path ]] || die "Existing installation or data at $path. Leaving it untouched."
     done
     [[ $(systemctl show -p LoadState --value lex.service) == not-found ]] || die "lex.service already exists"
-    if id lex >/dev/null 2>&1 || getent group lex >/dev/null; then
+    # The service user cannot create this marker in the root-owned parent.
+    if [[ -f $retained && ! -L $retained && $(stat -c %u "$retained") == 0 ]]; then
+        [[ -d $data && ! -L $data && $(stat -c %u:%g "$data") == "$(cat "$retained")" &&
+           $(stat -c %U:%G "$data") == lex:lex ]] || die "Retained Lex data or account has changed"
+        reuse=yes
+    elif [[ -e $data || -L $data || -e $retained || -L $retained ]]; then
+        die "Existing data at $data. Leaving it untouched."
+    elif id lex >/dev/null 2>&1 || getent group lex >/dev/null; then
         die "Existing lex user or group. Use the manual service instructions."
     fi
     mkdir -p /opt /usr/local/bin
@@ -26,6 +35,22 @@ else
         die "This service was not created by lex install"
     old=$(readlink "$root/current")
     [[ $old =~ ^release\.[a-zA-Z0-9]+$ ]] || die "Unexpected installed release path"
+fi
+
+if [[ $action == uninstall ]]; then
+    [[ ! -L $unit && $(systemctl show -p FragmentPath --value lex.service) == "$unit" ]] &&
+        grep -q '^ExecStart=/opt/lex/current/lex ' "$unit" || die "Unexpected lex.service configuration"
+    [[ -d $data && ! -L $data && $(stat -c %U:%G "$data") == lex:lex ]] ||
+        die "Unexpected Lex data directory or owner"
+    [[ ! -e $retained && ! -L $retained ]] || die "Unexpected retention marker"
+    systemctl disable --now lex.service
+    stat -c %u:%g "$data" > "$retained"
+    rm -- "$unit" "$cli" "$root/current" "$root/managed"
+    systemctl daemon-reload
+    rm -rf -- "$root/$old"
+    rmdir "$root" || echo "Kept extra files in $root." >&2
+    echo "Lex uninstalled. Kept $data and the lex account for reinstall."
+    exit 0
 fi
 
 # Copy only the release files, never a portable installation's data or cache.
@@ -55,6 +80,7 @@ cleanup() {
                 if [[ ! -e $data ]] || rmdir "$data" 2>/dev/null; then
                     userdel lex
                 else
+                    stat -c %u:%g "$data" > "$retained"
                     echo "Preserved $data and the lex account after failed startup." >&2
                 fi
             fi
@@ -91,12 +117,14 @@ install -m 644 "$src"/licenses/* "$next/licenses/"
 ln -s "${next##*/}" "$root/pending"
 running=yes
 if [[ $action == install ]]; then
-    useradd --system --user-group --no-create-home --home-dir "$data" --shell /usr/sbin/nologin lex
-    created=yes
-    install -d -m 700 -o lex -g lex "$data"
-    for group in video render; do
-        if getent group "$group" >/dev/null; then usermod -aG "$group" lex; fi
-    done
+    if [[ $reuse == no ]]; then
+        useradd --system --user-group --no-create-home --home-dir "$data" --shell /usr/sbin/nologin lex
+        created=yes
+        install -d -m 700 -o lex -g lex "$data"
+        for group in video render; do
+            if getent group "$group" >/dev/null; then usermod -aG "$group" lex; fi
+        done
+    fi
     switched=yes
     sed -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
     ln -s "$root/current/lex" "$cli"
@@ -124,5 +152,6 @@ if [[ $action == update ]]; then
     rm -rf -- "$root/$old"
     echo "Lex updated."
 else
+    if [[ $reuse == yes ]]; then rm -- "$retained"; fi
     echo "Lex installed. Open http://localhost:8420 and grant the lex user read access to your media."
 fi

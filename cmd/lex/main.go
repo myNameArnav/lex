@@ -59,15 +59,18 @@ func mediaToolAt(exe, name string) string {
 }
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "install" || os.Args[1] == "update") {
-		if err := manageService(os.Args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Usage: lex [flags] | lex install | lex update")
+		fmt.Fprintln(flag.CommandLine.Output(), `Usage: lex [flags] | lex <command>
+
+Run lex without arguments to start the server on localhost:8420.
+
+Commands for Linux release bundles:
+  install     Set up and start a systemd service
+  update      Update the installed service to the latest stable release
+  uninstall   Remove the service and programs, keeping your data
+  help        Show this help or use "lex help <command>" for details
+
+Server and maintenance flags:`)
 		flag.PrintDefaults()
 	}
 	addr := flag.String("addr", env("LEX_ADDR", "127.0.0.1:8420"), "listen address")
@@ -80,6 +83,17 @@ func main() {
 	restore := flag.String("restore", "", "replace the database in -data with this backup file, then exit (stop lex first)")
 	resetUser := flag.String("reset-password", "", "set a new password for this account (asked for, or read from stdin), sign out its devices, then exit (stop lex first)")
 	flag.Parse()
+	if flag.NArg() > 0 {
+		if flag.NFlag() > 0 {
+			fmt.Fprintln(os.Stderr, "Use server flags or a command separately. See lex help.")
+			os.Exit(2)
+		}
+		if err := runCommand(flag.Args()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *showVersion {
 		fmt.Println("lex", version)
 		return
