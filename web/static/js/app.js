@@ -1,4 +1,5 @@
-import './theme.js'; // first: sets the theme before anything renders
+import { applyTheme, applyFont } from './theme.js';
+import { prefs } from './prefs.js';
 import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
 import { api } from './api.js';
 import { installRecovery } from './recovery.js';
@@ -55,6 +56,7 @@ window.addEventListener('lex:unauthorized', () => {
   document.querySelectorAll('dialog').forEach((d) => d.open && d.close());
   closePopupMenu();
   if (isPlayerOpen()) closePlayer();
+  prefs.disconnect();
   renderAuth(false, 'Your session ended. Sign in again to continue.');
 });
 
@@ -85,6 +87,16 @@ function earlyViewPath() {
   return null;
 }
 
+function signedIn(me) {
+  state.me = me.user;
+  state.caps = me.caps || {};
+  prefs.connect(me.user.id, me.prefs,
+    (userId, changes) => api('/api/me/prefs', { method: 'PATCH', body: { userId, changes }, keepalive: true, timeout: 10000 }),
+    (err) => toast(err.status === 409 ? 'Account changed. Reload before editing settings.' : 'Couldn’t sync preferences. Lex will retry next time.', 'error'));
+  applyTheme();
+  applyFont();
+}
+
 async function boot(autoRetry = true) {
   try {
     const infoReq = api('/api/public/info', { timeout: GIVE_UP_MS });
@@ -99,8 +111,7 @@ async function boot(autoRetry = true) {
     document.title = info.serverName;
     if (info.setupRequired) { early.clear(); return renderAuth(true); }
     const me = await meReq;
-    state.me = me.user;
-    state.caps = me.caps || {};
+    signedIn(me);
     await startApp();
   } catch (e) {
     early.clear();
@@ -148,8 +159,7 @@ function renderAuth(setup, notice = '') {
     btn.disabled = true;
     try {
       const r = await api(setup ? '/api/setup' : '/api/auth/login', { method: 'POST', body: { name: name.value, password: pass.value } });
-      state.me = r.user;
-      state.caps = r.caps || {};
+      signedIn(r);
       await startApp();
       if (setup) location.hash = '#/settings/libraries';
     } catch (ex) {

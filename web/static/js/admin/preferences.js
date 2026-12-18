@@ -1,4 +1,4 @@
-// The "You" settings pages kept on this device: Playback, Audio & subtitles, Interface.
+// The "You" settings pages: Playback, Audio & subtitles, Interface.
 
 import { h, toast, confirmDialog, LANG_OPTIONS, plural } from '../ui.js';
 import { state, refreshSoft } from '../app.js';
@@ -65,15 +65,16 @@ function rememberedTracksRow() {
     forget);
 }
 
-// Playback, Audio & subtitles and Interface are stored in this browser
-// (prefs.js), save as they change, and share one Reset.
-const prefSetter = (k, conv = (x) => x) => (v) => { prefs.set(k, conv(v)); toast('Saved on this device', 'ok'); };
+const prefSetter = (k, conv = (x) => x) => async (v) => {
+  if (await prefs.set(k, conv(v))) toast(prefs.shared(k) ? 'Saved to your account' : 'Saved on this device', 'ok');
+  else if (!prefs.shared(k)) toast('Couldn’t save on this device', 'error');
+};
 
 function devicePage(...sections) {
   return h('div', { class: 'form' },
-    h('p', { class: 'help', style: { margin: 0 } }, 'Saved in this browser, so each device can have its own.'),
+    h('p', { class: 'help', style: { margin: 0 } }, 'Languages, subtitle style, autoplay and skip settings sync across devices. Other settings stay in this browser for your account.'),
     sections,
-    h('div', null, h('button', { class: 'btn', dataset: { focusKey: 'prefs-reset' }, onclick: resetPrefs }, 'Reset this device’s settings')));
+    h('div', null, h('button', { class: 'btn', dataset: { focusKey: 'prefs-reset' }, onclick: resetPrefs }, 'Reset preferences')));
 }
 
 let capsOpen = false; // stays open across re-renders
@@ -145,10 +146,12 @@ export function interfacePrefsSection() {
 // Volume and the stats panel's compact state and position aren't shown on this page, so a
 // reset leaves them as they are.
 async function resetPrefs() {
-  if (!(await confirmDialog('Reset playback, audio & subtitle and interface settings on this device to their defaults?', 'Reset', true, 'Reset this device’s settings?'))) return;
+  if (!(await confirmDialog('Reset synced playback preferences on all devices and local settings in this browser?', 'Reset', true, 'Reset preferences?'))) return;
   const keep = ['volume', 'muted', 'statsCompact', 'statsPos'].map((k) => [k, prefs.get(k)]);
-  prefs.reset();
+  const saved = prefs.reset();
   keep.forEach(([k, v]) => prefs.set(k, v));
-  toast('Reset to defaults', 'ok');
+  applyTheme();
+  applyFont();
+  if (await saved) toast('Reset to defaults', 'ok');
   refreshSoft();
 }

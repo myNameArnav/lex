@@ -136,6 +136,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	u := func(h http.HandlerFunc) http.Handler { return s.auth(h, false) }
 	mux.Handle("GET /api/me", u(s.me))
 	mux.Handle("PUT /api/me/prefs", u(s.savePrefs))
+	mux.Handle("PATCH /api/me/prefs", u(s.patchPrefs))
 	mux.Handle("PUT /api/me/password", u(s.changePassword))
 	mux.Handle("GET /api/me/devices", u(s.myDevices))
 	mux.Handle("DELETE /api/me/devices", u(s.signOutOthers))
