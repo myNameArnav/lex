@@ -3,7 +3,7 @@
 // ⋯ menu, versions, playback compatibility, media info, extras and Fix match.
 
 import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural, motionOK } from '../ui.js';
-import { api, img, castImg } from '../api.js';
+import { api, img, castImg, backdropURL } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile, episodeWarning } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
@@ -74,7 +74,7 @@ export async function itemView(ctx, id) {
 /** @param {Item} it */
 export function hero(it, posterNode, info, backdropItem = it) {
   // The hero is the first thing on screen: its art loads at once, first.
-  const bgImg = lazyImg(img(backdropItem, 'backdrop', 1280), '', () => {
+  const bgImg = lazyImg(backdropURL(backdropItem), '', () => {
     // No backdrop: blur the poster instead.
     const alt = lazyImg(img(it, 'poster', 480), '', undefined, { priority: true });
     alt.classList.add('blur');

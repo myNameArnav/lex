@@ -130,6 +130,14 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, row := range rows {
+		for _, item := range row.Items {
+			if item.Backdrop != "" {
+				select {
+				case s.artQueue <- item.Backdrop:
+				default:
+				}
+			}
+		}
 		if row.ID != "watchlist" {
 			s.withWatchlist(uid, row.Items...)
 		}

@@ -305,9 +305,8 @@ const webpQuality = 80
 // changes, so old copies stop being served (sweepResized then drops them).
 const resizeVersion = "sharp|"
 
-// resized returns a cached copy of src scaled down to width w: WebP when
-// webp is set, JPEG otherwise. Each is encoded once and then served from
-// the cache.
+// resized caps the width without upscaling. WebP clients can also benefit
+// at the original dimensions. Reuse the source if encoding saves no bytes.
 func (s *Server) resized(src string, w int, webp bool) (string, error) {
 	st, err := os.Stat(src)
 	if err != nil {
@@ -319,20 +318,31 @@ func (s *Server) resized(src string, w int, webp bool) (string, error) {
 	}
 	h := sha1.Sum([]byte(resizeVersion + src + "|" + strconv.FormatInt(st.ModTime().UnixNano(), 10)))
 	dst := filepath.Join(s.Images.Dir, "r", fmt.Sprintf("%d-%s%s", w, hex.EncodeToString(h[:10]), ext))
-	if st, err := os.Stat(dst); err == nil {
-		touchResized(dst, st.ModTime())
-		return dst, nil
+	// An empty cache entry remembers that the original was smaller.
+	cached := func() string {
+		info, err := os.Stat(dst)
+		if err != nil {
+			return ""
+		}
+		touchResized(dst, info.ModTime())
+		if info.Size() == 0 || info.Size() >= st.Size() {
+			return src
+		}
+		return dst
+	}
+	if path := cached(); path != "" {
+		return path, nil
 	}
 	s.resizeSem <- struct{}{}
 	defer func() { <-s.resizeSem }()
-	if _, err := os.Stat(dst); err == nil {
-		return dst, nil
+	if path := cached(); path != "" {
+		return path, nil
 	}
 	f, err := os.Open(src)
 	if err != nil {
 		return "", err
 	}
-	cfg, _, err := image.DecodeConfig(f)
+	cfg, format, err := image.DecodeConfig(f)
 	if err != nil {
 		f.Close()
 		return "", err
@@ -341,7 +351,7 @@ func (s *Server) resized(src string, w int, webp bool) (string, error) {
 		f.Close()
 		return "", fmt.Errorf("image dimensions exceed resize limit")
 	}
-	if cfg.Width <= w {
+	if cfg.Width <= w && (!webp || format == "webp") {
 		f.Close()
 		return src, nil
 	}
@@ -351,10 +361,12 @@ func (s *Server) resized(src string, w int, webp bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b := img.Bounds()
-	nh := max(1, b.Dy()*w/b.Dx())
-	out := image.NewRGBA(image.Rect(0, 0, w, nh))
-	scaleArt(out, img)
+	out := img
+	if cfg.Width > w {
+		scaled := image.NewRGBA(image.Rect(0, 0, w, max(1, cfg.Height*w/cfg.Width)))
+		scaleArt(scaled, img)
+		out = scaled
+	}
 	os.MkdirAll(filepath.Dir(dst), 0o755)
 	of, err := os.CreateTemp(filepath.Dir(dst), ".resize-*"+ext)
 	if err != nil {
@@ -372,8 +384,18 @@ func (s *Server) resized(src string, w int, webp bool) (string, error) {
 		os.Remove(tmp)
 		return "", err
 	}
-	of.Close()
-	return dst, os.Rename(tmp, dst)
+	path := dst
+	if info, statErr := of.Stat(); statErr == nil && info.Size() >= st.Size() {
+		path = src
+		err = of.Truncate(0)
+	}
+	if closeErr := of.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return "", err
+	}
+	return path, os.Rename(tmp, dst)
 }
 
 // scaleArt scales src to fill dst. ApproxBiLinear samples a few source

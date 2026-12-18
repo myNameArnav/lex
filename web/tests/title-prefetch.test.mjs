@@ -47,3 +47,36 @@ test('title intent skips flybys and hands off details and matching compatibility
   titles.clear();
   assert.equal(titles.take('/api/items/42', undefined, body), undefined);
 });
+
+test('only sustained intent warms the same responsive show backdrop as an episode', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  globalThis.document = { hidden: false };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  globalThis.window = { innerWidth: 390, devicePixelRatio: 3 };
+  const images = [];
+  globalThis.Image = class {
+    constructor() { images.push(this); }
+    removeAttribute() { this.src = ''; }
+  };
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true, json: () => ({ item: { id: 42, kind: 'episode' }, show: { id: 7, updatedAt: 123 } }),
+  }));
+  const titles = titlePrefetch(() => true, () => ({}));
+  const link = { isConnected: true, getAttribute: () => '#/item/42' };
+  titles.schedule(link);
+  t.mock.timers.tick(400);
+  titles.cancel();
+  t.mock.timers.tick(200);
+  await new Promise(setImmediate);
+  assert.equal(images.length, 0);
+  for (const [width, expected] of [[390, 640], [600, 960], [1200, 1280]]) {
+    window.innerWidth = width;
+    titles.schedule(link);
+    t.mock.timers.tick(500);
+    await new Promise(setImmediate);
+    assert.equal(images.at(-1).src, '/api/items/7/image/backdrop?w=' + expected + '&v=123');
+    assert.equal(images.at(-1).fetchPriority, 'low');
+    titles.clear();
+    assert.equal(images.at(-1).src, '');
+  }
+});
