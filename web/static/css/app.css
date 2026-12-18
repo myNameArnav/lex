@@ -590,7 +590,9 @@ a.az:focus-visible { outline-offset: 0; }
    opens the reasons in a popover (.info-text). (Not .compat: that's the
    Library dashboard's two-column grid.) */
 .episode-compat { display: inline-flex; }
-.episode-compat > button:disabled { visibility: hidden; }
+.title-compat { display: inline-grid; justify-items: start; }
+.title-compat > button { grid-area: 1 / 1; }
+:is(.episode-compat, .title-compat) > button:disabled { visibility: hidden; }
 .facts .play-tier { background: none; color: inherit; font: inherit; font-size: 12px; line-height: inherit; cursor: pointer; transition: border-color var(--dur-base) var(--ease-out); }
 .facts .play-tier:hover, .facts .play-tier.on { border-color: var(--text3); }
 .facts .play-tier[data-tier="transcode"], .facts .play-tier[data-tier="unplayable"] { color: var(--method-transcode); }
