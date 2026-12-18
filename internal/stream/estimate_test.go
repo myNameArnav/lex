@@ -57,7 +57,7 @@ func (p *player) play(r *readTracker, from, to float64) {
 
 func (p *player) at(sec, want, tol float64) {
 	p.t.Helper()
-	if got := p.e.position(p.time(sec)); math.Abs(got-want) > tol {
+	if got := p.e.position(); math.Abs(got-want) > tol {
 		p.t.Errorf("at %.0fs: position %.1f, want %.1f (±%.0f)", sec, got, want, tol)
 	}
 }
@@ -124,16 +124,17 @@ func TestEstimateSeekBack(t *testing.T) {
 	p.at(80, 2480, 0.5)
 }
 
-// Near the end the player holds the rest of the file and stops reading,
-// though it plays on: the clock alone tells where it is.
-func TestEstimateTailInBuffer(t *testing.T) {
+// A small file can fit entirely in the player's cache on the first read.
+func TestEstimateWholeFileThenSilence(t *testing.T) {
 	p := newPlayer(t)
-	p.read(0, byteAt(6600), estSize-byteAt(6600)) // the last ten minutes at once
-	p.at(120, 6720, 0.5)
-	if got := p.e.position(p.time(300)); math.Abs(got-6900) > 0.5 {
-		t.Errorf("request closed, still playing: %.1f, want 6900", got)
+	p.e = newReadEstimate(17<<20, 900)
+	p.read(0, 0, p.e.size)
+	s := &Session{est: p.e, lastBeat: p.time(0)}
+	for _, sec := range []float64{10, 45, 900} {
+		if pos, ok := s.estimateTick(p.time(sec), false); !ok || pos != 0 || s.Watched != 0 {
+			t.Fatalf("at %.0fs: saved %.1f, watched %.1f", sec, pos, s.Watched)
+		}
 	}
-	p.at(900, estDur, 0)
 }
 
 func TestEstimateSmallReadsElsewhereAreNotSeeks(t *testing.T) {
@@ -205,10 +206,17 @@ func TestExternalPlayerProgress(t *testing.T) {
 	if ud := data(); ud.Played || math.Abs(ud.Position-(599-externalRewind)) > 1 {
 		t.Fatalf("after ten minutes: %+v", ud)
 	}
+	// The player caches the remaining bytes and goes silent. Even after
+	// the full runtime has elapsed, keep the last observed resume point.
+	lock(func() { p.read(600, s.est.runEnd, estSize-s.est.runEnd) })
+	tick(8000)
+	if ud := data(); ud.Played || math.Abs(ud.Position-(599-externalRewind)) > 1 {
+		t.Fatalf("after caching the rest and stopping: %+v", ud)
+	}
 	// Skips to the end credits and plays them out.
-	lock(func() { r := p.read(610, byteAt(7000), 20<<20); p.play(r, 610, 700) })
-	tick(620)
-	tick(700)
+	lock(func() { r := p.read(8010, byteAt(7000), 20<<20); p.play(r, 8010, 8100) })
+	tick(8020)
+	tick(8100)
 	if ud := data(); !ud.Played {
 		t.Fatalf("after playing the ending: %+v", ud)
 	}
