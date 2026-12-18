@@ -4,14 +4,16 @@
 // to its next episodes, without changing what Settings → Audio & subtitles says for
 // everything else. Kept free of the DOM so it can be tested on its own.
 
+import { deviceKey } from './prefs.js';
+
 const KEY = 'lex.tracks';
 const MAX = 300; // titles remembered; the least recently used go first
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(deviceKey(KEY)) || '{}') || {}; } catch { return {}; }
 }
 function save(m) {
-  try { localStorage.setItem(KEY, JSON.stringify(m)); } catch {}
+  try { localStorage.setItem(deviceKey(KEY), JSON.stringify(m)); } catch {}
 }
 
 // trackKey names what a choice applies to: an episode's show, else the item.
@@ -45,7 +47,7 @@ export const rememberedCount = () => Object.keys(load()).length;
 
 // forgetTracks clears every remembered choice.
 export function forgetTracks() {
-  try { localStorage.removeItem(KEY); } catch {}
+  try { localStorage.removeItem(deviceKey(KEY)); } catch {}
 }
 
 // subtitleChoice is what to remember for a title after the viewer picks sub

@@ -64,6 +64,14 @@ needs a transcode everywhere.
 
 ## Player
 
+- Audio and subtitle languages, subtitle mode and appearance, autoplay,
+  countdown and skip settings follow your account when you sign in or reload.
+  Quality, buffering, playback method, volume, display preferences and
+  per-title track and version choices stay local to your account in this browser.
+- After upgrading, the first account to sign in on a browser inherits its old
+  preferences. Existing account choices take priority. Resetting preferences
+  resets synced settings everywhere and local settings in this browser.
+
 - Resume, Up next, chapters, seek-bar thumbnails, speed, PiP.
 - Skip Intro / Skip Credits, detected with audio fingerprints. A title counts
   as watched once the credits start.
