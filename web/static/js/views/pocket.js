@@ -3,7 +3,7 @@
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
+import { h, clear, icons, serverStatsLink, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
 import { offlineSettings } from '../offline-sync.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
 import { transition } from '../motion.js';
@@ -44,7 +44,7 @@ function markDepth() {
   lastDepth = depth();
 }
 
-/** @param {HTMLElement} app @param {{ serverName: string }} state */
+/** @param {HTMLElement} app @param {{ serverName: string, me: { isAdmin: boolean } }} state */
 export function start(app, state) {
   setPreferred(true);
   lastDepth = 0;
@@ -72,6 +72,7 @@ export function start(app, state) {
   const top = h('header', { class: 'pk-top' },
     h('a', { class: 'pk-logo', href: '#/pocket', 'aria-label': `${state.serverName} home` }, h('img', { src: '/favicon.svg', alt: '', width: 26, height: 26 })),
     h('div', { class: 'pk-search', role: 'search' }, h('span', { html: icons.search }), search),
+    serverStatsLink(state.me.isAdmin),
     full);
   main = h('main', { id: 'main', class: 'pk-main' });
   root.append(top, main);

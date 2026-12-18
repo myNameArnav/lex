@@ -1,4 +1,4 @@
-import { h, icons, motionOK, emptyState } from './ui.js';
+import { h, icons, serverStatsLink, motionOK, emptyState } from './ui.js';
 import { state, focusAfterRoute } from './app.js';
 import { GROUPS, PAGES, searchBox, reveal } from './settings-search.js';
 import { accountSection } from './admin/account.js';
@@ -59,7 +59,8 @@ export async function settingsView(ctx, section) {
   });
   // The highlight slides down the column to the page opened.
   const place = ink(nav, 'settings-nav', { shape: 'pill' });
-  const view = h('div', { class: 'page settings' }, h('h1', { class: 'page-title' }, 'Settings'),
+  const view = h('div', { class: 'page settings' },
+    h('div', { class: 'row wrap settings-head' }, h('h1', { class: 'page-title' }, 'Settings'), serverStatsLink(state.me.isAdmin, { showLabel: true })),
     h('div', { class: 'settings-layout' }, h('aside', { class: 'settings-side' }, search.el, nav), content));
   // While the next settings page loads, this one stays up: the nav marks the
   // page being opened at once and the content dims (see route() in app.js).

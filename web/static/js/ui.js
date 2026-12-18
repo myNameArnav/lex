@@ -723,6 +723,14 @@ export function toggle(checked, onchange, label) {
   return h('span', { class: 'switch' }, input, h('i'));
 }
 
+export function serverStatsLink(isAdmin, { showLabel = false } = {}) {
+  if (!isAdmin) return null;
+  const href = '#/dashboard/live', label = 'Server stats';
+  return showLabel
+    ? h('a', { class: 'btn sm', href, dataset: { focusKey: 'server-stats' } }, h('span', { html: icons.stats }), label)
+    : h('a', { class: 'btn icon ghost', href, title: label, 'aria-label': label, html: icons.stats });
+}
+
 // ---------- icons (inline SVG, stroke-based) ----------
 const svg = (d, fill = false) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 export const icons = {

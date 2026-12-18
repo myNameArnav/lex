@@ -819,7 +819,8 @@ body:has(.save-bar) > .toasts { bottom: calc(80px + var(--sab)); }
 /* Settings: a side column (search + page list) that stays put, beside one
    content column whose width is the same on every page, so switching pages
    or loading one never moves anything sideways. */
-.settings .page-title { margin-bottom: 22px; }
+.settings-head { margin-bottom: 22px; }
+.settings-head .page-title { margin: 0; }
 .settings .form { max-width: none; gap: 20px; }
 /* Descriptions sit behind an ⓘ button beside the setting's name, in a popover under it. */
 .info-text:not(:popover-open) { display: none !important; }

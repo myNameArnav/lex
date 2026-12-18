@@ -78,6 +78,17 @@ test('fill replaces children and skips null, undefined and false', async () => {
   assert.ok(box.childNodes[0] instanceof dom.Element);
 });
 
+test('server stats links are admin-only and both open the live dashboard', async () => {
+  const { ui } = await loadUI();
+  for (const showLabel of [false, true]) {
+    assert.equal(ui.serverStatsLink(false, { showLabel }), null);
+    const link = ui.serverStatsLink(true, { showLabel });
+    assert.equal(link.tagName, 'A');
+    assert.equal(link.getAttribute('href'), '#/dashboard/live');
+    assert.equal(showLabel ? link.textContent : link.getAttribute('aria-label'), 'Server stats');
+  }
+});
+
 test('fmtEpisode formats single and multi-episode codes', async () => {
   const { ui } = await loadUI();
   assert.equal(ui.fmtEpisode({ season: 1, episode: 3 }), 'S1 E3');
