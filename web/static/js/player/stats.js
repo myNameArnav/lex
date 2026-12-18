@@ -64,6 +64,34 @@ function motionSection({ sec, sum, r }, fps, speed, hz) {
   r('Display', advice.tip);
 }
 
+// MediaQueryList stays current when the window changes screens. Prefer the
+// video plane where available. A browser with neither query tells us nothing.
+let ranges;
+function displayHDR() {
+  if (!window.matchMedia) return null;
+  ranges ??= ['video-dynamic-range', 'dynamic-range'].map(feature => ({
+    high: window.matchMedia(`(${feature}: high)`),
+    standard: window.matchMedia(`(${feature}: standard)`),
+  }));
+  for (const { high, standard } of ranges) {
+    if (high.matches) return true;
+    if (standard.matches) return false;
+  }
+  return null;
+}
+
+function hdrSection({ sec, sum, r }, hdr, dvProfile) {
+  const capable = displayHDR();
+  if (!hdr && !capable) return;
+  const source = hdr || 'SDR';
+  const display = capable === null ? 'Unknown' : capable ? 'HDR capable' : 'SDR reported';
+  sec('HDR');
+  sum(`${source} source · ${capable === null ? 'Display unknown' : display}`);
+  const format = source === 'DV' ? 'Dolby Vision' : source.replace('DV+', 'Dolby Vision + ');
+  r('Source', format, dvProfile ? `Dolby Vision profile ${dvProfile}` : '');
+  r('Display', display, capable === null ? 'Browser doesn’t report HDR support.' : 'Browser reports capability only. Active HDR can’t be verified.');
+}
+
 // The Stalls and Dropped tiles, and the dropped-frames issue.
 const commonTiles = (cs, { dropPct, dropLvl }) => [
   { k: 'Stalls', v: String(cs.bufferEvents), sub: `${cs.bufferSeconds.toFixed(1)}s total`, lvl: stallsLvl(cs) },
@@ -270,6 +298,7 @@ export const stats = {
     if (p.method !== 'direct' && p.mime) r('MIME', p.mime, '', '', p.mime);
     frameRows(r, v, cs, hl);
     if (vs) motionSection(panel, vs.frameRate, v.playbackRate, this.refreshHz);
+    if (vs || f.hdr || f.vcodec) hdrSection(panel, vs?.hdr || f.hdr, vs?.dvProfile);
 
     sec('Audio');
     if (as) sum(`${as.codec.toUpperCase()} ${channelName(as.channels)} → ${p.audioOut && / \(copy\)$/.test(p.audioOut) ? 'copied' : (p.audioOut || 'none')}`);
@@ -351,6 +380,7 @@ export const stats = {
     } else if (si.audio) r('Source', 'none', 'audio only');
     frameRows(r, v, cs, hl);
     if (si.video && !si.interlaced) motionSection(panel, si.fps, v.playbackRate, this.refreshHz);
+    if (si.video) hdrSection(panel, si.hdr, si.dvProfile);
 
     sec('Audio');
     if (si.audio) {

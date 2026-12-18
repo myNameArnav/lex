@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"lex/internal/library"
 	"lex/internal/store"
 	"lex/internal/tv"
 )
@@ -110,6 +111,8 @@ type streamProbe struct {
 	Height  int    `json:"height"`
 	// For the stats panel.
 	VideoProfile string  `json:"-"`
+	HDR          string  `json:"-"`
+	DVProfile    int     `json:"-"`
 	AudioProfile string  `json:"-"`
 	FPS          float64 `json:"-"`
 	Interlaced   bool    `json:"-"`
@@ -173,7 +176,10 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	args := append([]string{"-v", "error", "-show_entries", "program=program_id:program_tags=variant_bitrate:stream=index,codec_type,codec_name,profile,width,height,r_frame_rate,field_order,sample_rate,channels", "-of", "json"}, inputArgs(st)...)
+	const entries = "program=program_id:program_tags=variant_bitrate:" +
+		"stream=index,codec_type,codec_name,profile,width,height,r_frame_rate,field_order,sample_rate,channels,codec_tag_string,color_transfer:" +
+		"stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
+	args := append([]string{"-v", "error", "-show_entries", entries, "-of", "json"}, inputArgs(st)...)
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, s.FF.Probe, args...)
 	cmd.Stderr = &stderr
@@ -186,6 +192,7 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 		return streamProbe{}, errors.New(msg)
 	}
 	type pstream struct {
+		library.HDRMetadata
 		CodecType  string `json:"codec_type"`
 		CodecName  string `json:"codec_name"`
 		Profile    string `json:"profile"`
@@ -243,6 +250,7 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 		switch {
 		case ps.CodecType == "video" && p.Video == "":
 			p.Video, p.Width, p.Height, p.VideoProfile = ps.CodecName, ps.Width, ps.Height, ps.Profile
+			p.HDR, p.DVProfile, _ = ps.HDRInfo()
 			p.Interlaced = ps.FieldOrder != "" && ps.FieldOrder != "progressive" && ps.FieldOrder != "unknown"
 			if a, b, ok := strings.Cut(ps.FrameRate, "/"); ok {
 				n, _ := strconv.ParseFloat(a, 64)
@@ -534,6 +542,7 @@ func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	out["video"], out["audio"], out["width"], out["height"] = p.Video, p.Audio, p.Width, p.Height
 	out["videoProfile"], out["audioProfile"], out["fps"], out["interlaced"] = p.VideoProfile, p.AudioProfile, p.FPS, p.Interlaced
+	out["hdr"], out["dvProfile"] = p.HDR, p.DVProfile
 	out["sampleRate"], out["channels"], out["bitrate"] = p.SampleRate, p.Channels, p.Bitrate
 	writeJSON(w, out)
 }

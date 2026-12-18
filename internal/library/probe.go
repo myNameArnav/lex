@@ -18,11 +18,18 @@ import (
 	"lex/internal/store"
 )
 
+// HDRMetadata is the subset of ffprobe stream fields shared by file and live TV probes.
+type HDRMetadata struct {
+	CodecTag      string           `json:"codec_tag_string"`
+	ColorTransfer string           `json:"color_transfer"`
+	SideData      []map[string]any `json:"side_data_list"`
+}
+
 type ffStream struct {
+	HDRMetadata
 	Index         int               `json:"index"`
 	CodecType     string            `json:"codec_type"`
 	CodecName     string            `json:"codec_name"`
-	CodecTag      string            `json:"codec_tag_string"`
 	Profile       string            `json:"profile"`
 	Level         int               `json:"level"`
 	PixFmt        string            `json:"pix_fmt"`
@@ -30,7 +37,6 @@ type ffStream struct {
 	Height        int               `json:"height"`
 	RFrameRate    string            `json:"r_frame_rate"`
 	AvgFrameRate  string            `json:"avg_frame_rate"`
-	ColorTransfer string            `json:"color_transfer"`
 	BitsPerRaw    string            `json:"bits_per_raw_sample"`
 	Channels      int               `json:"channels"`
 	ChannelLayout string            `json:"channel_layout"`
@@ -38,7 +44,6 @@ type ffStream struct {
 	BitRate       string            `json:"bit_rate"`
 	Tags          map[string]string `json:"tags"`
 	Disposition   map[string]int    `json:"disposition"`
-	SideData      []map[string]any  `json:"side_data_list"`
 }
 
 type ffProbe struct {
@@ -145,7 +150,7 @@ func Probe(ctx context.Context, ffprobe, path string) (*store.MediaInfo, error) 
 			} else if strings.Contains(fs.PixFmt, "12") {
 				s.BitDepth = 12
 			}
-			s.HDR, s.DVProfile, s.DVCompat = hdrInfo(fs)
+			s.HDR, s.DVProfile, s.DVCompat = fs.HDRInfo()
 			s.CodecString = videoCodecString(&s)
 		case "audio":
 			s.Channels, s.ChannelLayout = fs.Channels, fs.ChannelLayout
@@ -186,7 +191,8 @@ func IsTextSubCodec(c string) bool {
 	return false
 }
 
-func hdrInfo(fs ffStream) (string, int, int) {
+// HDRInfo returns the source format, Dolby Vision profile and base layer compatibility ID.
+func (fs HDRMetadata) HDRInfo() (string, int, int) {
 	var parts []string
 	dvProfile, dvCompat := 0, 0
 	hdr10plus := false
