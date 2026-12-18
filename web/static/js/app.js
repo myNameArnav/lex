@@ -7,6 +7,7 @@ import { api } from './api.js';
 import { offlineAccount, offlineSettings } from './offline-sync.js';
 import { installRecovery } from './recovery.js';
 import { opensPocket } from './play-links.js';
+import { connectionButton } from './connection.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
 import { transition, prepareMorph, morphPending, ink } from './motion.js';
@@ -345,6 +346,7 @@ function renderShell() {
     h('div', { class: 'spacer' }),
     // Taps beside the input (its touch hit area is taller than it) focus it.
     h('div', { class: 'search-box', role: 'search', onclick: (e) => { if (e.target === e.currentTarget) searchInput.focus(); } }, h('span', { html: icons.search }), searchInput, h('kbd', { class: 'search-kbd hide-mobile', title: 'Keyboard shortcuts: press ?' }, `${MOD} K`)),
+    connectionButton(),
     state.me.isAdmin ? h('a', { class: 'btn icon ghost hide-mobile', href: '#/dashboard', title: 'Dashboard', html: icons.stats }) : null,
     myListBtn,
     avatarBtn);

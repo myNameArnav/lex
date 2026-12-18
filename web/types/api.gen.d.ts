@@ -1222,6 +1222,7 @@ export type ApiRoutes = [
   ["POST", `/api/admin/users`, User | null, { Name: string; Password: string; isAdmin: boolean; allLibraries: boolean | null; libraries: number[]; }],
   ["POST", `/api/auth/login`, { user: User | null; token: string; caps: serverCaps; prefs: any; }, { Name: string; Password: string; }],
   ["POST", `/api/auth/logout`, { ok: boolean; }, any],
+  ["POST", `/api/connection/download`, any, any],
   ["DELETE", `/api/me/devices`, { signedOut: number; }, any],
   ["GET", `/api/me/devices`, TokenInfo[], any],
   ["PUT", `/api/me/password`, { user: User | null; token: string; caps: serverCaps; prefs: any; }, { Current: string; New: string; }],

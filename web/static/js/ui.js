@@ -705,7 +705,7 @@ export function linkPopover(btn, text) {
   });
 }
 
-function placePopover(btn, text) {
+export function placePopover(btn, text) {
   const r = btn.getBoundingClientRect();
   const pad = 12;
   const w = Math.min(text.offsetWidth, innerWidth - pad * 2);

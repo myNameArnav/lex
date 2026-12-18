@@ -28,7 +28,7 @@
    line per row; help text keeps a readable measure on its own. */
 .settings-layout { display: grid; grid-template-columns: 232px minmax(0, 960px); gap: 40px; align-items: start; }
 .settings-side { position: sticky; top: calc(var(--top) + 20px); display: grid; gap: 14px; align-content: start; }
-.settings-side .side-nav { position: static; }
+.settings-side .side-nav { position: static; top: auto; }
 .settings-content { min-width: 0; transition: opacity var(--dur-base) var(--ease-out); }
 /* The page being left stays up, dimmed, until the next one is ready (after a
    short delay, so quick loads don't flicker). */

@@ -5,6 +5,7 @@
 
 import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
 import { offlineSettings } from '../offline-sync.js';
+import { connectionButton } from '../connection.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
 import { transition } from '../motion.js';
 import { api, img } from '../api.js';
@@ -72,7 +73,7 @@ export function start(app, state) {
   const top = h('header', { class: 'pk-top' },
     h('a', { class: 'pk-logo', href: '#/pocket', 'aria-label': `${state.serverName} home` }, h('img', { src: '/favicon.svg', alt: '', width: 26, height: 26 })),
     h('div', { class: 'pk-search', role: 'search' }, h('span', { html: icons.search }), search),
-    full);
+    connectionButton(), full);
   main = h('main', { id: 'main', class: 'pk-main' });
   root.append(top, main);
   window.onhashchange = (event) => {
