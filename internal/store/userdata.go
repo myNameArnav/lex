@@ -123,3 +123,12 @@ func (s *Store) Favorites(uid int64, limit int) ([]*Item, error) {
 	// Cards only, like ListItems: the Home row and page show posters.
 	return s.queryItemsUD(udSelectCols(cardCols, q), args...)
 }
+
+// RestoreProgress leaves newer playback alone, including a retry after a
+// lost response. Compare in the write so a concurrent heartbeat wins.
+func (s *Store) RestoreProgress(uid, itemID int64, position float64, recordedAt int64) error {
+	_, err := s.db.Exec(`INSERT INTO user_data(user_id,item_id,position,last_played) VALUES(?,?,?,?)
+		ON CONFLICT(user_id,item_id) DO UPDATE SET position=excluded.position,last_played=excluded.last_played
+		WHERE user_data.last_played < excluded.last_played`, uid, itemID, position, recordedAt)
+	return err
+}

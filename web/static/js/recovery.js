@@ -1,3 +1,4 @@
+import { owner } from './offline-library.js';
 import { reachable, reconnect } from './offline.js';
 
 // Recovery never navigates an active app. Keep in-progress playback, edits
@@ -20,6 +21,13 @@ export function installRecovery(playing, toast) {
     action.textContent = down ? 'Retry now' : 'Reload';
     notice.replaceChildren(text, action);
     if (!down) notice.append(later);
+    else if (owner() && !playing()) {
+      const link = document.createElement('a');
+      link.className = 'btn sm ghost';
+      link.href = '/offline.html' + location.hash;
+      link.textContent = 'Saved titles';
+      notice.append(link);
+    }
     document.body.append(notice);
   }
   const monitor = reconnect(reachable, () => {

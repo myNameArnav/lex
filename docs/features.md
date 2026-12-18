@@ -95,6 +95,24 @@ needs a transcode everywhere.
   caches the rest, Lex cannot see further playback. You may need to mark
   the title watched yourself.
 
+## Offline browsing
+
+Open Lex once over HTTPS or localhost so the browser can install the service
+worker. During a server restart Lex retries automatically. When an update is
+ready you can reload after playback or choose Later.
+
+On a trusted device, choose **Offline browsing** in the account menu or at
+the bottom of Phone view. Lex saves up to 200 recent titles and 40 small
+pictures in this browser. Anyone who can open the browser offline can see
+them. Search the saved titles, read overviews and edit your watchlist while
+disconnected. Playing media still requires a connection.
+
+Open Lex again to sync queued watchlist edits and failed resume updates.
+Resume points expire after seven days and newer playback takes precedence.
+Closing the browser before it finishes saving can lose the last update.
+Signing out, changing accounts or choosing **Turn off and clear** removes
+the saved library and any pending changes. Browser storage can also be evicted.
+
 ## Subtitles
 
 - Embedded, external, and OpenSubtitles.com downloads (optionally admins only).
