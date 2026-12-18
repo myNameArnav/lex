@@ -333,6 +333,7 @@ func (s *Store) optimize(mask int) {
 // NOT EXISTS leaves existing tables alone, so they're added here when missing.
 // Additions only; see the comment on migrations in migrate.go.
 var lateColumns = []struct{ table, column, def string }{
+	{"history", "startup", "TEXT NOT NULL DEFAULT ''"},
 	{"files", "probe_attempts", "INTEGER NOT NULL DEFAULT 0"},
 	// 1: the user sees every library (existing users keep that); 0: only
 	// those in user_libraries. Admins always see every library.

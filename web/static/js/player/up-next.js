@@ -8,16 +8,18 @@
 import { h, icons, toast, fmtEpisode } from '../ui.js';
 import { img } from '../api.js';
 import { prefs } from '../prefs.js';
+import { StartupClock } from './startup.js';
 import { nextLabel } from './queue.js';
 
 export const upNext = {
   checkUpNext() {
     const next = this.detail?.next;
     const d = this.duration(), t = this.video.currentTime;
-    if (this.live || !next || !d || this.upNextShown || this.upNextDismissed || this.video.paused || this.errEl) return;
+    if (this.live || !next || !d) return this.discardNext();
     const credits = this.credits();
     const at = credits ? credits.start : d - Math.max(20, prefs.get('countdown') + 5);
-    if (t < at) return;
+    this.prepareNext(next, at);
+    if (this.upNextShown || this.upNextDismissed || this.video.paused || this.errEl || t < at) return;
     this.upNextShown = true;
     this.upNextAt = at;
     let n = prefs.get('countdown');
@@ -26,7 +28,7 @@ export const upNext = {
     if (credits && autoplay && prefs.get('autoSkipCredits') && !this.creditsSkipped) {
       this.creditsSkipped = true;
       toast('Skipped credits');
-      this.playNext();
+      this.playNext(true);
       return;
     }
     // One text node: the button's flex gap would split 'Play in 9 s'.
@@ -52,13 +54,14 @@ export const upNext = {
         if (this.video.paused) return;
         n--;
         label.textContent = `Play in ${n}s`;
-        if (n <= 0) { clearInterval(this.cdTimer); this.playNext(); }
+        if (n <= 0) { clearInterval(this.cdTimer); this.playNext(true); }
       }, 1000);
     }
   },
 
   // dismiss: the viewer cancelled Up next, so this episode just ends.
   cancelUpNext(dismiss) {
+    this.discardNext();
     clearInterval(this.cdTimer);
     this.cdTimer = null;
     this.upNextEl?.remove();
@@ -68,7 +71,7 @@ export const upNext = {
 
   onEnded() {
     if (this.live) return this.nextProgram();
-    if (this.detail?.next && prefs.get('autoplayNext') && !this.upNextDismissed) this.playNext();
+    if (this.detail?.next && prefs.get('autoplayNext') && !this.upNextDismissed && !this.systemPaused && !this.holdPause) this.playNext(true);
     else this.onMovieEnd();
   },
 
@@ -102,14 +105,16 @@ export const upNext = {
     if (hadFocus) this.root.focus();
   },
 
-  async playNext() {
+  async playNext(automatic = false) {
     if (this.live) return this.switchChannel(1);
     const next = this.detail?.next;
-    if (!next || this.stopped) return;
+    if (!next || this.stopped || this.closed || (automatic && (this.systemPaused || this.holdPause))) return;
+    const startup = new StartupClock(automatic ? 'autoplay' : 'next');
+    const prepared = this.readyNext(next.id);
     if (this.queue) this.queue.pos++;
     this.resetForNext();
-    const ud = next.userData;
-    await this.start(next.id, ud?.position > 0 ? ud.position : 0);
+    this.startup = startup;
+    await this.start(next.id, null, prepared);
     if (this.onClose) this.onChanged = true;
   },
 };

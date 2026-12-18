@@ -13,6 +13,7 @@ import { detectCaps } from '../caps.js';
 import { PgsRenderer } from '../pgs.js';
 import { prefs, lang1to3 } from '../prefs.js';
 import { subStyleVars } from '../substyle.js';
+import { subtitleURL } from './prepare.js';
 import { rememberTracks, subtitleChoice } from '../track-memory.js';
 import { toast, h, streamLabel, confirmDialog, run, clear, langName, modal, plural } from '../ui.js';
 import { vendorURL, LANG_CHOICES } from './format.js';
@@ -66,8 +67,10 @@ export const subtitles = {
       if (old) URL.revokeObjectURL(old);
     };
     try {
-      const url = `/api/files/${this.file.id}/subs/${idx}.vtt?v=${this.file.mtime || 0}`;
-      const { text, partial } = await fetchSub(url);
+      const url = subtitleURL(this.file, idx);
+      const ready = this.preparedSub;
+      this.preparedSub = null;
+      const { text, partial } = ready?.url === url ? ready : await fetchSub(url);
       if (token !== this.subToken || this.closed) return false;
       install(text);
       if (partial) this.pollSub(token, url, install);
@@ -320,7 +323,7 @@ export const subtitles = {
         if (this.closed) return;
         // The menu item that opened this is gone: back to the CC button.
         this.ccBtn.focus();
-        if (wasPlaying) this.video.play().catch(() => {});
+        if (wasPlaying && !this.systemPaused) this.video.play().catch(() => {});
       },
     });
     renderDownloaded();

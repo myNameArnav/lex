@@ -1,6 +1,7 @@
 // player.js installs the methods of each player/*.js part onto
 // Player.prototype at load time. This tells TypeScript about them.
 import type { liveTv } from '../static/js/player/live-tv.js';
+import type { preparation } from '../static/js/player/prepare.js';
 import type { upNext } from '../static/js/player/up-next.js';
 import type { skipSegments } from '../static/js/player/skip-segments.js';
 import type { chapters } from '../static/js/player/chapters.js';
@@ -11,7 +12,7 @@ import type { stats } from '../static/js/player/stats.js';
 import type { menus } from '../static/js/player/menus.js';
 import type { Item, fileView, Plan, Segment } from './api.gen';
 
-type Parts = typeof liveTv & typeof upNext & typeof skipSegments & typeof chapters
+type Parts = typeof liveTv & typeof preparation & typeof upNext & typeof skipSegments & typeof chapters
   & typeof trickplay & typeof subtitles & typeof audio & typeof stats & typeof menus;
 
 declare module '../static/js/player.js' {
@@ -26,7 +27,6 @@ declare module '../static/js/player.js' {
     // State the parts keep on the player.
     menu: HTMLElement | null; // menus.js
     statsEl: HTMLElement | null; // stats.js
-    stopRefresh?: () => void;
     trick: any; // trickplay.js: the sprite sheet layout
     trickTried: number; // trickplay.js
     subTrack: TextTrack | null; // subtitles.js

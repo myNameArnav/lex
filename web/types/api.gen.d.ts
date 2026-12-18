@@ -100,6 +100,7 @@ export interface ClientAudio {
 
 // stream.ClientStats
 export interface ClientStats {
+  startup?: Startup | null;
   bufferAhead: number;
   bandwidth: number;
   droppedFrames: number;
@@ -263,6 +264,7 @@ export interface HWFallback {
 
 // store.HistoryEntry
 export interface HistoryEntry {
+  startup?: Startup | null;
   id: number;
   userId: number;
   userName: string;
@@ -490,6 +492,7 @@ export interface Plan {
 
 // store.PlaybackStats
 export interface PlaybackStats {
+  startup: StartupGroup[];
   plays: number;
   hours: number;
   bytes: number;
@@ -653,6 +656,28 @@ export interface Snapshot {
   numCpu: number;
   hostname: string;
   swapSince?: number;
+}
+
+// store.Startup
+export interface Startup {
+  entry: string;
+  ready: number;
+  details: number;
+  plan: number;
+  bytes?: number | null;
+  frame: number;
+  estimated: boolean;
+  interrupted: boolean;
+  method?: string;
+}
+
+// store.StartupGroup
+export interface StartupGroup {
+  method: string;
+  estimated: boolean;
+  count: number;
+  median: number;
+  p95: number;
 }
 
 // watch.State
@@ -993,6 +1018,7 @@ export interface personImage {
 
 // api.planReq
 export interface planReq {
+  preparedMtime?: number | null;
   itemId: number;
   live: boolean;
   fileId: number;

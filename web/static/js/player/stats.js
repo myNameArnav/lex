@@ -1,3 +1,4 @@
+import { startupLabel, startupRows } from './startup.js';
 // Stats for nerds: the panel's model (statsModel), drawing it and the
 // buffer graph, copying it, and turning it on and off.
 //
@@ -5,7 +6,6 @@
 // this.statsEl and the panel's parts, this.bufHist (buffer history for the
 // graph), this.plan / this.file / this.engine for what they report.
 
-import { motionAdvice, watchRefresh } from './motion.js';
 import { fxLabel } from '../audio-fx.js';
 import { prefs } from '../prefs.js';
 import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock, plural } from '../ui.js';
@@ -51,18 +51,6 @@ function frameRows(r, v, cs, { dropPct, dropLvl }) {
   r('Dropped', plural(cs.droppedFrames, 'frame'), `${cs.totalFrames} decoded · ${dropPct.toFixed(2)}%`, dropLvl);
 }
 
-function motionSection({ sec, sum, r }, fps, speed, hz) {
-  sec('Motion');
-  const refresh = hz === undefined ? 'Measuring…' : hz === null ? 'Unstable timing' : `≈${Math.round(hz)} Hz`;
-  const advice = motionAdvice(fps * speed, hz);
-  sum(advice ? `${refresh} · ${advice.risk.toLowerCase()} judder risk` : refresh);
-  r('Refresh', refresh, 'Browser estimate. Power saving or adaptive refresh can affect it.');
-  r('Source', fps ? `${+fps.toFixed(3)} fps` : 'Unknown', speed !== 1 ? `${speed}× playback` : '');
-  if (!advice) return;
-  r('Cadence', advice.cadence, 'Estimated at current speed');
-  r('Judder risk', advice.risk, '', advice.risk === 'Low' ? '' : 'warn');
-  r('Display', advice.tip);
-}
 
 // MediaQueryList stays current when the window changes screens. Prefer the
 // video plane where available. A browser with neither query tells us nothing.
@@ -102,7 +90,6 @@ const dropIssue = ({ dropPct, dropLvl }) => ({ lvl: dropLvl, text: `This device 
 export const stats = {
   toggleStats() {
     if (this.statsEl) {
-      this.stopRefresh?.();
       this.statsRO?.disconnect();
       this.statsEl.remove(); this.statsEl = null; prefs.set('showStats', false); this.statsChanged(); return;
     }
@@ -132,11 +119,6 @@ export const stats = {
       this.statsBody);
     this.root.appendChild(this.statsEl);
     this.statsDrag();
-    this.refreshHz = undefined;
-    this.stopRefresh = watchRefresh(hz => {
-      this.refreshHz = hz;
-      this.renderStats(this.clientStats());
-    });
     this.renderStats(this.clientStats());
     this.statsChanged();
     this.beat();
@@ -260,6 +242,13 @@ export const stats = {
     r('Container', `${(f.name || '').split('.').pop()} → ${p.hls ? 'HLS' : p.method === 'direct' ? 'original file' : 'fragmented MP4'}`,
       p.hls ? p.mime : p.method === 'direct' ? 'range requests' : p.clientRemux ? 'remuxed in the browser · MSE' : 'MSE');
 
+    const startup = this.startup?.result;
+    if (startup) {
+      sec('Startup');
+      sum(startupLabel(startup));
+      for (const [name, value, delta] of startupRows(startup)) r(name, value, delta);
+    }
+
     sec('Buffer & network');
     if (es) {
       const why = es.quotaLimited ? 'browser memory limit' : prefs.get('bufferAhead') ? 'your setting' : 'auto';
@@ -293,11 +282,10 @@ export const stats = {
     sec('Video');
     if (vs) sum(`${vs.codec.toUpperCase()} ${vs.height}p → ${p.videoOut && / \(copy\)$/.test(p.videoOut) ? 'copied' : (p.videoOut || '?')}`);
     if (vs) r('Source', `${vs.codec.toUpperCase()} ${vs.profile || ''} ${vs.width}x${vs.height}`.replace(/\s+/g, ' '),
-      `${vs.frameRate ? vs.frameRate.toFixed(3).replace(/\.?0+$/, '') + 'fps · ' : ''}${vs.bitDepth || 8}-bit ${vs.hdr || 'SDR'}`);
+      `${vs.frameRate ? vs.frameRate.toFixed(3).replace(/\.?0+$/, '') + ' fps · ' : ''}${vs.bitDepth || 8}-bit ${vs.hdr || 'SDR'}`);
     r('Output', copied(p.videoOut));
     if (p.method !== 'direct' && p.mime) r('MIME', p.mime, '', '', p.mime);
     frameRows(r, v, cs, hl);
-    if (vs) motionSection(panel, vs.frameRate, v.playbackRate, this.refreshHz);
     if (vs || f.hdr || f.vcodec) hdrSection(panel, vs?.hdr || f.hdr, vs?.dvProfile);
 
     sec('Audio');
@@ -360,6 +348,7 @@ export const stats = {
     if (si.host) r('From', si.host, 'through the server', '', si.host);
     r('Container', 'live stream → fragmented MP4', 'progressive, no seeking');
     if (playingFor) r('Playing for', playingFor);
+    if (v.playbackRate && v.playbackRate !== 1) r('Playback speed', v.playbackRate + '×');
 
     sec('Buffer & network');
     sum(`${secs(cs.bufferAhead)} ahead${si.rate ? ` · ${fmtBitrate(si.rate)}` : ''}`);
@@ -375,11 +364,10 @@ export const stats = {
     if (si.video) {
       sum(`${name(si.video)} ${si.height ? `${si.height}${si.interlaced ? 'i' : 'p'}` : ''} → ${si.convert ? 'converted' : 'copied'}`.replace(/\s+/g, ' '));
       r('Source', `${name(si.video)} ${si.videoProfile || ''} ${si.width && si.height ? `${si.width}x${si.height}` : ''}`.replace(/\s+/g, ' ').trim(),
-        [si.fps ? `${si.fps.toFixed(3).replace(/\.?0+$/, '')}fps` : '', si.interlaced ? 'interlaced' : ''].filter(Boolean).join(' · '));
+        [si.fps ? `${si.fps.toFixed(3).replace(/\.?0+$/, '')} fps` : '', si.interlaced ? 'interlaced' : ''].filter(Boolean).join(' · '));
       r('Output', si.convert ? 'H.264, converted on the server' : 'copied', si.convert ? 'takes server CPU' : '');
     } else if (si.audio) r('Source', 'none', 'audio only');
     frameRows(r, v, cs, hl);
-    if (si.video && !si.interlaced) motionSection(panel, si.fps, v.playbackRate, this.refreshHz);
     if (si.video) hdrSection(panel, si.hdr, si.dvProfile);
 
     sec('Audio');
@@ -443,7 +431,7 @@ export const stats = {
           prefs.set('statsOpen', [...now]);
           this.renderStats(this.clientStats());
         } }, h('span', { class: 'chev', html: icons.chevR }), h('span', { class: 't' }, sec.title), h('span', { class: 's' }));
-        el = { box: h('div', { class: 'ps-sec' }, btn, h('div', { id, class: 'ps-sec-b' })), btn };
+        el = { box: h('div', { class: sec.title === 'Startup' ? 'ps-sec ps-startup' : 'ps-sec' }, btn, h('div', { id, class: 'ps-sec-b' })), btn };
         this.statsSecs.set(sec.title, el);
       }
       const isOpen = open.has(sec.title);
@@ -506,6 +494,7 @@ export const stats = {
     const lines = [`lex playback stats · ${[...this.titleEl.children].map((c) => c.textContent).join(' · ')} · ${new Date().toISOString()}`, m.summary];
     for (const s of m.sections) {
       lines.push('', `[${s.title}]`);
+      if (s.title === 'Startup') lines.push(s.sum);
       for (const row of s.rows) lines.push(`${row.k}: ${row.full || row.v}${row.sub ? ` · ${row.sub}` : ''}`);
     }
     const text = lines.join('\n');

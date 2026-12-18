@@ -20,7 +20,8 @@ import (
 
 type planReq struct {
 	stream.PlanRequest
-	ItemID int64 `json:"itemId"`
+	PreparedMtime *int64 `json:"preparedMtime,omitempty"`
+	ItemID        int64  `json:"itemId"`
 	// Live: Live TV, which doesn't touch resume positions or watched marks.
 	Live bool `json:"live"`
 }
@@ -78,6 +79,18 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	for _, x := range files {
 		if x.ID == req.FileID {
 			f = x
+		}
+	}
+	// A prepared episode must still match the current file and viewer.
+	// A conflict makes the player reload details before opening any session.
+	if req.PreparedMtime != nil {
+		var position float64
+		if it.UserData != nil {
+			position = it.UserData.Position
+		}
+		if f.ID != req.FileID || f.Mtime != *req.PreparedMtime || req.Start != position {
+			writeErr(w, 409, "episode changed")
+			return
 		}
 	}
 	// An extra only plays when asked for (a show has no files of its own).

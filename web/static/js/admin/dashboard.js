@@ -7,6 +7,7 @@ import { api, img } from '../api.js';
 import { state, refreshSoft, focusAfterRoute, fixMatch } from '../app.js';
 import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../charts.js';
 import { compatPanel } from './compat.js';
+import { startupLabel, startupRows } from '../player/startup.js';
 import { every } from './poll.js';
 import { withInk } from '../motion.js';
 import { editDetails } from '../views/edit-details.js';
@@ -14,6 +15,15 @@ import { editDetails } from '../views/edit-details.js';
 /** @typedef {import('../../../types/api.gen').Session} Session */
 /** @typedef {import('../../../types/api.gen').PlaybackStats} PlaybackStats */
 /** @typedef {import('../../../types/api.gen').ClientStats} ClientStats */
+
+function startupDetails(sample, prefix = '') {
+  if (!sample) return prefix + '—';
+  return h('details', { class: 'startup' },
+    h('summary', null, prefix + startupLabel(sample)),
+    h('div', { class: 'small muted' }, METHOD_LABEL[sample.method] || sample.method),
+    startupRows(sample).map(([name, value, delta]) =>
+      h('div', { class: 'small' }, name, h('span', null, value), h('span', { class: 'muted' }, delta))));
+}
 
 const DASH = [['live', 'Live'], ['playback', 'Playback'], ['library', 'Library']];
 
@@ -200,6 +210,8 @@ function sessionCard(s0, refresh) {
     const dt = h('dt', null, k), dd = h('dd');
     return { k, dt, dd };
   });
+  const startup = h('div', { class: 'small' }, 'Startup · —');
+  let hasStartup = false;
   const summary = h('summary', null, 'Details');
   const stop = h('button', { class: 'btn sm danger', onclick: async (e) => {
     const btn = e.currentTarget;
@@ -220,11 +232,16 @@ function sessionCard(s0, refresh) {
       h('div', { class: 'row small', style: { marginTop: '10px' } }, status, h('div', { class: 'grow' }, bar)),
       reasons,
       h('div', { class: 'health' }, health.map(([k, b]) => h('div', null, h('span', null, k), b))),
+      startup,
       h('details', null, summary, h('dl', { class: 'kv' }, facts.map((f) => [f.dt, f.dd])))));
   const update = (next) => {
     s = next;
     /** @type {Partial<ClientStats>} */
     const c = s.clientStats || {};
+    if (!hasStartup && c.startup) {
+      startup.replaceChildren(startupDetails(c.startup, 'Startup · '));
+      hasStartup = true;
+    }
     const j = s.job;
     setText(title, s.title);
     setText(sub, [s.subtitle, s.live ? 'Live TV' : '', s.userName, s.client, s.remote ? 'remote' : 'local'].filter(Boolean).join(' · '));
@@ -339,6 +356,13 @@ async function playbackTab(ctx) {
         dataTable([weekly ? 'Week' : 'Day', 'Hours', 'Plays'], full.map((l, i) => (plays[i] ? [l, fmtHours(hours[i]), plays[i]] : null)), weekly ? 'Weeks without plays are left out.' : 'Days without plays are left out.')),
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Plays by hour of day'), hourBox,
         dataTable(['Hour', 'Plays'], hod.map((v, i) => (v ? [hourName(i), v] : null)), 'Hours without plays are left out.'))),
+    st.startup?.length ? h('section', { class: 'panel table-wrap' },
+      h('h2', { class: 'panel-title' }, 'Startup time'),
+      h('table', { class: 'tbl' },
+        h('tr', null, ['Method', 'Measurement', 'Median', '95th percentile', 'Samples'].map(label => h('th', { scope: 'col' }, label))),
+        st.startup.map(g => h('tr', null, [METHOD_LABEL[g.method] || g.method, g.estimated ? 'Playing (estimate)' : 'First frame',
+          g.median + ' ms', g.p95 + ' ms', String(g.count)].map(value => h('td', null, value))))),
+      h('p', { class: 'small muted' }, 'Excludes starts that waited for viewer interaction.')) : null,
     h('div', { class: 'dash-3' },
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'How streams played'), methodsTable(st),
         st.reasons?.length ? [h('h3', { class: 'panel-sub' }, 'Why streams were converted'),
@@ -546,12 +570,13 @@ async function historySection(ctx, days) {
         if (offset) location.hash = page(0); else refreshSoft();
       } }, 'Clear history')),
     rows.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'tbl history' },
-      h('tr', null, ['When', 'User', 'Title', 'Method', 'Watched', 'Data', 'Stalls', 'Output', 'Client'].map((t) => h('th', { scope: 'col' }, t))),
+      h('tr', null, ['When', 'User', 'Title', 'Method', 'Startup', 'Watched', 'Data', 'Stalls', 'Output', 'Client'].map((t) => h('th', { scope: 'col' }, t))),
       rows.map((r) => h('tr', null,
         h('td', { class: 'nowrap h-when' }, fmtDate(r.startedAt)),
         h('td', { class: 'h-user' }, r.userName),
         h('td', { class: 'h-title' }, h('a', { href: `#/item/${r.itemId}` }, r.title), r.subtitle ? h('div', { class: 'dim small' }, r.subtitle) : null),
         h('td', { class: 'h-method', title: reasons(r) || null }, h('span', { class: `method ${r.method}` }, METHOD_LABEL[r.method] || r.method), r.reasons ? h('div', { class: 'dim small h-reasons' }, reasons(r)) : null),
+        h('td', { class: 'h-startup' }, startupDetails(r.startup)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Watched' }, secs(r.watched)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Data' }, fmtBytes(r.bytes)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Stalls' }, r.bufferEvents ? `${r.bufferEvents} (${r.bufferSeconds.toFixed(0)}s)` : '0'),

@@ -15,16 +15,17 @@ import (
 
 // ClientStats is reported by the player in heartbeats.
 type ClientStats struct {
-	BufferAhead   float64 `json:"bufferAhead"`
-	Bandwidth     float64 `json:"bandwidth"` // bits/s measured by the client
-	DroppedFrames int     `json:"droppedFrames"`
-	TotalFrames   int     `json:"totalFrames"`
-	Buffering     bool    `json:"buffering"`
-	BufferEvents  int     `json:"bufferEvents"`
-	BufferSeconds float64 `json:"bufferSeconds"`
-	Resolution    string  `json:"resolution"`
-	Volume        float64 `json:"volume"`
-	Rate          float64 `json:"rate"`
+	Startup       *store.Startup `json:"startup,omitempty"`
+	BufferAhead   float64        `json:"bufferAhead"`
+	Bandwidth     float64        `json:"bandwidth"` // bits/s measured by the client
+	DroppedFrames int            `json:"droppedFrames"`
+	TotalFrames   int            `json:"totalFrames"`
+	Buffering     bool           `json:"buffering"`
+	BufferEvents  int            `json:"bufferEvents"`
+	BufferSeconds float64        `json:"bufferSeconds"`
+	Resolution    string         `json:"resolution"`
+	Volume        float64        `json:"volume"`
+	Rate          float64        `json:"rate"`
 }
 
 type Session struct {
@@ -424,6 +425,13 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	stuck, resumed := s.watchProgress(now, pos, paused)
 	s.lastPos, s.lastBeat = pos, now
 	s.beats++
+	if s.Client_.Startup != nil || !cs.Startup.Valid() {
+		cs.Startup = s.Client_.Startup
+	} else {
+		sample := *cs.Startup
+		sample.Method = s.Method
+		cs.Startup = &sample
+	}
 	s.Position, s.Paused, s.Client_, s.LastSeen = pos, paused, cs, now.Unix()
 	user, title, method, client := s.UserName, s.Title, s.Method, s.Client
 	m.mu.Unlock()
@@ -682,7 +690,8 @@ func (m *Manager) record(s *Session) {
 		return
 	}
 	h := &store.HistoryEntry{
-		UserID: s.UserID, UserName: s.UserName, ItemID: s.ItemID, Title: s.Title, FileID: s.FileID,
+		Startup: s.Client_.Startup,
+		UserID:  s.UserID, UserName: s.UserName, ItemID: s.ItemID, Title: s.Title, FileID: s.FileID,
 		StartedAt: s.StartedAt, EndedAt: time.Now().Unix(), Watched: s.Watched, Method: s.Method,
 		Reasons: strings.Join(s.Reasons, "; "), Client: s.Client, IP: s.IP, Remote: s.Remote, Bytes: bytes,
 		VideoOut: s.VideoOut, AudioOut: s.AudioOut, BufferEvents: s.Client_.BufferEvents, BufferSeconds: s.Client_.BufferSeconds,

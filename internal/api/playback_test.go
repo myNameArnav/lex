@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -234,6 +235,38 @@ func TestDirectRespectsRemoteLimit(t *testing.T) {
 		h.ServeHTTP(w, r)
 		if w.Code != tc.want {
 			t.Fatalf("%s: got %d: %s", tc.peer, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestStaleEpisodePreparation(t *testing.T) {
+	s, h := securityServer(t)
+	s.Sess = stream.NewManager(s.St, s.Log)
+	u, err := s.St.CreateInitialAdmin("admin", "test-password-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := s.St.CreateToken(u.ID, "Test", "127.0.0.1")
+	lib, _ := s.St.CreateLibrary("Shows", "shows", []string{"/m"})
+	item, err := s.St.InsertItem(&store.Item{LibraryID: lib.ID, Kind: "episode", Title: "Pilot", Path: "/m/pilot"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := s.St.InsertFile(&store.File{ItemID: item, LibraryID: lib.ID, Path: "/m/pilot.mkv", Mtime: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.St.SaveProgress(u.ID, item, 45); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id           int64
+		mtime, start int
+	}{{file, 5, 0}, {file, 4, 45}, {file + 1, 5, 45}} {
+		body := fmt.Sprintf(`{"sessionId":"prepared","itemId":%d,"fileId":%d,"preparedMtime":%d,"start":%d}`, item, tc.id, tc.mtime, tc.start)
+		w := adminRequest(t, h, token, "POST", "/api/playback/plan", body)
+		if w.Code != 409 || s.Sess.Get("prepared") != nil {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
 		}
 	}
 }
