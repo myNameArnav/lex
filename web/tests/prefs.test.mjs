@@ -114,3 +114,34 @@ test('switching accounts cancels queued writes from the old session', async () =
   assert.equal(writes, 0);
   assert.equal(prefs.get('skipFwd'), DEFAULTS.skipFwd);
 });
+
+test('an older tab changing volume cannot erase another tab’s quality or offline edits', async () => {
+  browser();
+  const { prefs: other } = await import('../static/js/prefs.js?second-tab');
+  await prefs.connect(7, {}, assert.fail, assert.fail);
+  await other.connect(7, {}, () => { throw Error('offline'); }, () => {});
+  await other.set('quality', 4000);
+  await other.set('audioLang', 'jpn');
+  await prefs.set('volume', 0.25);
+  const sent = [];
+  await prefs.connect(7, {}, (id, patch) => sent.push(patch), assert.fail);
+  assert.equal(prefs.get('volume'), 0.25);
+  assert.equal(prefs.get('quality'), 4000);
+  assert.deepEqual(sent, [{ audioLang: 'jpn' }]);
+});
+
+test('a late save acknowledgement preserves a newer offline choice in another tab', async () => {
+  browser();
+  const { prefs: other } = await import('../static/js/prefs.js?newer-tab');
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  await prefs.connect(7, {}, () => waiting, assert.fail);
+  await other.connect(7, {}, () => { throw Error('offline'); }, () => {});
+  const save = prefs.set('subMode', 'off');
+  await other.set('subMode', 'always');
+  release();
+  await save;
+  const sent = [];
+  await prefs.connect(7, { subMode: 'off' }, (id, patch) => sent.push(patch), assert.fail);
+  assert.deepEqual(sent, [{ subMode: 'always' }]);
+});

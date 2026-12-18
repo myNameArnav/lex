@@ -70,9 +70,13 @@ function read(key) {
   try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { return {}; }
 }
 
-function persist(session) {
+// Read the latest browser copy before each edit. An open player may be
+// saving its volume while another tab changes quality or queues a sync.
+function persist(session, edit) {
   try {
-    localStorage.setItem(session.key, JSON.stringify({ device: session.device, pending: session.pending }));
+    const { device = {}, pending = {} } = read(session.key);
+    edit(device, pending);
+    localStorage.setItem(session.key, JSON.stringify({ device, pending }));
     return true;
   } catch { return false; }
 }
@@ -106,7 +110,11 @@ function flush(session) {
       for (const [k, v] of Object.entries(changes)) {
         if (session.pending[k] === v) delete session.pending[k];
       }
-      persist(session);
+      persist(session, (_, pending) => {
+        for (const [k, v] of Object.entries(changes)) {
+          if (pending[k] === v) delete pending[k];
+        }
+      });
     }
     return session === current;
   }).finally(() => { session.saving = null; });
@@ -129,9 +137,12 @@ export const prefs = {
       if (!shared.has(k)) device[k] = v;
       else if (v !== DEFAULTS[k] && k in imported) pending[k] = v;
     }
-    current = { id, key, device, pending, save, failed, saving: null };
+    current = { id, key, pending, save, failed, saving: null };
     cache = { ...DEFAULTS, ...device, ...account, ...pending };
-    if (Object.keys(legacy).length && persist(current)) {
+    if (Object.keys(legacy).length && persist(current, (local, queued) => {
+      Object.assign(local, device);
+      Object.assign(queued, pending);
+    })) {
       try { localStorage.removeItem(KEY); } catch {}
     }
     for (const old of ['lex.tracks', 'lex.versions']) {
@@ -154,18 +165,19 @@ export const prefs = {
     if (!current) return Promise.resolve(false);
     if (shared.has(k)) {
       current.pending[k] = v;
-      persist(current);
+      persist(current, (_, pending) => { pending[k] = v; });
       return flush(current);
     }
-    current.device[k] = v;
-    return Promise.resolve(persist(current));
+    return Promise.resolve(persist(current, (device) => { device[k] = v; }));
   },
   reset() {
     cache = { ...DEFAULTS };
     if (!current) return Promise.resolve(false);
-    current.device = {};
     current.pending = personal(DEFAULTS);
-    persist(current);
+    persist(current, (device, pending) => {
+      for (const k of Object.keys(device)) delete device[k];
+      Object.assign(pending, current.pending);
+    });
     return flush(current);
   },
 };
