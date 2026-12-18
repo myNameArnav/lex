@@ -1,4 +1,4 @@
-"""Compare packed representations after running scripts/precompress.sh."""
+"""Compare packed representations after running BENCHMARK_ZSTD=1 bash scripts/precompress.sh."""
 from pathlib import Path
 
 root = Path("web/static")

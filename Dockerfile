@@ -19,7 +19,7 @@ ARG TARGETOS TARGETARCH COMMIT=
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-RUN apt-get update && apt-get install -y --no-install-recommends brotli zstd
+RUN apt-get update && apt-get install -y --no-install-recommends brotli
 COPY scripts/precompress.sh scripts/precompress.sh
 COPY web ./web
 RUN bash scripts/precompress.sh

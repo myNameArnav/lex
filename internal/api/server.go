@@ -639,7 +639,7 @@ func (s *Server) loadStatic() error {
 		a := newAsset(p, b)
 		a.src = p
 		if a.gzip {
-			for _, enc := range []string{"br", "zstd", "gzip"} {
+			for _, enc := range []string{"br", "gzip"} {
 				file := "packed/" + p + "." + enc
 				if info, err := fs.Stat(s.Web, file); err == nil && info.Size() > 0 && info.Size() < int64(a.size) {
 					a.packed = append(a.packed, packedAsset{enc, file, info.Size()})
@@ -937,7 +937,7 @@ func staticWeights(header string) map[string]float64 {
 		}
 		weights[strings.ToLower(strings.TrimSpace(name))] = q
 	}
-	for _, name := range []string{"br", "zstd", "gzip"} {
+	for _, name := range []string{"br", "gzip"} {
 		if _, ok := weights[name]; !ok {
 			weights[name] = weights["*"]
 		}
@@ -982,29 +982,44 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", a.ctype)
-	h.Set("ETag", a.etag)
 	if immutable {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache")
 	}
 	h.Add("Vary", "Accept-Encoding")
-	if r.Header.Get("If-None-Match") == a.etag {
+	// Validate only after selecting an acceptable representation.
+	unchanged := func(encoding string) bool {
+		tag := a.etag
+		if encoding != "" {
+			h.Set("Content-Encoding", encoding)
+			tag = strings.TrimSuffix(tag, `"`) + "-" + encoding + `"`
+		}
+		h.Set("ETag", tag)
+		if r.Header.Get("If-None-Match") != tag {
+			return false
+		}
 		w.WriteHeader(http.StatusNotModified)
-		return
+		return true
 	}
 	weights := staticWeights(strings.Join(r.Header.Values("Accept-Encoding"), ","))
+	// Identity is an implicit fallback unless explicitly weighted or excluded.
+	identity, explicit := weights["identity"]
+	wildcard, hasWildcard := weights["*"]
+	forbidIdentity := explicit && identity == 0 || !explicit && hasWildcard && wildcard == 0
 	var best packedAsset
 	for _, variant := range a.packed {
 		q := weights[variant.encoding]
-		if q > 0 && (best.size == 0 || q > weights[best.encoding] || q == weights[best.encoding] && variant.size < best.size) {
+		if q > 0 && q >= identity && (best.size == 0 || q > weights[best.encoding] || q == weights[best.encoding] && variant.size < best.size) {
 			best = variant
 		}
 	}
 	if best.size > 0 && (!a.gzip || weights[best.encoding] >= weights["gzip"]) {
 		if f, err := s.Web.Open(best.file); err == nil {
 			defer f.Close()
-			h.Set("Content-Encoding", best.encoding)
+			if unchanged(best.encoding) {
+				return
+			}
 			h.Set("Content-Length", strconv.FormatInt(best.size, 10))
 			if r.Method != "HEAD" {
 				io.Copy(w, f)
@@ -1012,15 +1027,25 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if weights["gzip"] > 0 {
+	if weights["gzip"] > 0 && weights["gzip"] >= identity {
 		if gz := s.assetGzip(a); gz != nil {
-			h.Set("Content-Encoding", "gzip")
+			if unchanged("gzip") {
+				return
+			}
 			h.Set("Content-Length", strconv.Itoa(len(gz)))
 			if r.Method != "HEAD" {
 				w.Write(gz)
 			}
 			return
 		}
+	}
+	if forbidIdentity {
+		h.Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNotAcceptable)
+		return
+	}
+	if unchanged("") {
+		return
 	}
 	h.Set("Content-Length", strconv.Itoa(a.size))
 	if r.Method == "HEAD" {
