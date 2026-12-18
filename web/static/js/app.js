@@ -1,6 +1,7 @@
 import { applyTheme, applyFont } from './theme.js';
 import { prefs } from './prefs.js';
 import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
+import { titlePrefetch } from './title-prefetch.js';
 import { api } from './api.js';
 import { offlineAccount, offlineSettings } from './offline-sync.js';
 import { installRecovery } from './recovery.js';
@@ -51,6 +52,7 @@ installShortcuts({
 // sign in again; signing in returns to the same route.
 window.addEventListener('lex:unauthorized', () => {
   if (!state.me) return;
+  titles.clear();
   state.me = null;
   routeToken++; // invalidates the current view, so its pollers and pending loads stop
   leaveGuard = null;
@@ -68,6 +70,23 @@ installRecovery(isPlayerOpen, toast);
 // much as the server takes to answer all of them. `early` holds the ones a
 // later step picks up (takeEarly) until the first view has asked for its own.
 const early = new Map();
+const titles = titlePrefetch(() => !!state.me && !isPlayerOpen());
+const titleLink = target => target?.closest?.('a[href^="#/item/"]');
+document.addEventListener('pointerover', e => {
+  if (e.pointerType !== 'mouse') return;
+  const link = titleLink(e.target);
+  if (link && link !== titleLink(e.relatedTarget)) titles.schedule(link);
+});
+document.addEventListener('pointerout', e => {
+  if (titleLink(e.target) !== titleLink(e.relatedTarget)) titles.cancel();
+});
+document.addEventListener('focusin', e => {
+  const link = titleLink(e.target);
+  if (link?.matches(':focus-visible')) titles.schedule(link);
+});
+document.addEventListener('focusout', titles.cancel);
+window.addEventListener('pagehide', titles.clear);
+
 function fetchEarly(path) {
   const p = api(path);
   p.catch(() => {}); // whoever takes it handles the error
@@ -76,7 +95,9 @@ function fetchEarly(path) {
 export function takeEarly(path, signal) {
   const p = early.get(path);
   early.delete(path);
-  return p || api(path, { signal });
+  if (p) return p;
+  const prefetched = titles.take(path, signal);
+  return prefetched ? prefetched.then(data => data ?? api(path, { signal })) : api(path, { signal });
 }
 // earlyViewPath is the request the view at the current hash starts with.
 function earlyViewPath() {

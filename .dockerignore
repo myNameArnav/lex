@@ -10,3 +10,4 @@ lex
 *.pem
 *.key
 .DS_Store
+web/static/packed/

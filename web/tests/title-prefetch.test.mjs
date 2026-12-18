@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { titlePrefetch } from '../static/js/title-prefetch.js';
+
+test('title intent skips flybys and hands off one request', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  globalThis.document = { hidden: false };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: () => ({ id: 42 }) }));
+  const titles = titlePrefetch(() => true);
+  const link = { isConnected: true, getAttribute: () => '#/item/42?season=5' };
+  titles.schedule(link);
+  t.mock.timers.tick(80);
+  titles.cancel();
+  t.mock.timers.tick(200);
+  assert.equal(fetch.mock.callCount(), 0);
+  titles.schedule(link);
+  t.mock.timers.tick(160);
+  titles.schedule(link);
+  t.mock.timers.tick(160);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls[0].arguments[0], '/api/items/42');
+  assert.deepEqual(await titles.take('/api/items/42'), { id: 42 });
+  assert.equal(titles.take('/api/items/42'), undefined);
+  titles.schedule(link);
+  t.mock.timers.tick(160);
+  t.mock.timers.tick(3100);
+  assert.equal(fetch.mock.calls[1].arguments[1].signal.aborted, true);
+  assert.equal(titles.take('/api/items/42'), undefined);
+});

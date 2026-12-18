@@ -18,6 +18,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Dockerfile
+      - scripts/precompress.sh
       - .dockerignore
       - docker/**
       - go.mod

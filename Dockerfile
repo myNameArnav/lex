@@ -19,9 +19,12 @@ ARG TARGETOS TARGETARCH COMMIT=
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+RUN apt-get update && apt-get install -y --no-install-recommends brotli zstd
+COPY scripts/precompress.sh scripts/precompress.sh
+COPY web ./web
+RUN bash scripts/precompress.sh
 COPY cmd ./cmd
 COPY internal ./internal
-COPY web ./web
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X lex/internal/version.Commit=$COMMIT" -o /out/lex ./cmd/lex
 
