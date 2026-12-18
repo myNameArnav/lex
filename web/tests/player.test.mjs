@@ -8,7 +8,7 @@ import { diskLevel } from '../static/js/buffering.js';
 
 // Run the actual Player methods with a native video whose play() stays
 // pending and never emits an error, as in the Firefox MKV startup hang.
-async function fixture({ method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null } = {}) {
+async function fixture({ latency = 0, method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null } = {}) {
   let now = 0;
   let timerID = 0;
   const timers = new Map();
@@ -44,7 +44,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
   const video = new Video();
   const history = { state: null, backs: 0, back() { this.backs++; } };
   const context = vm.createContext({
-    performance: { now: () => now }, history, fetch: fetchImpl,
+    performance: { now: () => now }, history, fetch: fetchImpl, navigator: {}, AbortController,
     document: new EventTarget(), window: new EventTarget(),
     setInterval: () => 1, clearInterval() {},
     setTimeout: (fn, ms) => { const id = ++timerID; timers.set(id, { fn, at: now + ms }); return id; },
@@ -54,6 +54,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
     './ui.js': Object.fromEntries(['h', 'resLabel', 'fmtTime', 'fmtLeft', 'fmtBitrate', 'fmtBytes', 'streamLabel', 'clear', 'langName', 'channelName', 'trackName', 'modal', 'containTab'].map(k => [k, () => {}])),
     './api.js': {
       api: async (path, { body } = {}) => {
+        if (path.startsWith('/api/items/')) now += latency;
         if (path.startsWith('/api/items/')) return { item: { id: 1, userData: { position: 45 } }, files: [{ id: 2 }] };
         if (path === '/api/playback/event') { events.push(body); return { ok: true }; }
         if (path === '/api/playback/progress') {
@@ -62,6 +63,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
           return {};
         }
         assert.equal(path, '/api/playback/plan');
+        now += latency;
         requests.push(body);
         if (apiGate) await apiGate;
         if (planError) throw planError;
@@ -1066,5 +1068,88 @@ test('video details report fractional source fps once, independent of speed', as
     assert.match(output, /1.5x/);
     assert.match(output, /Dropped/);
     assert.doesNotMatch(output, /judder|Motion|pulldown|Cadence| Hz/i);
+  }
+});
+
+async function episodeFixture(fetchImpl, options = {}) {
+  const f = await fixture({ fetchImpl, prefValues: { autoplayNext: true, subMode: 'always', subLang: 'eng' }, ...options });
+  Object.assign(f.player, { detail: { next: { id: 7, kind: 'episode' } }, started: true,
+    renderTitle() {}, nextBtn: { classList: classes() }, setupMediaSession() {}, closeMenu() {},
+    rail: { querySelectorAll: () => [] } });
+  Object.assign(f.video, { currentTime: 60, paused: false, readyState: 4, playable: true });
+  f.player.plan.duration = 100;
+  f.video.addEventListener('play', () => { f.video.currentTime = f.player.startPosition; });
+  return f;
+}
+
+function episodeResponse(id = 7) {
+  return { ok: true, json: async () => ({ item: { id, kind: 'episode', userData: { position: 32 } },
+    files: [{ id: 2, mtime: 99, info: {}, subtitles: [{ index: 3, language: 'eng', textSub: true }] }] }) };
+}
+
+test('prepare only resolved episode details, then recheck tracks and resume at autoplay', async () => {
+  const paths = [];
+  const f = await episodeFixture(async (path, opts) => { paths.push([path, opts.priority]); return episodeResponse(); });
+  delete f.player.checkUpNext;
+  f.player.checkUpNext();
+  await f.flush();
+  f.player.checkUpNext();
+  assert.deepEqual(paths, [['/api/items/7', 'low']]);
+  assert.equal(f.requests.length, 0);
+  f.prefValues.subMode = 'off';
+  await f.player.playNext(true);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].preparedMtime, 99);
+  assert.equal(f.requests[0].start, 32);
+  assert.equal(f.requests[0].subtitle, -1);
+  assert.equal(f.player.startup.result.entry, 'autoplay');
+});
+
+test('manual Next never waits for pending preparation and ignores its late result', async () => {
+  let resolve, signal;
+  const f = await episodeFixture((_, opts) => { signal = opts.signal; return new Promise(r => { resolve = r; }); });
+  const pending = f.player.prepareNext(f.player.detail.next, 80);
+  await f.player.playNext();
+  assert.ok(signal.aborted);
+  resolve(episodeResponse());
+  await pending;
+  assert.equal(f.player.prepared, null);
+  assert.equal(f.requests[0].start, 45);
+  assert.equal(f.player.startup.result.entry, 'next');
+});
+
+test('no preparation without autoplay, on a struggling stream, or after dismissal', async () => {
+  let n = 0;
+  const f = await episodeFixture(async () => { n++; return episodeResponse(); });
+  const prepare = () => f.player.prepareNext(f.player.detail.next, 80);
+  f.prefValues.autoplayNext = false;
+  await prepare();
+  f.prefValues.autoplayNext = true;
+  f.video.readyState = 2;
+  await prepare();
+  f.video.readyState = 4;
+  f.player.cancelUpNext(true);
+  await prepare();
+  assert.equal(n, 0);
+});
+
+test('a changed resume point reloads details once on handoff', async () => {
+  const f = await episodeFixture(async () => episodeResponse(), { apiFailures: [409] });
+  await f.player.prepareNext(f.player.detail.next, 80);
+  await f.player.playNext(true);
+  assert.deepEqual(f.requests.map(r => r.start), [32, 45]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('prepared transition removes one 180 ms round trip before playback', async () => {
+  for (const prepared of [false, true]) {
+    const f = await episodeFixture(async () => episodeResponse(), { latency: 180 });
+    if (prepared) await f.player.prepareNext(f.player.detail.next, 80);
+    assert.equal(f.player.stalls.count, 0);
+    await f.player.playNext(true);
+    assert.deepEqual(f.errors, []);
+    assert.equal(f.player.startup.result.details, prepared ? 0 : 180);
+    assert.equal(f.player.startup.result.frame, prepared ? 180 : 360);
+    assert.equal(f.requests.length, 1);
   }
 });

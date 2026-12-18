@@ -20,6 +20,7 @@ import { pickAudio, pickSubtitle } from './player/tracks.js';
 import { retryApi } from './player/retry.js';
 import { liveTv } from './player/live-tv.js';
 import { StartupClock } from './player/startup.js';
+import { preparation } from './player/prepare.js';
 import { upNext } from './player/up-next.js';
 import { makeQueue, queueNext } from './player/queue.js';
 import { skipSegments } from './player/skip-segments.js';
@@ -257,7 +258,7 @@ export class Player {
       // Seeking back before the Up next point: the card can come back later.
       if (this.upNextShown && v.currentTime < this.upNextAt) { this.cancelUpNext(false); this.upNextShown = false; }
     });
-    v.addEventListener('seeking', () => { this.removeEndCard(); this.showSpinner(true); if (!this.waitingSince) this.waitingSince = performance.now(); });
+    v.addEventListener('seeking', () => { this.discardNext(); this.removeEndCard(); this.showSpinner(true); if (!this.waitingSince) this.waitingSince = performance.now(); });
     v.addEventListener('timeupdate', () => { this.renderTime(); this.checkSkip(); if (this.subTrack) this.renderCues(this.subTrack); });
     v.addEventListener('progress', () => this.renderTime());
     v.addEventListener('volumechange', () => {
@@ -385,7 +386,7 @@ export class Player {
   }
 
   // ---------- loading ----------
-  async start(itemId, start) {
+  async start(itemId, start, prepared = null) {
     // Retry repeats this when the item itself didn't load (also the next episode's).
     this.itemId = itemId;
     this.requestedStart = start;
@@ -395,7 +396,7 @@ export class Player {
     const gen = this.startGen = (this.startGen || 0) + 1;
     const stale = () => this.closed || gen !== this.startGen;
     try {
-      const d = await retryApi(`/api/items/${itemId}${this.extra ? `?extra=${this.extra}` : ''}`, undefined, {
+      const d = prepared?.detail || await retryApi(`/api/items/${itemId}${this.extra ? `?extra=${this.extra}` : ''}`, undefined, {
         cancelled: stale,
         onRetry: (n) => this.setStatus(`Reconnecting to the server… (attempt ${n + 1})`),
       });
@@ -428,11 +429,13 @@ export class Player {
       this.started = false;
       this.startPosition = start;
       this.startup?.details(start);
-      await this.loadPlan(start);
+      this.preparedSub = prepared?.sub;
+      await this.loadPlan(start, { preparedMtime: prepared ? this.file.mtime : undefined });
       if (stale()) return;
       this.setupMediaSession();
       if (prefs.get('showStats') && !this.statsEl) this.toggleStats();
     } catch (e) {
+      if (!stale() && prepared && e.status === 409) return this.start(itemId, null);
       if (!stale()) this.planFailed(e);
     }
   }
@@ -486,6 +489,7 @@ export class Player {
       }
     }
     const req = {
+      preparedMtime: overrides.preparedMtime,
       itemId: this.item.id, fileId: this.file.id, audio: this.audio, subtitle: this.subtitle,
       mode, forceHls: forceHls && this.mode === 'hls', maxBitrate: this.quality, audioLang: this.tracks?.audioLang ?? prefs.get('audioLang'), swEncode: !!this.swEncode, voiceBoost: !!prefs.get('voiceBoost'),
       caps, sessionId: this.sessionId, start, live: !!this.live,
@@ -1278,6 +1282,8 @@ export class Player {
   // resetForNext ends the current title's session and clears what belonged
   // to it, before another title starts in the same player.
   resetForNext() {
+    this.attemptedNext = null;
+    this.preparedSub = null;
     this.holdPause = this.systemPaused = false;
     this.closeMenu();
     this.cancelUpNext(false);
@@ -1348,7 +1354,7 @@ export class Player {
   close({ fromHistory = false, keepHistory = false } = {}) {
     if (this.closed) return;
     this.closed = true;
-    this.stopRefresh?.();
+    this.discardNext();
     window.removeEventListener('popstate', this.onPop);
     if (!fromHistory && !keepHistory && history.state?.lexPlayer) history.back();
     this.sendStop();
@@ -1382,7 +1388,7 @@ export class Player {
 
 // Features kept in player/*.js, installed as Player methods (non-enumerable,
 // like the class's own), so they share the player's state through this.
-for (const part of [liveTv, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus]) {
+for (const part of [liveTv, preparation, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part))) {
     if (Object.hasOwn(Player.prototype, name)) throw new Error(`Player.${name} is defined twice`);
     Object.defineProperty(Player.prototype, name, { ...desc, enumerable: false });
