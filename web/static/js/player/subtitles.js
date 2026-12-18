@@ -320,7 +320,7 @@ export const subtitles = {
         if (this.closed) return;
         // The menu item that opened this is gone: back to the CC button.
         this.ccBtn.focus();
-        if (wasPlaying) this.video.play().catch(() => {});
+        if (wasPlaying && !this.systemPaused) this.video.play().catch(() => {});
       },
     });
     renderDownloaded();

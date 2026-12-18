@@ -62,7 +62,7 @@ export function pauseForOverlay() {
   const p = current, v = p?.video;
   if (!v || v.paused) return () => {};
   v.pause();
-  return () => { if (current === p && v.paused) v.play().catch(() => {}); };
+  return () => { if (current === p && v.paused && !p.systemPaused) v.play().catch(() => {}); };
 }
 
 // The server can transcode: with it off, a bitrate limit or 'Always
@@ -223,8 +223,11 @@ export class Player {
 
     // Media keys, the lock screen or PiP can still call play() after an
     // admin Stop: the stop sticks.
-    v.addEventListener('play', () => { if (this.stopped) { v.pause(); return; } this.applyFx(); this.removeEndCard(); this.watchDirectStartup(); this.playBtn.classList.add('alternate'); this.labelButton(this.playBtn, 'Pause (k)'); this.poke(); this.beat(); });
-    v.addEventListener('pause', () => { if (v.paused) this.startupWatch = null; this.playBtn.classList.remove('alternate'); this.labelButton(this.playBtn, 'Play (k)'); this.showUI(true); this.beat(); });
+    v.addEventListener('play', () => { if (this.stopped) { v.pause(); return; } if (!v.paused) { this.sourcePlaying = true; this.systemPaused = this.holdPause = false; } this.applyFx(); this.removeEndCard(); this.watchDirectStartup(); this.playBtn.classList.add('alternate'); this.labelButton(this.playBtn, 'Pause (k)'); this.poke(); this.beat(); });
+    v.addEventListener('pause', () => { if (v.paused) {
+      this.startupWatch = null;
+      if (this.sourcePlaying && !v.error && !v.ended) this.holdPause = true;
+    } this.playBtn.classList.remove('alternate'); this.labelButton(this.playBtn, 'Play (k)'); this.showUI(true); this.beat(); });
     v.addEventListener('waiting', () => {
       this.showSpinner(true);
       if (!this.waitingSince) this.waitingSince = performance.now();
@@ -529,6 +532,7 @@ export class Player {
   nativeHls() { return (this.hlsOK ??= !!this.video.canPlayType('application/vnd.apple.mpegurl')); }
 
   teardown() {
+    this.sourcePlaying = false;
     this.startupWatch = null;
     this.attachGeneration = (this.attachGeneration || 0) + 1;
     if (this.engine) { this.engine.destroy(); this.engine = null; }
@@ -540,6 +544,8 @@ export class Player {
   }
 
   async attach(start) {
+    // The pause event can still be queued when a replacement plan arrives.
+    if (this.sourcePlaying && this.video.paused && !this.video.error && !this.video.ended) this.holdPause = true;
     this.teardown();
     const generation = this.attachGeneration;
     const v = this.video;
@@ -572,6 +578,11 @@ export class Player {
     }
     if (this.closed || generation !== this.attachGeneration) return;
     this.setSubtitleTrack(this.subtitle);
+    if (this.holdPause || this.systemPaused) {
+      this.showSpinner(false);
+      this.beat();
+      return;
+    }
     this.watchDirectStartup();
     try { await v.play(); } catch (e) {
       // A fallback replaces the source while the old play() is pending.
@@ -593,12 +604,10 @@ export class Player {
     // Metadata may never arrive for an unsupported native container, so
     // currentTime is still zero even when playback was requested at a resume point.
     const t = this.video.currentTime || (!this.started && this.startPosition) || 0;
-    // overrides.resume: an error paused the element, not the viewer.
-    const wasPaused = this.video.paused && this.started && !overrides.resume;
+
     const generation = (this.planGeneration || 0) + 1;
     try {
-      const applied = await this.loadPlan(t, overrides);
-      if (applied && wasPaused) this.video.pause();
+      await this.loadPlan(t, overrides);
     } catch (e) { if (!this.closed && generation === this.planGeneration) this.planFailed(e); }
   }
 
@@ -1255,6 +1264,7 @@ export class Player {
   // resetForNext ends the current title's session and clears what belonged
   // to it, before another title starts in the same player.
   resetForNext() {
+    this.holdPause = this.systemPaused = false;
     this.closeMenu();
     this.cancelUpNext(false);
     this.removeEndCard();
@@ -1302,7 +1312,7 @@ export class Player {
       });
       const ms = navigator.mediaSession;
       ms.setActionHandler('play', () => this.video.play());
-      ms.setActionHandler('pause', () => this.video.pause());
+      ms.setActionHandler('pause', () => { this.systemPaused = true; this.video.pause(); });
       ms.setActionHandler('seekbackward', this.live ? null : () => this.skip(-prefs.get('skipBack')));
       ms.setActionHandler('seekforward', this.live ? null : () => this.skip(prefs.get('skipFwd')));
       ms.setActionHandler('seekto', this.live ? null : (d) => this.seekTo(d.seekTime));

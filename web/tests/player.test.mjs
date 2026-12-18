@@ -1039,3 +1039,18 @@ test('a detached stream cannot report an error or event against a replacement', 
   assert.ok(!f.player.stopped);
   assert.deepEqual(f.errors, []);
 });
+
+test('a native pause while a replacement plan is pending survives attach', async () => {
+  let release;
+  const f = await fixture({ apiGate: new Promise(resolve => { release = resolve; }) });
+  f.video.playable = true;
+  await f.player.attach(0);
+  const pending = f.player.replan({ mode: 'remux' });
+  f.video.pause();
+  release();
+  await pending;
+  assert.equal(f.video.playCalls, 1);
+  assert.ok(f.video.paused);
+  await f.video.play();
+  assert.equal(f.video.paused, false);
+});
