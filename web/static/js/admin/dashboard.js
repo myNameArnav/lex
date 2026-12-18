@@ -356,15 +356,9 @@ async function playbackTab(ctx) {
         dataTable([weekly ? 'Week' : 'Day', 'Hours', 'Plays'], full.map((l, i) => (plays[i] ? [l, fmtHours(hours[i]), plays[i]] : null)), weekly ? 'Weeks without plays are left out.' : 'Days without plays are left out.')),
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Plays by hour of day'), hourBox,
         dataTable(['Hour', 'Plays'], hod.map((v, i) => (v ? [hourName(i), v] : null)), 'Hours without plays are left out.'))),
-    st.startup?.length ? h('section', { class: 'panel table-wrap' },
-      h('h2', { class: 'panel-title' }, 'Startup time'),
-      h('table', { class: 'tbl' },
-        h('tr', null, ['Method', 'Measurement', 'Median', '95th percentile', 'Samples'].map(label => h('th', { scope: 'col' }, label))),
-        st.startup.map(g => h('tr', null, [METHOD_LABEL[g.method] || g.method, g.estimated ? 'Playing (estimate)' : 'First frame',
-          g.median + ' ms', g.p95 + ' ms', String(g.count)].map(value => h('td', null, value))))),
-      h('p', { class: 'small muted' }, 'Excludes starts that waited for viewer interaction.')) : null,
     h('div', { class: 'dash-3' },
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'How streams played'), methodsTable(st),
+        startupTimes(st.startup),
         st.reasons?.length ? [h('h3', { class: 'panel-sub' }, 'Why streams were converted'),
           h('p', { class: 'small dim', style: { margin: '-4px 0 8px' } }, 'A play can count toward several reasons.'),
           barList(st.reasons.map((m) => ({ label: reasonLabel(m.key), value: m.count })), (v) => `${v}`, null, { wrap: true })] : null),
@@ -396,6 +390,24 @@ const fmtHours = (v) => {
   const min = Math.round(v * 60);
   return !(v > 0) ? '0 h' : min < 1 ? '<1 min' : min < 60 ? `${min} min` : v < 100 ? `${v.toFixed(1)} h` : `${Math.round(v).toLocaleString()} h`;
 };
+
+// A single observation has no distribution to compare. Show it once.
+/** @param {PlaybackStats['startup']} groups */
+function startupTimes(groups) {
+  if (!groups?.length) return null;
+  const time = ms => ms < 1000 ? ms + ' ms' : +(ms / 1000).toFixed(2) + ' s';
+  return h('section', { class: 'startup-times' },
+    h('h3', { class: 'panel-sub' }, 'Startup time'),
+    groups.map(g => h('div', { class: 'startup-group' },
+      h('div', null,
+        h('span', null, METHOD_LABEL[g.method] || g.method),
+        h('div', { class: 'dim small' }, g.estimated ? 'Playing (estimate)' : 'First frame', ' · ', plural(g.count, 'sample'))),
+      g.count === 1 ? h('span', null, time(g.median)) :
+        h('div', { class: 'startup-values' },
+          h('span', null, h('span', { class: 'dim small' }, 'Median '), time(g.median)),
+          h('span', null, h('span', { class: 'dim small' }, '95th percentile '), time(g.p95))))),
+    h('p', { class: 'small dim' }, 'Excludes starts that waited for viewer interaction.'));
+}
 
 // Plays, share and stall time per playback method, in one table.
 /** @param {PlaybackStats} st */

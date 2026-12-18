@@ -176,6 +176,17 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .dash-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .panel .panel-title { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--text); }
 .panel .panel-sub { margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--text2); }
+#history .panel.table-wrap { margin-inline: 0; }
+.startup-times { container-type: inline-size; border-top: 1px solid var(--line); margin-top: 14px; }
+.panel .startup-times .panel-sub { margin: 14px 0 4px; }
+.startup-group { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 7px 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.startup-group + .startup-group { border-top: 1px solid var(--hairline); }
+.startup-values { display: grid; text-align: end; margin-inline-start: auto; }
+@container (max-width: 325px) {
+  .startup-values { width: 100%; grid-template-columns: auto auto; justify-content: space-between; text-align: start; gap: 8px; }
+  .startup-values > span > span { display: block; }
+}
+.startup-times p { margin: 6px 0 0; }
 .mtable { width: 100%; }
 .mtable td, .mtable th { padding: 7px 6px; }
 .mtable .dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 8px; background: var(--text3); }
