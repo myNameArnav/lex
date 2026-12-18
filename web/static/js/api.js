@@ -54,7 +54,9 @@ export async function api(path, { method, body, signal, keepalive, timeout } = {
     res = await fetch(path, opts);
     text = await res.text();
   } catch (e) {
-    throw failed(e);
+    const error = failed(e);
+    if (error.status === 0) window.dispatchEvent(new CustomEvent('lex:unreachable'));
+    throw error;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -63,6 +65,7 @@ export async function api(path, { method, body, signal, keepalive, timeout } = {
     try { data = JSON.parse(text); } catch { data = text; }
   }
   if (!res.ok) {
+    if ([502, 503, 504].includes(res.status)) window.dispatchEvent(new CustomEvent('lex:unreachable'));
     let msg = (data && data.error) || `HTTP ${res.status}`;
     if (res.status === 401 && !path.startsWith('/api/auth/')) {
       if (msg === 'not signed in') msg = 'Your session has ended';

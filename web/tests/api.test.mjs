@@ -59,3 +59,14 @@ test('an answer in time clears the timeout', async () => {
   const { api } = await loadAPI(() => reply(200, { ok: 1 }));
   assert.deepEqual(await api('/api/me', { timeout: 20 }), { ok: 1 });
 });
+
+test('only connectivity failures signal a reconnect check', async () => {
+  for (const status of [0, 502, 503, 504, 400, 404, 500]) {
+    const { api, events } = await loadAPI(() => {
+      if (!status) throw new TypeError('offline');
+      return reply(status, {});
+    });
+    await assert.rejects(api('/api/home'));
+    assert.deepEqual(events, [0, 502, 503, 504].includes(status) ? ['lex:unreachable'] : []);
+  }
+});

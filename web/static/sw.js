@@ -5,7 +5,7 @@
 //   /offline.html ("Can't reach your Lex server"). (No navigation preload:
 //   it gains nothing measurable here, and in Firefox a failed preload shows
 //   the browser's error page instead of ours.)
-// - Only the offline page and the two files it loads are cached. It asks for
+// - Only the offline page and the files it loads are cached. It asks for
 //   them with a ?offline query, so the app's own requests for the same
 //   stylesheet never reach the worker.
 // - Everything else bypasses the worker: the app's /b/<build>/ files (the
@@ -17,7 +17,7 @@
 // (internal/api/server.go): shell is /offline.html and the files it loads.
 // The fallback keeps the file valid on its own.
 // @ts-expect-error: TypeScript sees only the null, which is always falsy.
-const BUILD = /*LEX_BUILD*/null || { version: 'dev', shell: ['/offline.html', '/css/app.css', '/js/offline.js'] };
+const BUILD = /*LEX_BUILD*/null || { version: 'dev', shell: ['/offline.html', '/css/app.css', '/favicon.svg', '/js/offline.js'] };
 const CACHE_PREFIX = 'lex-shell-';
 const CACHE = CACHE_PREFIX + BUILD.version;
 const OFFLINE = '/offline.html';
@@ -47,6 +47,7 @@ function route(req, origin, shell = PRECACHE) {
 // timeout rejects after ms; clear() stops it.
 function timeout(ms) {
   let timer;
+  /** @type {Promise<never>} */
   const p = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); });
   return { p, clear: () => clearTimeout(timer) };
 }
@@ -61,7 +62,10 @@ async function navigate(event) {
   const ctrl = new AbortController();
   const t = timeout(NAV_TIMEOUT_MS);
   try {
-    return await Promise.race([fetch(event.request, { signal: ctrl.signal }), t.p]);
+    const response = await Promise.race([fetch(event.request, { signal: ctrl.signal }), t.p]);
+    // A reverse proxy may still be up while Lex is restarting.
+    if ([502, 503, 504].includes(response.status)) return offlinePage();
+    return response;
   } catch {
     ctrl.abort();
     return offlinePage();

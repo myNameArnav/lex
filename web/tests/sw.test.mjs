@@ -159,3 +159,12 @@ test('online: page loads come from the network, and nothing is stored', async ()
   assert.equal(await f.dispatch('/api/items/1'), undefined);
   assert.equal(f.fetches.length, n);
 });
+
+test('gateway failures show recovery, while auth, 404 and application errors stay intact', async () => {
+  for (const status of [502, 503, 504, 401, 403, 404, 500]) {
+    const f = fixture({ network: () => new Response('upstream', { status }) });
+    await f.lifecycle('install');
+    const page = await f.dispatch('/', {}, 'navigate', 'document');
+    assert.equal(await page.text(), [502, 503, 504].includes(status) ? 'cached /offline.html' : 'upstream');
+  }
+});

@@ -1145,3 +1145,14 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .edit-art-tile.poster .edit-art-pic { width: 96px; aspect-ratio: 2/3; }
 .edit-art-tile.backdrop .edit-art-pic { width: 192px; aspect-ratio: 16/9; }
 @media (max-width: 480px) { .edit-pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* Connection and update notices sit below the player and modal overlays. */
+.connection-notice {
+  position: fixed; bottom: calc(18px + var(--sab)); left: 50%; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  width: max-content; max-width: calc(100vw - 24px); padding: 10px 14px;
+  background: var(--bg2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: var(--shadow); z-index: 110; font-size: 14px;
+}
+.connection-notice span { font-weight: 600; margin-right: 6px; }
+.offline #retry-status { font-size: 14px; color: var(--text2); min-height: 1.5em; }
