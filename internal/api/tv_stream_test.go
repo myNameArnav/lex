@@ -30,7 +30,7 @@ func TestLiveStreamChannel(t *testing.T) {
 		}
 	}
 	src := []string{"-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=6", "-f", "lavfi", "-i", "sine=d=6"}
-	run(append(src, "-c:v", "libx264", "-g", "25", "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", filepath.Join(dir, "h264.m3u8"))...)
+	run(append(src, "-c:v", "libx264", "-color_trc", "arib-std-b67", "-g", "25", "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", filepath.Join(dir, "h264.m3u8"))...)
 	run(append(src, "-c:v", "mpeg2video", "-c:a", "mp2", "-f", "mpegts", filepath.Join(dir, "mpeg2.ts"))...)
 	var hits, refused int
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -111,11 +111,11 @@ func TestLiveStreamChannel(t *testing.T) {
 	}
 	// The stats ask what the stream holds.
 	var info struct {
-		Video, Audio, Host string
-		Height             int
-		Playing            bool
+		Video, Audio, Host, HDR string
+		Height                  int
+		Playing                 bool
 	}
-	if code := getJSON(t, h, viewer, "/api/tv/"+news+"/stream/info?t=1", &info); code != 200 || info.Video != "h264" || info.Audio != "aac" || info.Height != 180 || info.Playing || !strings.HasPrefix(origin.URL, "http://"+info.Host) {
+	if code := getJSON(t, h, viewer, "/api/tv/"+news+"/stream/info?t=1", &info); code != 200 || info.Video != "h264" || info.HDR != "HLG" || info.Audio != "aac" || info.Height != 180 || info.Playing || !strings.HasPrefix(origin.URL, "http://"+info.Host) {
 		t.Fatalf("info: %d %+v", code, info)
 	}
 	if hits == 0 {

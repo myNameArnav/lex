@@ -1,6 +1,7 @@
 package library
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +10,27 @@ import (
 
 	"lex/internal/store"
 )
+
+func TestStreamHDRMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		fields, format  string
+		profile, compat int
+	}{
+		{`{"pix_fmt":"yuv420p10le"}`, "", 0, 0},
+		{`{"color_transfer":"arib-std-b67"}`, "HLG", 0, 0},
+		{`{"codec_tag_string":"dvh1"}`, "DV", 0, 0},
+		{`{"color_transfer":"smpte2084","side_data_list":[{"side_data_type":"HDR Dynamic Metadata SMPTE2094-40"}]}`, "HDR10+", 0, 0},
+		{`{"color_transfer":"smpte2084","side_data_list":[{"side_data_type":"DOVI configuration record","dv_profile":8,"dv_bl_signal_compatibility_id":1}]}`, "DV+HDR10", 8, 1},
+	} {
+		var stream ffStream
+		if err := json.Unmarshal([]byte(tc.fields), &stream); err != nil {
+			t.Fatal(err)
+		}
+		if hdr, profile, compat := stream.HDRInfo(); hdr != tc.format || profile != tc.profile || compat != tc.compat {
+			t.Errorf("%s: got %q, profile %d, compatibility %d", tc.fields, hdr, profile, compat)
+		}
+	}
+}
 
 func TestExternalSubsMatchesOnlyOwnSidecars(t *testing.T) {
 	dir := t.TempDir()

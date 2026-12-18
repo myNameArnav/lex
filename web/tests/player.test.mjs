@@ -164,8 +164,54 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
       player.tickUI(); await flush();
     } while (now < until);
   };
-  return { player, video, requests, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered };
+  return { player, video, requests, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered, window: context.window };
 }
+
+async function hdrFixture() {
+  const { player, video, window } = await fixture();
+  const stream = { type: 'video', codec: 'hevc', bitDepth: 10 };
+  player.file.info = { streams: [stream] };
+  player.host = [];
+  video.playbackRate = 1;
+  const cs = { bufferAhead: 20, bufferSeconds: 0, bufferEvents: 0, droppedFrames: 0, totalFrames: 100 };
+  const hdr = () => player.statsModel(cs).sections.find(s => s.title === 'HDR');
+  return { player, window, stream, hdr };
+}
+
+test('HDR stats distinguish source format from browser support, even during a transcode', async () => {
+  const { player, stream, window, hdr } = await hdrFixture();
+  assert.equal(hdr(), undefined);
+  player.plan.method = 'transcode';
+  stream.hdr = 'DV+HDR10+';
+  stream.dvProfile = 8;
+  assert.equal(hdr().rows[0].v, 'Dolby Vision + HDR10+');
+  assert.match(hdr().rows[0].sub, /profile 8/);
+  assert.equal(hdr().rows[1].v, 'Unknown');
+  const matches = new Set();
+  window.matchMedia = query => ({ get matches() { return matches.has(query); } });
+  assert.equal(hdr().rows[1].v, 'Unknown');
+  matches.add('(dynamic-range: standard)');
+  assert.equal(hdr().rows[1].v, 'SDR reported');
+  delete stream.hdr;
+  delete stream.dvProfile;
+  assert.equal(hdr(), undefined);
+  matches.add('(dynamic-range: high)');
+  assert.equal(hdr().sum, 'SDR source · HDR capable');
+  matches.add('(video-dynamic-range: standard)');
+  assert.equal(hdr(), undefined);
+  matches.add('(video-dynamic-range: high)');
+  assert.equal(hdr().rows[1].v, 'HDR capable');
+});
+
+test('live HDR is independent of cadence and hidden for audio-only channels', async () => {
+  const { player, window, hdr } = await hdrFixture();
+  window.matchMedia = query => ({ matches: query === '(video-dynamic-range: high)' });
+  player.live = { stream: true };
+  player.streamInfo = { video: 'hevc', interlaced: true, hdr: 'HLG' };
+  assert.equal(hdr().sum, 'HLG source · HDR capable');
+  player.streamInfo = { audio: 'aac' };
+  assert.equal(hdr(), undefined);
+});
 
 function classes() {
   const set = new Set();
