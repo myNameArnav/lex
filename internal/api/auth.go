@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"lex/internal/store"
+	"lex/internal/stream"
 )
 
 func (s *Server) publicInfo(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +52,14 @@ type serverCaps struct {
 	MaxTranscodeHeight int  `json:"maxTranscodeHeight"`
 	// The player suggests a lower quality only when the server can make one.
 	Transcode bool `json:"transcode"`
+	// CastProfiles are the Cast device types a viewer can pick from.
+	CastProfiles []castProfileView `json:"castProfiles"`
+}
+
+type castProfileView struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Note  string `json:"note"`
 }
 
 func (s *Server) caps(u *store.User) serverCaps {
@@ -61,7 +70,16 @@ func (s *Server) caps(u *store.User) serverCaps {
 		LiveTV:             c.LiveTV,
 		MaxTranscodeHeight: c.MaxTranscodeHeight,
 		Transcode:          c.EnableTranscode,
+		CastProfiles:       castProfileViews(),
 	}
+}
+
+func castProfileViews() []castProfileView {
+	out := make([]castProfileView, len(stream.CastProfiles))
+	for i, p := range stream.CastProfiles {
+		out[i] = castProfileView{Key: p.Key, Label: p.Label, Note: p.Note}
+	}
+	return out
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {

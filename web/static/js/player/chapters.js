@@ -26,7 +26,7 @@ export const chapters = {
   jumpChapter(dir) {
     const list = this.chapters();
     if (list.length < 2) { this.osd('No chapters'); return; }
-    const t = this.video.currentTime, i = this.chapterAt(t, list);
+    const t = this.curTime(), i = this.chapterAt(t, list);
     const to = dir > 0 ? list[i + 1] : i >= 0 && t - list[i].start > 3 ? list[i] : list[i - 1];
     if (!to) { this.osd(dir > 0 ? 'Last chapter' : 'First chapter'); return; }
     this.seekTo(to.start);
