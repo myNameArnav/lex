@@ -15,7 +15,6 @@
 FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie AS build
 # COMMIT labels the build (the .git directory isn't part of the build context);
 # the version number itself comes from internal/version/VERSION.
-ARG TARGETOS TARGETARCH COMMIT=
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -25,6 +24,7 @@ COPY web ./web
 RUN bash scripts/precompress.sh
 COPY cmd ./cmd
 COPY internal ./internal
+ARG TARGETOS TARGETARCH COMMIT=
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X lex/internal/version.Commit=$COMMIT" -o /out/lex ./cmd/lex
 
@@ -128,11 +128,12 @@ RUN if [ "$TARGETARCH" = "arm64" ] && [ "$RPI_FFMPEG" = "yes" ]; then \
 # Export native downloads separately. Keep packaging tools out of the image.
 FROM runtime AS package
 COPY --from=ffmpeg /ffmpeg-source.tar /sources/
+COPY docker/package-linux.sh /sources/docker/
+RUN mkdir -p /bundle/lex && bash /sources/docker/package-linux.sh
 COPY Dockerfile /sources/
 COPY scripts/linux-releases.sh /sources/scripts/
-COPY docker/ffmpeg-rpi.sh docker/package-linux.sh /sources/docker/
+COPY docker/ffmpeg-rpi.sh /sources/docker/
 COPY LICENSE THIRD_PARTY_NOTICES.md deploy/lex.service /bundle/lex/
-RUN bash /sources/docker/package-linux.sh
 
 FROM scratch AS download
 COPY --from=package /bundle/lex /lex

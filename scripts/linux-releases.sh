@@ -4,14 +4,29 @@ set -euo pipefail
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mkdir -p dist
-for target in arm64-rpi arm64 amd64; do
+# No arguments builds the complete release locally. CI passes one target.
+if (( $# == 0 )); then set -- arm64-rpi arm64 amd64; fi
+archives=()
+for target in "$@"; do
+    case "$target" in
+        arm64-rpi|arm64|amd64) ;;
+        *) echo "Unknown Linux target: $target" >&2; exit 2 ;;
+    esac
+    cache=()
+    if [[ -n ${BUNDLE_CACHE:-} ]]; then
+        cache+=(--cache-from "type=registry,ref=$BUNDLE_CACHE")
+        if [[ ${WRITE_CACHE:-} == true ]]; then
+            cache+=(--cache-to "type=registry,ref=$BUNDLE_CACHE,mode=max,oci-mediatypes=true,image-manifest=true")
+        fi
+    fi
     arch=${target%-rpi}
     rpi=no
     if [[ $target == arm64-rpi ]]; then rpi=yes; fi
     name=lex-linux-$target
-    docker buildx build --platform "linux/$arch" --target download \
+    docker buildx build "${cache[@]}" --platform "linux/$arch" --target download \
         --build-arg "COMMIT=$COMMIT" --build-arg "RPI_FFMPEG=$rpi" \
         --output "type=local,dest=$out/$target" .
+    archives+=("$name.tar.gz" "$name-sources.tar.gz")
     echo "$target" > "$out/$target/lex/target"
     tar -C "$out/$target" -czf "dist/$name.tar.gz" lex
     tar -C "$out/$target" -czf "dist/$name-sources.tar.gz" sources
@@ -49,4 +64,4 @@ for target in arm64-rpi arm64 amd64; do
 done
 echo "# v$(cat internal/version/VERSION)" > dist/checksums.txt
 cd dist
-sha256sum lex-linux-*.tar.gz >> checksums.txt
+sha256sum "${archives[@]}" >> checksums.txt
