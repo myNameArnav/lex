@@ -1,8 +1,16 @@
 // Thin fetch wrapper for the JSON API.
 
-// Optional in-memory hooks. Keep storage out of the player and API modules.
-let offline;
-export function observeOffline(observer) { offline = observer; }
+// Older builds saved a private library on trusted devices. Keep the
+// sign-out and account-switch cleanup without opening or reading it.
+export function clearPreviousLibrary(currentUser = 0) {
+  try {
+    const key = 'lex.offline.user';
+    const owner = localStorage.getItem(key);
+    if (!owner || owner === String(currentUser)) return;
+    localStorage.removeItem(key);
+    indexedDB.deleteDatabase('lex-offline');
+  } catch { /* Browser storage may be disabled. */ }
+}
 
 export class ApiError extends Error {
   /** Machine-readable error code some responses carry (e.g. 'no_key'). @type {string | undefined} */
@@ -17,7 +25,6 @@ export class ApiError extends Error {
  * @property {unknown} [body] sent as JSON
  * @property {AbortSignal} [signal]
  * @property {boolean} [keepalive]
- * @property {{id: number, fileId: number, position: number, time: number}} [resume]
  * @property {number} [timeout] ms to wait for the whole response; past it the
  *   request is cancelled and fails like a network error (status 0), with
  *   code 'timeout'
@@ -32,7 +39,7 @@ export class ApiError extends Error {
  * @param {ApiOptions & { method?: M, body?: import('../../types/api').ApiBody<M, P> }} [options]
  * @returns {Promise<import('../../types/api').ApiResponse<M, P>>}
  */
-export async function api(path, { method, body, signal, keepalive, timeout, resume } = {}) {
+export async function api(path, { method, body, signal, keepalive, timeout } = {}) {
   /** @type {RequestInit & { headers: Record<string, string> }} */
   const opts = { method: method ?? 'GET', signal, keepalive, credentials: 'same-origin', headers: {} };
   if (body !== undefined) {
@@ -54,17 +61,13 @@ export async function api(path, { method, body, signal, keepalive, timeout, resu
     if (e.name === 'AbortError') return e;
     return new ApiError('Network error: server unreachable', 0);
   };
-  const disconnected = () => {
-    if (resume) offline?.resume(resume);
-    window.dispatchEvent(new CustomEvent('lex:unreachable'));
-  };
   let res, text;
   try {
     res = await fetch(path, opts);
     text = await res.text();
   } catch (e) {
     const error = failed(e);
-    if (error.status === 0) disconnected();
+    if (error.status === 0) window.dispatchEvent(new CustomEvent('lex:unreachable'));
     throw error;
   } finally {
     if (timer) clearTimeout(timer);
@@ -74,9 +77,10 @@ export async function api(path, { method, body, signal, keepalive, timeout, resu
     try { data = JSON.parse(text); } catch { data = text; }
   }
   if (!res.ok) {
-    if ([502, 503, 504].includes(res.status)) disconnected();
+    if ([502, 503, 504].includes(res.status)) window.dispatchEvent(new CustomEvent('lex:unreachable'));
     let msg = (data && data.error) || `HTTP ${res.status}`;
     if (res.status === 401 && !path.startsWith('/api/auth/')) {
+      clearPreviousLibrary();
       if (msg === 'not signed in') msg = 'Your session has ended';
       window.dispatchEvent(new CustomEvent('lex:unauthorized'));
     }
@@ -85,10 +89,7 @@ export async function api(path, { method, body, signal, keepalive, timeout, resu
     if (data && data.code) err.code = data.code;
     throw err;
   }
-  if (offline && opts.method === 'GET' && res.headers?.has('X-Lex-User')) {
-    offline.browse(Number(res.headers.get('X-Lex-User')), path, data);
-  }
-  if (path === '/api/auth/logout') await offline?.logout();
+  if (path === '/api/auth/logout') clearPreviousLibrary();
   return data;
 }
 

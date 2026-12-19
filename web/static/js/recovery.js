@@ -1,4 +1,3 @@
-import { owner } from './offline-library.js';
 import { reachable, reconnect } from './offline.js';
 
 // Recovery never navigates an active app. Keep in-progress playback, edits
@@ -21,13 +20,6 @@ export function installRecovery(playing, toast) {
     action.textContent = down ? 'Retry now' : 'Reload';
     notice.replaceChildren(text, action);
     if (!down) notice.append(later);
-    else if (owner() && !playing()) {
-      const link = document.createElement('a');
-      link.className = 'btn sm ghost';
-      link.href = '/offline.html' + location.hash;
-      link.textContent = 'Saved titles';
-      notice.append(link);
-    }
     document.body.append(notice);
   }
   const monitor = reconnect(reachable, () => {
@@ -68,7 +60,7 @@ export function installRecovery(playing, toast) {
         }
       });
     } catch {
-      if (navigator.onLine) toast('Offline startup is unavailable in this browser.', 'error');
+      if (navigator.onLine) toast('This browser couldn’t save the reconnect page.', 'error');
     }
   }, { once: true });
 }
