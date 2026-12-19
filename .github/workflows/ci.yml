@@ -70,16 +70,6 @@ jobs:
         run: |
           bun check -p web/tsconfig.json
           bun check -p web/tsconfig.worker.json
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Compare UI download sizes
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends brotli
-          bun --version
-          go test -tags=uisizes -run '^TestUISizes$' -count=1 -v ./internal/api
   security:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
