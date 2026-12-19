@@ -1,3 +1,4 @@
+import { episodeArt, protectedEpisode, revealButton, streamName } from '../spoilers.js';
 // A movie's (or episode's) details page, and the pieces it shares with the
 // show page: hero, play / watched / favorite / watchlist buttons, cast, the
 // ⋯ menu, versions, playback compatibility, media info, extras and Fix match.
@@ -72,9 +73,10 @@ export async function itemView(ctx, id) {
 }
 
 /** @param {Item} it */
-export function hero(it, posterNode, info, backdropItem = it) {
+export function hero(it, posterNode, info, backdropItem = it, hidden = false) {
   // The hero is the first thing on screen: its art loads at once, first.
-  const bgImg = lazyImg(backdropURL(backdropItem), '', () => {
+  const bgImg = hidden && backdropItem === it ? null : lazyImg(backdropURL(backdropItem), '', () => {
+    if (hidden) return;
     // No backdrop: blur the poster instead.
     const alt = lazyImg(img(it, 'poster', 480), '', undefined, { priority: true });
     alt.classList.add('blur');
@@ -123,7 +125,7 @@ function playButtons(it, playId = it.id, label = 'Play') {
 // watchedButton marks a title (a show: every episode) watched or unwatched.
 // Shows ask first: that clears every resume point at once.
 /** @param {Item} it */
-export function watchedButton(it) {
+export function watchedButton(it, onChange = null) {
   const show = it.kind === 'show';
   // unplayedCount is left out of the JSON when it is 0.
   const played = show ? !it.unplayedCount && it.childCount > 0 : !!it.userData?.played;
@@ -131,7 +133,10 @@ export function watchedButton(it) {
   return h('button', { class: 'btn lg icon', title: label, 'aria-label': label, 'aria-pressed': String(played), dataset: { focusKey: `watched-${it.id}` }, style: played ? { color: 'var(--good)' } : null, html: icons.check, onclick: async (e) => {
     const b = e.currentTarget;
     if (show && !(await confirmDialog(markAllConfirm(it.childCount, `“${it.title}”`, !played, 'show')))) return;
-    if (await run(b, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }), played ? 'Marked unwatched' : 'Marked watched')) refreshSoft();
+    if (await run(b, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }), played ? 'Marked unwatched' : 'Marked watched')) {
+      if (onChange) onChange(!played);
+      else refreshSoft();
+    }
   } });
 }
 
@@ -187,7 +192,7 @@ const personHref = (name) => `#/person?name=${encodeURIComponent(name)}`;
 function moreItems(it, d) {
   const items = [];
   if (d.files?.length) items.push({ label: 'Media info', icon: 'info', onClick: () => mediaInfoModal(d.files) });
-  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(chosenFile(it.id, orderFiles(d.files)), it.userData?.position || 0) });
+  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(it, chosenFile(it.id, orderFiles(d.files)), it.userData?.position || 0) });
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   if (it.kind !== 'show' && ud.position > 0) {
@@ -237,10 +242,10 @@ function moreItems(it, d) {
 // after the tap, so Safari gets it as a pending clipboard item: it only lets
 // a page write the clipboard from inside the tap. The player starts it at
 // 0:00, so the toast says where the viewer stopped (resumeAt, seconds).
-/** @param {fileView} file @param {number} resumeAt */
-async function copyStreamLink(file, resumeAt) {
+/** @param {Item} it @param {fileView} file @param {number} resumeAt */
+async function copyStreamLink(it, file, resumeAt) {
   const url = api(`/api/files/${file.id}/link`, { method: 'POST' })
-    .then((r) => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(file.name || 'video.mkv')}?${r.query}`);
+    .then((r) => `${location.origin}/api/files/${file.id}/direct/${encodeURIComponent(streamName(it, file.name))}?${r.query}`);
   try {
     if (window.ClipboardItem && navigator.clipboard?.write) {
       await navigator.clipboard.write([new ClipboardItem({ 'text/plain': url.then((u) => new Blob([u], { type: 'text/plain' })) })]);
@@ -285,10 +290,22 @@ export function retryWhileFetching(ctx, it) {
   refreshLater(ctx, 8000, () => { metaRetried = it.id; });
 }
 
-function mediaView(ctx, d, compatReq, compatNow) {
+function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
+  const hidden = !revealed && protectedEpisode(d.item);
   const it = d.item;
   const isEp = it.kind === 'episode';
-  const poster = heroPoster(it, isEp ? 'thumb' : 'poster', isEp);
+  const onChange = isEp ? played => {
+    if (!ctx.isCurrent()) return;
+    const item = { ...it, userData: { ...it.userData, played, position: 0 } };
+    if (protectedEpisode(item)) {
+      // Remove exposed details immediately, even if the refresh stalls.
+      view.replaceChildren(spinner());
+      document.title = fmtEpisode(it) + ' · ' + state.serverName;
+    }
+    refreshSoft();
+  } : null;
+  const backdrop = isEp && d.show ? backdropURL(d.show) : '';
+  const poster = hidden ? h('div', { class: 'hero-poster land spoiler-poster' }, episodeArt(it, backdrop)) : heroPoster(it, isEp ? 'thumb' : 'poster', isEp);
   // Play plays the version last chosen on this device (see versions.js).
   const files = orderFiles(d.files || []);
   const file = files.length ? chosenFile(it.id, files) : null;
@@ -297,9 +314,9 @@ function mediaView(ctx, d, compatReq, compatNow) {
   if (isEp && d.show) {
     info.push(h('a', { class: 'kicker', href: `#/item/${d.show.id}?season=${it.parentId}` }, `${d.show.title} · Season ${it.season}`));
   }
-  info.push(h('h1', null, it.title));
+  info.push(h('h1', null, hidden ? fmtEpisode(it) : it.title));
   info.push(facts(it, [
-    isEp && !datedEpisode(it) ? h('span', null, fmtEpisode(it)) : null, // a dated one's code is its air date, already shown
+    isEp && !hidden && !datedEpisode(it) ? h('span', null, fmtEpisode(it)) : null, // a dated one's code is its air date, already shown
     file && !file.unreadable ? h('span', { class: 'pill' }, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
     compat?.pill,
     file?.cached ? h('span', { class: 'pill', title: 'Plays from the SSD cache' }, 'SSD') : null,
@@ -313,21 +330,26 @@ function mediaView(ctx, d, compatReq, compatNow) {
   if (file?.unreadable) info.push(unreadableNotice(files));
   info.push(h('div', { class: 'actions' },
     file && !file.unreadable ? playButtons(it) : null,
-    trailerButton(it, d.extras),
-    watchedButton(it),
+    hidden ? revealButton(fmtEpisode(it), () => {
+      const next = mediaView(ctx, d, compatReq, compatNow, true);
+      view.replaceWith(next);
+      next.querySelector('h1').tabIndex = -1;
+      next.querySelector('h1').focus({ preventScroll: true });
+    }, 'btn lg') : trailerButton(it, d.extras),
+    watchedButton(it, onChange),
     it.kind === 'movie' ? favButton(it) : null,
     it.kind === 'movie' ? watchlistButton(it) : null,
     linesButton(it, file),
     moreButton(it, d)));
   if (files.length > 1) info.push(versionPicker(it, files, file));
-  if (it.tagline) info.push(h('div', { class: 'tagline' }, it.tagline));
-  info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));
+  if (!hidden && it.tagline) info.push(h('div', { class: 'tagline' }, it.tagline));
+  if (!hidden) info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));
   retryWhileFetching(ctx, it);
   if (file) info.push(fileSummary(file), compat.pop);
   if (isEp) {
     // Long titles truncate inside the button rather than widen the page.
     const epLink = (e, dir) => {
-      const label = `${dir}: ${fmtEpisode(e)} ${e.title}`;
+      const label = `${dir}: ${fmtEpisode(e)}` + (protectedEpisode(e) ? '' : ' ' + e.title);
       const text = h('span', { class: 'ellipsis' }, label);
       return h('a', { class: 'btn sm', href: `#/item/${e.id}`, title: label, style: { maxWidth: '100%', minWidth: 0 } },
         dir === 'Previous' ? [h('span', { html: icons.chevL }), text] : [text, h('span', { html: icons.chevR })]);
@@ -337,7 +359,9 @@ function mediaView(ctx, d, compatReq, compatNow) {
   const director = (it.cast || []).filter((p) => p.role === 'Director');
   if (director.length) info.push(h('p', { class: 'muted small' }, 'Directed by ', director.map((p, i) => [i ? ', ' : '', h('a', { class: 'plain-link', href: personHref(p.name) }, p.name)])));
   if (it.studios?.length) info.push(h('p', { class: 'muted small', style: { marginTop: '4px' } }, it.studios.slice(0, 4).join(' · ')));
-  return h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it), isEp ? seasonEpisodes(ctx, it) : null, extrasRow(it, d.extras), castRow(it, true));
+  const view = h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it, hidden),
+    isEp ? seasonEpisodes(ctx, it, onChange, backdrop) : null, hidden ? null : [extrasRow(it, d.extras), castRow(it, true)]);
+  return view;
 }
 
 // unreadableNotice stands in for Play when ffprobe couldn't read the file

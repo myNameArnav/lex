@@ -82,3 +82,7 @@
 
 .pk-pager { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 12px 0; }
 .pk-pager .btn { min-height: 44px; padding-inline: 12px; }
+.pk-protected { border-bottom: 1px solid var(--hairline); padding-bottom: 6px; }
+.pk-protected .pk-row { border: none; padding-bottom: 0; }
+.pk-protected .reveal-details { margin: 0 0 0 116px; }
+.pk-play .reveal-details { margin-top: 12px; }

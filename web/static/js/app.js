@@ -110,7 +110,13 @@ export function titleRequests(id, signal) {
   const details = () => takeEarly(path, signal);
   const verdict = () => api(path + '/compat', { method: 'POST', body, signal });
   return {
-    data: hit ? hit.result.then(value => value ?? details()) : details(),
+    data: hit ? hit.result.then(value => {
+      // Recheck a cached watched flag before letting it expose details.
+      // Compatibility and safe metadata can still come from the prefetch.
+      if (prefs.get('hideSpoilers') && [value?.item, value?.prev, value?.next, value?.nextEpisode]
+        .some(it => it?.kind === 'episode' && it.userData?.played)) return details();
+      return value ?? details();
+    }) : details(),
     compat: hit?.compat ? hit.compat.then(value => value ?? verdict()) : verdict(),
   };
 }
@@ -623,7 +629,8 @@ export async function route({ soft = false } = {}) {
   async function render() {
     switch (section) {
       case undefined: {
-        const data = await home.load(histIdx, goingBack, ctx,
+        // Never paint a stale watched episode while Home revalidates.
+        const data = await home.load(histIdx, goingBack && !prefs.get('hideSpoilers'), ctx,
           () => takeEarly('/api/home', ctx.signal),
           fresh => refreshLater(ctx, 350, () => early.set('/api/home', Promise.resolve(fresh))));
         return homeView(ctx, data);
