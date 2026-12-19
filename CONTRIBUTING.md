@@ -40,6 +40,22 @@ CI runs these plus secret and vulnerability scans on every pull request.
   Chromium and Firefox at phone and desktop widths: it fails when a scrolling
   box cuts off a keyboard focus ring.
 
+## Comparing UI download sizes
+
+With Bun, Bash, Brotli and gzip on your path, run this from the repo root.
+
+```sh
+go test -tags=uisizes -run '^TestUISizes$' -count=1 -v ./internal/api
+```
+
+The test builds temporary variants, runs the release precompression script
+and asks Lex's static file handler for the response sizes in bytes. It
+compares the current modules, minification, split JS bundles and both
+changes together. The `+` rows count additional files after the initial
+page. The `all` row counts every first-party JS module and stylesheet once,
+including the media workers. It excludes vendor files, fonts, WebAssembly,
+the service worker and HTTP headers. Load time requires a browser test.
+
 ## Privacy
 
 Use synthetic usernames, media paths and fixtures, and keep data directories,
