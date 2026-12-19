@@ -213,6 +213,7 @@ export class Player {
     this.showSpinner(true);
   }
 
+  /** @param {{ muted: boolean, volume: number }} [v] */
   volumeText(v = this.video) { return v.muted ? 'Muted' : `${Math.round(v.volume * 100)}%`; }
 
   bind() {
