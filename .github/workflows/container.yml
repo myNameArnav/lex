@@ -6,11 +6,9 @@ name: Container image
 # Pull requests that touch the image's inputs build it without pushing; a
 # newer push to the PR cancels the older build. Draft PRs skip it until
 # they're marked ready for review.
-# Compiling FFmpeg (cross-compiled natively, not under emulation) takes most
-# of a build, so layers are kept in :buildcache. Tags and manual runs write
-# it; pull requests only read it. The cache follows the debian:trixie and
-# debian:trixie-slim base images: a new base rebuilds the layers and picks up
-# package updates. FFmpeg's own version is pinned in the Dockerfile.
+# Build each FFmpeg variant once on its own runner. The Pi job shares its
+# builder with the container image. PRs only read the per-target registry
+# caches, and manual edge builds still produce just the Pi image.
 on:
   push:
     tags: ['v*']
@@ -35,22 +33,27 @@ on:
       - .github/workflows/container.yml
   workflow_dispatch:
 permissions:
-  contents: write # the GitHub Release on tags
-  packages: write
+  contents: read
 concurrency:
   group: container-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   image:
-    outputs:
-      checksums: ${{ steps.draft.outputs.checksums }}
     if: ${{ !github.event.pull_request.draft }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["arm64-rpi"]' || '["arm64-rpi","arm64","amd64"]') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Check signed installer with offline fixtures
+        if: matrix.target == 'arm64-rpi'
         run: bash scripts/test-installer.sh
       - name: Tags
         id: meta
@@ -70,18 +73,21 @@ jobs:
           fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "cache=$image:buildcache" >> "$GITHUB_OUTPUT"
+          echo "bundle_cache=$image:buildcache-${{ matrix.target }}" >> "$GITHUB_OUTPUT"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
           echo "$tags" | tr , '\n'
-      - name: Set up emulation and builder
+      - name: Set up ARM64 emulation
+        if: matrix.target != 'amd64'
         run: |
           docker run --privileged --rm tonistiigi/binfmt:qemu-v9.2.2@sha256:1b804311fe87047a4c96d38b4b3ef6f62fca8cd125265917a9e3dc3c996c39e6 --install arm64
-          docker buildx create --use --name lex-builder
+      - run: docker buildx create --use --name lex-builder
       - name: Log in to ghcr.io
         if: github.event_name != 'pull_request'
         env:
           TOKEN: ${{ github.token }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Build and push
+      - name: Build Pi image and push on tags or manual runs
+        if: matrix.target == 'arm64-rpi'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
           COMMIT: ${{ steps.meta.outputs.commit }}
@@ -103,20 +109,51 @@ jobs:
         if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
         env:
           COMMIT: ${{ steps.meta.outputs.commit }}
-        run: bash scripts/linux-releases.sh
-      - name: Stage draft and pass the build checksums to the signer
-        id: draft
+          BUNDLE_CACHE: ${{ steps.meta.outputs.bundle_cache }}
+          WRITE_CACHE: ${{ github.event_name == 'push' }}
+        run: bash scripts/linux-releases.sh "${{ matrix.target }}"
+      - name: Pass tested archives to release staging
         if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  stage:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      checksums: ${{ steps.draft.outputs.checksums }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-*
+          path: dist
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Stage all six archives and pass their checksums to the signer
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          archives=(dist/lex-linux-{arm64-rpi,arm64,amd64}{,-sources}.tar.gz)
+          echo "# $GITHUB_REF_NAME" > dist/checksums.txt
+          (cd dist && sha256sum "${archives[@]##*/}") >> dist/checksums.txt
           echo "checksums=$(base64 -w0 dist/checksums.txt)" >> "$GITHUB_OUTPUT"
-          gh release create "$GITHUB_REF_NAME" --draft dist/*.tar.gz dist/checksums.txt \
+          gh release create "$GITHUB_REF_NAME" --draft "${archives[@]}" dist/checksums.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Lex $GITHUB_REF_NAME" \
             --notes-file .github/release-notes.md --generate-notes
   publish:
-    needs: image
+    needs: stage
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: lex-release
@@ -129,7 +166,7 @@ jobs:
       - name: Sign checksums from the build job
         env:
           LEX_RELEASE_KEY: ${{ secrets.LEX_RELEASE_KEY }}
-          CHECKSUMS: ${{ needs.image.outputs.checksums }}
+          CHECKSUMS: ${{ needs.stage.outputs.checksums }}
         run: |
           printf '%s' "$CHECKSUMS" | base64 -d > checksums.txt
           test "$(head -1 checksums.txt)" = "# $GITHUB_REF_NAME"
