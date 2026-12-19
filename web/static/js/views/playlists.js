@@ -1,3 +1,4 @@
+import { episodeArt, protectedEpisode } from '../spoilers.js';
 // Playlists: each user's own lists of movies and episodes, played in order.
 // The Playlists tab of My list, a playlist's page, and the Add to playlist
 // dialog. Playback goes through the player's queue (player/queue.js).
@@ -63,7 +64,7 @@ export function playlistsPanel(list) {
 /** @param {{ id: number, kind: string, title: string }} it */
 export async function addToPlaylist(it) {
   const list = h('div', { class: 'pl-pick' }, spinner());
-  const m = modal({ title: `Add to playlist: ${it.title}`, body: [list],
+  const m = modal({ title: `Add to playlist: ${displayTitle(it)}`, body: [list],
     actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, 'Cancel'),
       h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         m.close();
@@ -92,9 +93,12 @@ export async function addToPlaylist(it) {
   list.querySelector('button')?.focus();
 }
 
+const displayTitle = it => protectedEpisode(it) ? fmtEpisode(it) : it.title;
+
 // rowSub is the line under a playlist row's title.
 /** @param {Item} it */
 function rowSub(it) {
+  if (protectedEpisode(it)) return it.showTitle || '';
   if (it.kind === 'episode') return [it.showTitle, fmtEpisode(it)].filter(Boolean).join(' · ');
   return it.year ? String(it.year) : '';
 }
@@ -165,7 +169,7 @@ export async function playlistView(ctx, id) {
   // move keeps focus on the button that moved the row, in its new place.
   const move = (from, to, which) => {
     if (to < 0 || to >= items.length) return;
-    save(moveItem(items, from, to), `${items[from].title} moved to position ${to + 1} of ${items.length}`)
+    save(moveItem(items, from, to), `${displayTitle(items[from])} moved to position ${to + 1} of ${items.length}`)
       .then(() => list.children[to]?.querySelector(`[data-move="${which}"]`)?.focus());
   };
   let dragFrom = -1;
@@ -181,20 +185,20 @@ export async function playlistView(ctx, id) {
         ondragend: () => { row.classList.remove('dragging'); dragFrom = -1; },
         ondragover: (e) => { if (dragFrom >= 0) { e.preventDefault(); row.classList.add('drop'); } },
         ondragleave: () => row.classList.remove('drop'),
-        ondrop: (e) => { e.preventDefault(); row.classList.remove('drop'); if (dragFrom >= 0 && dragFrom !== i) save(moveItem(items, dragFrom, i), `${items[dragFrom].title} moved to position ${i + 1} of ${n}`); },
+        ondrop: (e) => { e.preventDefault(); row.classList.remove('drop'); if (dragFrom >= 0 && dragFrom !== i) save(moveItem(items, dragFrom, i), `${displayTitle(items[dragFrom])} moved to position ${i + 1} of ${n}`); },
       },
       h('span', { class: 'pl-grip', 'aria-hidden': 'true', html: icons.grip }),
       h('span', { class: 'pl-pos', 'aria-hidden': 'true' }, String(i + 1)),
-      h('button', { type: 'button', class: 'pl-thumb', 'aria-label': `Play from ${it.title}`, onclick: () => play(i) },
-        lazyImg(img(it, 'thumb', 240), ''), h('span', { class: 'pl-play', html: icons.play })),
+      h('button', { type: 'button', class: 'pl-thumb', 'aria-label': `Play from ${displayTitle(it)}`, onclick: () => play(i) },
+        protectedEpisode(it) ? episodeArt(it) : lazyImg(img(it, 'thumb', 240), ''), h('span', { class: 'pl-play', html: icons.play })),
       h('div', { class: 'pl-text' },
-        h('a', { class: 'plain-link ellipsis', href: `#/item/${it.id}` }, it.title),
+        h('a', { class: 'plain-link ellipsis', href: `#/item/${it.id}` }, displayTitle(it)),
         h('div', { class: 'small muted ellipsis' }, [rowSub(it), it.duration >= 60 ? fmtDuration(it.duration) : '', it.userData?.played ? 'Watched' : ''].filter(Boolean).join(' · '))),
       h('div', { class: 'pl-actions' },
-        h('button', { type: 'button', class: 'btn icon ghost sm', dataset: { move: 'up' }, disabled: i === 0, 'aria-label': `Move ${it.title} up`, html: icons.up, onclick: () => move(i, i - 1, i - 1 === 0 ? 'down' : 'up') }),
-        h('button', { type: 'button', class: 'btn icon ghost sm down', dataset: { move: 'down' }, disabled: i === n - 1, 'aria-label': `Move ${it.title} down`, html: icons.up, onclick: () => move(i, i + 1, i + 1 === n - 1 ? 'up' : 'down') }),
-        h('button', { type: 'button', class: 'btn icon ghost sm', 'aria-label': `Remove ${it.title} from the playlist`, html: icons.close, onclick: () => {
-          save(items.filter((_, j) => j !== i), `${it.title} removed`).then(() => (list.children[Math.min(i, items.length - 1)]?.querySelector('.pl-thumb') || playBtn).focus());
+        h('button', { type: 'button', class: 'btn icon ghost sm', dataset: { move: 'up' }, disabled: i === 0, 'aria-label': `Move ${displayTitle(it)} up`, html: icons.up, onclick: () => move(i, i - 1, i - 1 === 0 ? 'down' : 'up') }),
+        h('button', { type: 'button', class: 'btn icon ghost sm down', dataset: { move: 'down' }, disabled: i === n - 1, 'aria-label': `Move ${displayTitle(it)} down`, html: icons.up, onclick: () => move(i, i + 1, i + 1 === n - 1 ? 'up' : 'down') }),
+        h('button', { type: 'button', class: 'btn icon ghost sm', 'aria-label': `Remove ${displayTitle(it)} from the playlist`, html: icons.close, onclick: () => {
+          save(items.filter((_, j) => j !== i), `${displayTitle(it)} removed`).then(() => (list.children[Math.min(i, items.length - 1)]?.querySelector('.pl-thumb') || playBtn).focus());
         } })));
       list.append(row);
     });

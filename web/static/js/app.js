@@ -74,7 +74,7 @@ installRecovery(isPlayerOpen, toast);
 // much as the server takes to answer all of them. `early` holds the ones a
 // later step picks up (takeEarly) until the first view has asked for its own.
 const early = new Map();
-const titles = titlePrefetch(() => !!state.me && !isPlayerOpen(), compatRequest);
+const titles = titlePrefetch(() => !prefs.get('hideSpoilers') && !!state.me && !isPlayerOpen(), compatRequest);
 const titleLink = target => target?.closest?.('a[href^="#/item/"]');
 document.addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse') return;
@@ -106,7 +106,8 @@ export function takeEarly(path, signal) {
 export function titleRequests(id, signal) {
   const path = '/api/items/' + id;
   const body = compatRequest();
-  const hit = titles.take(path, signal, body);
+  // A prefetched watched flag may predate an unwatched action.
+  const hit = prefs.get('hideSpoilers') ? null : titles.take(path, signal, body);
   const details = () => takeEarly(path, signal);
   const verdict = () => api(path + '/compat', { method: 'POST', body, signal });
   return {
@@ -623,7 +624,8 @@ export async function route({ soft = false } = {}) {
   async function render() {
     switch (section) {
       case undefined: {
-        const data = await home.load(histIdx, goingBack, ctx,
+        // Never paint a stale watched episode while Home revalidates.
+        const data = await home.load(histIdx, goingBack && !prefs.get('hideSpoilers'), ctx,
           () => takeEarly('/api/home', ctx.signal),
           fresh => refreshLater(ctx, 350, () => early.set('/api/home', Promise.resolve(fresh))));
         return homeView(ctx, data);

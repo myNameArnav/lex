@@ -1,3 +1,4 @@
+import { prefs } from '../prefs.js';
 // "Find a line": search what's said in a movie, an episode or a whole show
 // (its subtitles) and jump straight to that moment.
 
@@ -120,6 +121,6 @@ function hitRow(x, show, m) {
   return h('div', { role: 'listitem' }, h('button', { type: 'button', class: 'lines-hit', 'aria-label': `${where ? `${where}, ` : ''}${at}: ${x.text}`,
     onclick: () => { m.close(); play(x.itemId, Math.max(0, x.start - LEAD_IN)); } },
   h('span', { class: 'lines-at' }, where ? h('span', { class: 'lines-ep' }, where) : null, h('span', { class: 'mono' }, at)),
-  h('span', { class: 'lines-main' }, text, show && x.title ? h('span', { class: 'lines-sub' }, x.title) : null),
+  h('span', { class: 'lines-main' }, text, show && !prefs.get('hideSpoilers') && x.title ? h('span', { class: 'lines-sub' }, x.title) : null),
   h('span', { class: 'lines-play', 'aria-hidden': 'true', html: icons.play })));
 }

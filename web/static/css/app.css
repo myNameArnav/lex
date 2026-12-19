@@ -1195,3 +1195,38 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 #saved-list h3 { font-size: 16px; margin: 0; }
 #saved-list summary { cursor: pointer; margin: 6px 0; }
 #saved-list button { margin-top: 6px; }
+
+/* Spoiler controls share the season toolbar on wide screens. */
+.spoiler-control { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 0; cursor: pointer; font-size: 14px; font-weight: 650; }
+.spoiler-control small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--text2); }
+.season-bar .spoiler-control { flex: none; margin-left: 12px; }
+.btn.reveal-details { gap: 6px; background: transparent; border-radius: 20px; color: var(--text2); }
+.btn.reveal-details:hover { background: var(--bg3); color: var(--text); border-color: var(--line-strong); }
+.btn.reveal-details svg { width: 16px; height: 16px; }
+.episode .reveal-details { margin-top: 10px; }
+.spoiler-poster { position: relative; }
+.episode-art {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: #fff; font-size: 15px; line-height: 1.2; font-weight: 650; gap: 5px;
+  background: radial-gradient(ellipse at 95% 5%, #5d687e, transparent 65%),
+    radial-gradient(ellipse at 0% 95%, #32545c, transparent 60%), #202a3a;
+}
+.art-code { letter-spacing: .045em; font-variant-numeric: tabular-nums; }
+.art-left { color: #e0e7ef; font-size: 12px; font-weight: 450; }
+.art-action { display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; background: #fff; color: #161b23; padding: 7px 14px 7px 10px; font-size: 13px; margin-top: 6px; }
+.art-action svg { display: block; width: 16px; height: 16px; }
+.art:hover .art-action, .art:focus-visible .art-action { background: var(--accent-fill); }
+@media (max-width: 900px) {
+  .season-bar { flex-wrap: wrap; gap: 0; margin-bottom: 6px; }
+  .season-bar .spoiler-control { flex: 0 0 100%; border-top: 1px solid var(--line); margin: 0; padding-block: 12px; }
+  .episode .reveal-details { margin-top: 7px; height: 32px; padding: 0 10px; font-size: 12px; }
+  .episode-art { font-size: 13px; gap: 3px; }
+  .episode-art:has(.art-action) .art-code { display: none; }
+  .art-action { order: -1; padding: 4px 8px; margin: 0; font-size: 12px; background: transparent; color: #fff; }
+  .art:hover .art-action, .art:focus-visible .art-action { background: transparent; }
+}
+
+@media (max-width: 360px) {
+  .episode.protected { grid-template-columns: 92px minmax(0, 1fr) auto; gap: 6px; }
+  .episode .reveal-details { padding-inline: 6px; gap: 4px; }
+}

@@ -70,6 +70,7 @@ export function titles(path, data) {
     .slice(0, 200).map(it => ({
       id: it.id, title: it.title.slice(0, 250), kind: it.kind, year: it.year,
       show: it.showTitle?.slice(0, 250), season: it.season, episode: it.episode,
+      premiere: it.premiere, episodeEnd: it.episodeEnd,
       overview: it.overview?.slice(0, 800), position: it.userData?.position || 0,
       watchlist: route === '/api/watchlist' || !!it.userData?.watchlist,
     }));
@@ -107,6 +108,16 @@ export function watchChange(id, watchlist) {
   return { id, field: 'watchlist', time: Date.now(), body: { watchlist } };
 }
 
+// Saved entries can predate a change on another device. Treat their
+// watch state as unknown until we're back online, including older entries.
+export function savedPresentation(it, hide) {
+  if (!hide || it.kind !== 'episode') return it;
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(it.premiere || '');
+  const daily = date && +date[1] === it.season && +date[2] * 100 + +date[3] === it.episode;
+  const title = daily ? it.premiere : 'S' + it.season + ' E' + it.episode + (it.episodeEnd ? '–' + it.episodeEnd : '');
+  return { ...it, title, overview: '', protected: true };
+}
+
 async function browse(root, uid) {
   let data = await library(uid);
   if (!data || uid !== owner()) return;
@@ -119,6 +130,7 @@ async function browse(root, uid) {
   const list = document.getElementById('saved-list');
   const urls = new Map();
   let onlyWatchlist = false;
+  const revealed = new Set();
   const el = (tag, text) => {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -127,14 +139,15 @@ async function browse(root, uid) {
   function render() {
     const query = search.value.trim().toLowerCase();
     list.replaceChildren();
-    const matches = data.titles.filter(it => (!onlyWatchlist || it.watchlist) &&
+    const hide = localStorage.getItem('lex.hideSpoilers.' + uid) === 'true';
+    const matches = data.titles.map(it => savedPresentation(it, hide && !revealed.has(it.id))).filter(it => (!onlyWatchlist || it.watchlist) &&
       [it.title, it.show, it.year].join(' ').toLowerCase().includes(query));
     status.textContent = matches.length + ' of ' + data.titles.length + ' saved · ' +
       (data.pending.length ? data.pending.length + ' waiting to sync' : 'Playback needs a connection');
     for (const it of matches) {
       const card = document.createElement('article');
       const art = data.art[it.id];
-      if (art) {
+      if (art && !it.protected) {
         if (!urls.has(it.id)) urls.set(it.id, URL.createObjectURL(art));
         const img = new Image();
         img.alt = '';
@@ -142,9 +155,16 @@ async function browse(root, uid) {
         card.append(img);
       }
       const info = document.createElement('div');
-      const label = [it.show, it.kind === 'episode' ? 'S' + it.season + ' E' + it.episode : it.year,
+      const label = [it.show, it.protected ? '' : it.kind === 'episode' ? 'S' + it.season + ' E' + it.episode : it.year,
         it.position >= 30 ? Math.floor(it.position / 60) + ' min in' : ''].filter(Boolean).join(' · ');
       info.append(el('h3', it.title), el('small', label));
+      if (it.protected) {
+        const reveal = document.createElement('button');
+        reveal.className = 'btn sm';
+        reveal.textContent = 'Reveal details';
+        reveal.onclick = () => { revealed.add(it.id); render(); };
+        info.append(reveal);
+      }
       if (it.overview) {
         const details = document.createElement('details');
         details.append(el('summary', 'Overview'), el('p', it.overview));
@@ -187,7 +207,10 @@ async function browse(root, uid) {
 if (typeof document !== 'undefined' && document.getElementById('saved-library') && owner()) {
   const uid = owner();
   const check = () => { if (owner() !== uid) location.reload(); };
-  window.addEventListener('storage', check);
+  window.addEventListener('storage', e => {
+    if (e.key === 'lex.hideSpoilers.' + uid) location.reload();
+    else check();
+  });
   window.addEventListener('pageshow', check);
   browse(document.getElementById('saved-library'), uid).catch(() => {});
 }
