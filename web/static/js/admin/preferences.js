@@ -1,9 +1,9 @@
-// The "You" settings pages kept on this device: Playback, Audio & subtitles, Interface.
+// The "You" settings pages: Playback, Audio & subtitles, Interface.
 
-import { h, toast, confirmDialog, LANG_OPTIONS } from '../ui.js';
+import { h, toast, confirmDialog, LANG_OPTIONS, plural } from '../ui.js';
 import { state, refreshSoft } from '../app.js';
 import { prefs, qualityOptions } from '../prefs.js';
-import { SUB_SIZES, SUB_POSITIONS, SUB_FONTS, SUB_COLORS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES, SUB_WEIGHTS, subStyleVars } from '../substyle.js';
+import { SUB_SIZES, SUB_POSITIONS, subPosPct, SUB_FONTS, SUB_COLORS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES, SUB_WEIGHTS, subStyleVars } from '../substyle.js';
 import { capsSummary } from '../caps.js';
 import { applyTheme, applyFont } from '../theme.js';
 import { rememberedCount, forgetTracks } from '../track-memory.js';
@@ -29,7 +29,10 @@ function subStyleSection(p, set) {
     preview,
     h('div', { class: 'form-grid' },
       pick('Subtitle size', 'subSize', SUB_SIZES),
-      pick('Subtitle position', 'subPos', SUB_POSITIONS),
+      // A position set with the player's slider stays a choice of its own.
+      field('Subtitle position', select(subPosPct(p.subPos), [...SUB_POSITIONS,
+        ...(SUB_POSITIONS.some(([v]) => v === subPosPct(p.subPos)) ? [] : [[subPosPct(p.subPos), `Custom · ${subPosPct(p.subPos)}%`]])], live('subPos', Number)),
+      'Fine-tune it with the slider in the player’s subtitle settings.'),
       pick('Font', 'subFont', SUB_FONTS),
       pick('Font weight', 'subWeight', SUB_WEIGHTS),
       pick('Text color', 'subColor', SUB_COLORS),
@@ -50,7 +53,7 @@ function rememberedTracksRow() {
   const name = 'Per-title choices';
   const [btn, more] = infoPair(name, 'Audio and subtitle tracks you pick in the player are remembered for that show or movie on this device, and used instead of the languages above.', 'span');
   const forget = n ? h('button', { class: 'btn sm', type: 'button', onclick: async (e) => {
-    if (!(await confirmDialog(`Forget the audio and subtitle choices for ${n} title${n === 1 ? '' : 's'}? They’ll use the languages above again.`, 'Forget', false, 'Forget per-title choices?'))) return;
+    if (!(await confirmDialog(`Forget the audio and subtitle choices for ${plural(n, 'title')}? They’ll use the languages above again.`, 'Forget', false, 'Forget per-title choices?'))) return;
     forgetTracks();
     toast('Per-title choices forgotten', 'ok');
     e.target.closest('.remembered-tracks')?.replaceWith(rememberedTracksRow());
@@ -58,19 +61,20 @@ function rememberedTracksRow() {
   if (forget) forget.setAttribute('aria-label', `Forget per-title choices (${n})`);
   return h('div', { class: 'toggle-row remembered-tracks' },
     h('span', { class: 'lbl' }, h('span', { class: 'lbl-name' }, h('b', null, name), btn),
-      h('span', { class: 'help' }, n ? `Remembered for ${n} title${n === 1 ? '' : 's'}` : 'None yet'), more),
+      h('span', { class: 'help' }, n ? `Remembered for ${plural(n, 'title')}` : 'None yet'), more),
     forget);
 }
 
-// Playback, Audio & subtitles and Interface are stored in this browser
-// (prefs.js), save as they change, and share one Reset.
-const prefSetter = (k, conv = (x) => x) => (v) => { prefs.set(k, conv(v)); toast('Saved on this device', 'ok'); };
+const prefSetter = (k, conv = (x) => x) => async (v) => {
+  if (await prefs.set(k, conv(v))) toast(prefs.shared(k) ? 'Saved to your account' : 'Saved on this device', 'ok');
+  else if (!prefs.shared(k)) toast('Couldn’t save on this device', 'error');
+};
 
 function devicePage(...sections) {
   return h('div', { class: 'form' },
-    h('p', { class: 'help', style: { margin: 0 } }, 'Saved in this browser, so each device can have its own.'),
+    h('p', { class: 'help', style: { margin: 0 } }, 'Languages, subtitle style, autoplay and skip settings sync across devices. Other settings stay in this browser for your account.'),
     sections,
-    h('div', null, h('button', { class: 'btn', dataset: { focusKey: 'prefs-reset' }, onclick: resetPrefs }, 'Reset this device’s settings')));
+    h('div', null, h('button', { class: 'btn', dataset: { focusKey: 'prefs-reset' }, onclick: resetPrefs }, 'Reset preferences')));
 }
 
 let capsOpen = false; // stays open across re-renders
@@ -79,11 +83,18 @@ export function playbackPrefsSection() {
   const p = prefs.all();
   const set = prefSetter;
   const caps = capsSummary();
+  // Transcoding off on the server: bitrate limits and 'Always Transcode'
+  // would only get every plan refused.
+  const transcode = state.caps?.transcode !== false;
+  const disabled = (el) => { el.disabled = true; return el; };
   return devicePage(
     h('div', { class: 'form-section' }, h('h2', null, 'Quality & method'),
       h('div', { class: 'form-grid' },
-        field('Streaming quality', select(p.quality, qualityOptions({ maxHeight: state.caps.maxTranscodeHeight}), set('quality', Number)), 'Max bitrate. “Original” direct-plays when the browser supports the file. The resolution is the most a transcode delivers on this server.'),
-        field('Playback method', select(p.mode, [['auto', 'Automatic (recommended)'], ['direct', 'Prefer Direct Play'], ['remux', 'Always Direct Stream (remux)'], ['transcode', 'Always Transcode']], set('mode')), 'Automatic picks the lightest method that works here. Try “Always Transcode” if a video stutters or won’t play.'))),
+        transcode
+          ? field('Streaming quality', select(p.quality, qualityOptions({ maxHeight: state.caps.maxTranscodeHeight}), set('quality', Number)), 'Max bitrate. “Original” direct-plays when the browser supports the file. The resolution is the most a transcode delivers on this server.')
+          : field('Streaming quality', disabled(select(0, [[0, 'Original']], () => {})), 'Transcoding is turned off on this server, so every video plays at its original quality. A lower bitrate needs a transcode.'),
+        field('Playback method', select(transcode || p.mode !== 'transcode' ? p.mode : 'auto', [['auto', 'Automatic (recommended)'], ['direct', 'Prefer Direct Play'], ['remux', 'Always Direct Stream (remux)'], ...(transcode ? [['transcode', 'Always Transcode']] : [])], set('mode')),
+          transcode ? 'Automatic picks the lightest method that works here. Try “Always Transcode” if a video stutters or won’t play.' : 'Automatic picks the lightest method that works here. Transcoding is turned off on this server.'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Player'),
       toggleRow('Autoplay next episode', 'Shows an “Up next” card near the end with a countdown.', p.autoplayNext, set('autoplayNext')),
       toggleRow('Skip intros automatically', 'Otherwise a “Skip intro” button appears while an intro plays.', p.autoSkipIntro, set('autoSkipIntro')),
@@ -126,6 +137,8 @@ export function interfacePrefsSection() {
       h('div', { class: 'form-grid' },
         field('Theme', select(p.theme, [['system', 'Same as the system'], ['dark', 'Dark'], ['light', 'Light']], (v) => { set('theme')(v); applyTheme(v); }), 'For this device. The player is always dark.'),
         field('Font', select(p.font, [['headings', 'Fredoka for titles'], ['all', 'Fredoka everywhere'], ['system', 'System font']], (v) => { set('font')(v); applyFont(v); }), 'For this device.'))),
+    h('div', { class: 'form-section' }, h('h2', null, 'Shows'),
+      toggleRow('Show missing episodes', 'Show pages list the episodes the show’s metadata provider knows of that aren’t in the library, and ones still to air.', p.showMissing, set('showMissing'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Keyboard'),
       toggleRow('Single-key shortcuts', 'p, /, ? and g-then-key. Ctrl/⌘ K and the player keys always work.', p.shortcuts, set('shortcuts'))));
 }
@@ -133,10 +146,12 @@ export function interfacePrefsSection() {
 // Volume and the stats panel's compact state and position aren't shown on this page, so a
 // reset leaves them as they are.
 async function resetPrefs() {
-  if (!(await confirmDialog('Reset playback, audio & subtitle and interface settings on this device to their defaults?', 'Reset', true, 'Reset this device’s settings?'))) return;
+  if (!(await confirmDialog('Reset synced playback preferences on all devices and local settings in this browser?', 'Reset', true, 'Reset preferences?'))) return;
   const keep = ['volume', 'muted', 'statsCompact', 'statsPos'].map((k) => [k, prefs.get(k)]);
-  prefs.reset();
+  const saved = prefs.reset();
   keep.forEach(([k, v]) => prefs.set(k, v));
-  toast('Reset to defaults', 'ok');
+  applyTheme();
+  applyFont();
+  if (await saved) toast('Reset to defaults', 'ok');
   refreshSoft();
 }

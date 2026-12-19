@@ -33,14 +33,25 @@ type Status struct {
 	StartedAt  int64  `json:"startedAt"`
 	FinishedAt int64  `json:"finishedAt"`
 	LastError  string `json:"lastError,omitempty"`
+	// touched: the pass changed the library in a way the counts above
+	// don't show (an extra added or moved, a file moved to another title,
+	// emptied titles pruned).
+	touched bool
+}
+
+// changed reports whether the pass changed the library or probed files.
+func (st Status) changed() bool {
+	return st.touched || st.Added+st.Changed+st.Removed+st.ProbeTotal > 0
 }
 
 type Scanner struct {
 	st      *store.Store
 	ffprobe string
 	log     *logx.Logger
-	// OnDone is invoked after a scan+probe pass completes.
-	OnDone func()
+	// OnDone is invoked after a scan+probe pass completes. changed is false
+	// when the pass found nothing new, changed or removed and probed
+	// nothing, so work that follows library changes can be skipped.
+	OnDone func(changed bool)
 	// OnProbed is invoked after each file is probed.
 	OnProbed func(f *store.File, info *store.MediaInfo)
 	// OnFileChanged is invoked with a file that was removed from the
@@ -115,7 +126,7 @@ func (s *Scanner) ScanAll(ctx context.Context, libID int64) {
 			st.FinishedAt = time.Now().Unix()
 		})
 		if s.OnDone != nil {
-			s.OnDone()
+			s.OnDone(s.Status().changed())
 		}
 		s.mu.Lock()
 		again := s.queued
@@ -314,6 +325,7 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 				if err := s.st.MoveFile(f.ID, f.ItemID, itemID); err != nil {
 					s.log.Errorf("scan: move %s to another item: %v", e.path, err)
 				}
+				s.update(func(st *Status) { st.touched = true })
 			}
 			continue
 		}
@@ -347,17 +359,21 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 			if f.Size != e.size || f.Mtime != e.mtime {
 				s.st.MarkFileChanged(f.ID, e.size, e.mtime)
 				s.fileChanged(f)
+				s.update(func(st *Status) { st.touched = true })
 			}
 			if f.ItemID != itemID || f.Extra != e.extra {
 				if err := s.st.SetExtra(f.ID, itemID, e.extra); err != nil {
 					s.log.Errorf("scan: extra %s: %v", e.path, err)
 				}
+				s.update(func(st *Status) { st.touched = true })
 			}
 			continue
 		}
 		if _, err := s.st.InsertFile(&store.File{ItemID: itemID, LibraryID: lib.ID, Path: e.path, Size: e.size, Mtime: e.mtime, Extra: e.extra}); err != nil {
 			s.log.Warnf("scan: add extra %s: %v", e.path, err)
+			continue
 		}
+		s.update(func(st *Status) { st.touched = true })
 	}
 	if elsewhere > 0 {
 		s.log.Infof("library %q: %d file(s) skipped: already in another library", lib.Name, elsewhere)
@@ -390,8 +406,10 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 			removed++
 		}
 	}
-	if _, err := s.st.PruneEmpty(lib.ID); err != nil {
+	if n, err := s.st.PruneEmpty(lib.ID); err != nil {
 		return err
+	} else if n > 0 {
+		s.update(func(st *Status) { st.touched = true })
 	}
 	s.update(func(st *Status) { st.Removed += removed })
 	return s.st.SetLibraryScanned(lib.ID)

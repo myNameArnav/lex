@@ -1,8 +1,10 @@
 build/
+dist/
 data/
 .git/
 *.db*
 deploy/
+!deploy/lex.service
 lex
 .env
 .env.*
@@ -10,3 +12,4 @@ lex
 *.pem
 *.key
 .DS_Store
+web/static/packed/

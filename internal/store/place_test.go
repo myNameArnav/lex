@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"testing"
 )
@@ -65,4 +66,12 @@ func TestPlaceEpisode(t *testing.T) {
 	if ok, err := st.PlaceEpisode(999999, 1, 1); ok || !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing episode: %v %v", ok, err)
 	}
+}
+
+func (s *Store) FindSeason(showID int64, season int) (*Item, error) {
+	it, err := scanItem(s.db.QueryRow(`SELECT `+itemCols+` FROM items i WHERE i.parent_id=? AND i.kind='season' AND i.season=?`, showID, season))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return it, err
 }

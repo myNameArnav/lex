@@ -36,6 +36,10 @@ function programSub(it) {
   return it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : String(it.year || '');
 }
 
+// noGuide: a live channel without guide data. Its one "program" is the
+// channel itself, so its title only repeats the channel's name.
+const noGuide = (it, ch) => it.kind === 'live' && it.title === ch.name;
+
 // art is a program's picture: a live channel's logo, else the title's.
 const art = (it, logo, w) => (it.kind === 'live' ? (logo ? lazyImg(logo, '') : null) : lazyImg(img(it, 'thumb', w), ''));
 
@@ -46,8 +50,8 @@ const off = () => emptyState({ title: 'Live TV is off', text: state.me.isAdmin ?
 
 // guide loads /api/tv (path with its query); null when Live TV was turned
 // off since the page loaded (and the menu link is dropped).
-async function guide(path) {
-  try { return await api(path); } catch (e) {
+async function guide(path, signal) {
+  try { return await api(path, { signal }); } catch (e) {
     if (e.status !== 404) throw e;
     state.caps = { ...state.caps, liveTv: false };
     renderNav();
@@ -86,7 +90,7 @@ export async function tvView(ctx) {
 // listView: each channel's program now (the art tunes in) and what's next.
 // It refreshes every minute; the time left is relative to the server clock.
 async function listView(ctx) {
-  const data = await guide('/api/tv');
+  const data = await guide('/api/tv', ctx.signal);
   if (!data) return off();
   const skew = Date.now() - data.serverTime;
   const wrap = h('div', { class: 'page' }, ...intro());
@@ -109,17 +113,24 @@ function guideList(shown, channels, skew) {
   return h('ol', { class: 'tv-guide' }, shown.map((ch) => {
     const [cur, ...later] = ch.programs;
     const it = cur.item;
+    const bare = noGuide(it, ch);
     const left = Math.max(1, Math.round((cur.end - now) / MIN));
-    const label = `Channel ${ch.number}, ${ch.name}: ${programHead(it)}${programSub(it) ? `, ${programSub(it)}` : ''}, ${left} min left`;
+    const label = bare ? `Channel ${ch.number}, ${ch.name}, live, no guide info`
+      : `Channel ${ch.number}, ${ch.name}: ${programHead(it)}${programSub(it) ? `, ${programSub(it)}` : ''}, ${left} min left`;
+    const next = later[0];
     return h('li', { class: 'tv-channel' },
       h('div', { class: 'tv-num', 'aria-hidden': 'true' }, h('b', null, ch.number), h('span', null, ch.name)),
       h('button', { type: 'button', class: 'card tv-now', 'aria-label': `Tune in to ${label}`, dataset: { focusKey: `tv-${ch.id}` }, onclick: () => playChannel(ch.id, channels) },
         h('div', { class: `art${ch.live ? ' logo' : ''}` }, placeholder(it), art(it, ch.logo, 480),
           h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
-          progressBar(now - cur.start, cur.end - cur.start)),
+          bare ? null : progressBar(now - cur.start, cur.end - cur.start)),
         h('div', { class: 'meta' },
-          h('div', { class: 'small tv-on' }, h('b', null, 'On now'), ` · ${left} min left`),
-          h('div', { class: 't' }, programHead(it)), h('div', { class: 's' }, programSub(it)))),
+          // Phones: the channel goes in here (.tv-num is hidden), with the time left.
+          h('div', { class: 'small tv-ch-line', 'aria-hidden': 'true' }, h('b', null, ch.number), ` ${ch.name}`, bare ? '' : ` · ${left} min left`),
+          h('div', { class: 'small tv-on' }, h('b', null, bare ? 'Live' : 'On now'), bare ? '' : ` · ${left} min left`),
+          bare ? h('div', { class: 't tv-noguide' }, h('span', { 'aria-hidden': 'true', html: icons.info }), 'No guide info') : h('div', { class: 't' }, programHead(it)),
+          bare ? null : h('div', { class: 's' }, programSub(it)),
+          next ? h('div', { class: 's tv-next' }, `Next ${fmtClock(next.start)} · ${programHead(next.item)}`) : null)),
       h('ul', { class: 'tv-later', 'aria-label': `Later on ${ch.name}` }, later.map((p) => h('li', null,
         h('span', { class: 'tv-time' }, fmtClock(p.start)), h('span', { class: 'tv-title' }, programHead(p.item), p.item.kind === 'episode' ? h('span', { class: 'muted' }, ` · ${fmtEpisode(p.item)}`) : null)))));
   }));
@@ -163,7 +174,7 @@ async function gridView(ctx) {
 
   const load = async () => {
     const start = Math.floor((Date.now() - skew) / SLOT) * SLOT;
-    const d = await guide(`/api/tv?from=${start}&to=${start + HOURS * 3600000}`);
+    const d = await guide(`/api/tv?from=${start}&to=${start + HOURS * 3600000}`, ctx.signal);
     if (!d) return false;
     data = d; from = d.from; skew = Date.now() - d.serverTime;
     return true;
@@ -186,30 +197,38 @@ async function gridView(ctx) {
     const shown = data.channels.filter(matcher(query));
     channels = shown.map(({ id, number, name }) => ({ id, number, name }));
     if (!shown.length) { scroller = null; holder.replaceChildren(noMatch()); return; }
+    // A grid: rows of a channel (its rowheader) and its programs (gridcells,
+    // the focusable buttons themselves). The boxes that only position them
+    // are presentation, so each row owns its cells.
+    const day = new Date(from).toLocaleDateString([], { weekday: 'long' });
     const head = h('div', { class: 'tvg-head', role: 'row' },
-      h('div', { class: 'tvg-corner', role: 'columnheader' }, new Date(from).toLocaleDateString([], { weekday: 'long' })),
-      h('div', { class: 'tvg-times', style: { width: `${width}px` } },
+      h('div', { class: 'tvg-corner', role: 'columnheader', 'aria-label': `Channel, ${day}` }, day),
+      h('div', { class: 'tvg-times', role: 'presentation', style: { width: `${width}px` } },
         Array.from({ length: (data.to - from) / SLOT }, (_, i) => h('span', { class: 'tvg-tick', role: 'columnheader', style: { left: `${x(from + i * SLOT)}px` } }, fmtClock(from + i * SLOT)))));
     const rows = shown.map((ch) => h('div', { class: 'tvg-row', role: 'row' },
       h('button', { type: 'button', class: 'tvg-ch', role: 'rowheader', tabindex: '-1', title: ch.name, 'aria-label': `Tune in to channel ${ch.number}, ${ch.name}`, dataset: { focusKey: `tvg-ch-${ch.id}` }, onclick: () => playChannel(ch.id, channels) },
         h('b', null, ch.number), ch.logo ? lazyImg(ch.logo, '') : null, h('span', null, ch.name)),
-      h('div', { class: 'tvg-track', style: { width: `${width}px` } }, ch.programs.map((p) => {
+      h('div', { class: 'tvg-track', role: 'presentation', style: { width: `${width}px` } }, ch.programs.map((p) => {
         const l = Math.max(0, x(p.start)), r = Math.min(width, x(p.end));
         const it = p.item;
         const on = p.start <= now && now < p.end;
         // A live channel without a guide: one block, always on.
         const whole = it.kind === 'live' && p.start <= from && p.end >= data.to;
         const label = whole ? `${ch.name}, live: tune in` : `${fmtProgram(it)}, ${fmtClock(p.start)} to ${fmtClock(p.end)} on ${ch.name}${on ? ', on now: tune in' : ''}`;
-        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}`, tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
-          style: { left: `${l}px`, width: `${Math.max(r - l - 2, 4)}px` }, dataset: { start: String(p.start), end: String(p.end), focusKey: `tvg-${ch.id}-${p.start}`, whole: whole ? '1' : '' },
+        // A short slot at the window edge must not extend into its neighbour.
+        const w = Math.min(r - l, Math.max(r - l - 2, 4));
+        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}${w < 40 ? ' tiny' : ''}`, role: 'gridcell', tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
+          style: { left: `${l}px`, width: `${w}px` }, dataset: { start: String(p.start), end: String(p.end), focusKey: `tvg-${ch.id}-${p.start}`, whole: whole ? '1' : '' },
           onclick: () => (p.start <= Date.now() - skew && Date.now() - skew < p.end ? playChannel(ch.id, channels) : programDialog(p, ch, channels, Date.now() - skew)) },
-          h('span', { class: 'tvg-t' }, programHead(it)),
+          h('span', { class: 'tvg-t' }, noGuide(it, ch) ? 'No guide info' : programHead(it)),
           h('span', { class: 'tvg-s' }, whole ? 'Live' : it.kind === 'episode' ? fmtEpisode(it) : it.kind === 'live' && it.originalTitle ? it.originalTitle : fmtClock(p.start)),
           on && !whole ? h('i', { class: 'tvg-bar', 'aria-hidden': 'true', style: { width: `${Math.min(100, ((now - p.start) / (p.end - p.start)) * 100)}%` } }) : null);
       }))));
     nowLine = h('div', { class: 'tvg-now', 'aria-hidden': 'true', style: { left: `${CH_WIDTH + x(now)}px` } });
-    scroller = h('div', { class: 'tvg', role: 'grid', 'aria-label': 'Live TV guide', 'aria-rowcount': String(rows.length + 1), onkeydown: onKey, onfocusin: (e) => roveTo(e.target) },
-      h('div', { class: 'tvg-inner', style: { width: `${CH_WIDTH + width}px` } }, head, ...rows, nowLine));
+    // tabindex -1: Firefox would make the scroller a Tab stop of its own,
+    // where the arrow keys do nothing; the grid's one stop is a program.
+    scroller = h('div', { class: 'tvg', role: 'grid', tabindex: '-1', 'aria-label': 'Live TV guide', 'aria-readonly': 'true', onkeydown: onKey, onfocusin: (e) => roveTo(e.target) },
+      h('div', { class: 'tvg-inner', role: 'presentation', style: { width: `${CH_WIDTH + width}px` } }, head, ...rows, nowLine));
     holder.replaceChildren(scroller);
     // One tab stop: the program on now on the first channel.
     const first = /** @type {HTMLElement} */ (scroller.querySelector('.tvg-prog.now') || scroller.querySelector('.tvg-prog'));
@@ -273,9 +292,11 @@ async function gridView(ctx) {
   // Start at now, a little after the channel column.
   requestAnimationFrame(() => { if (scroller) scroller.scrollLeft = Math.max(0, x(Date.now() - skew) - 3 * PX_PER_MIN * 10); });
 
-  const tick = setInterval(async () => {
-    if (!ctx.isCurrent() || !wrap.isConnected) { clearInterval(tick); return; }
-    if (isPlayerOpen() || document.querySelector('dialog[open]')) return;
+  // Every 30 s: the now line and bars move, and a new half hour reloads.
+  // Nothing while the tab is hidden; coming back catches up at once.
+  const update = async () => {
+    if (!ctx.isCurrent() || !wrap.isConnected) { stop(); return; }
+    if (document.hidden || isPlayerOpen() || document.querySelector('dialog[open]')) return;
     const now = Date.now() - skew;
     if (now >= from + SLOT) {
       // A new half hour: reload, keeping the time in view and the focus.
@@ -302,6 +323,11 @@ async function gridView(ctx) {
       if (on && !bar && !b.dataset.whole) b.appendChild(bar = h('i', { class: 'tvg-bar', 'aria-hidden': 'true' }));
       if (bar) { if (on) bar.style.width = `${Math.min(100, ((now - s) / (e - s)) * 100)}%`; else bar.remove(); }
     }
-  }, 30000);
+  };
+  const tick = setInterval(update, 30000);
+  const onVisible = () => { if (!document.hidden) update(); };
+  document.addEventListener('visibilitychange', onVisible);
+  const stop = () => { clearInterval(tick); document.removeEventListener('visibilitychange', onVisible); };
+  ctx.onLeave?.(stop);
   return wrap;
 }

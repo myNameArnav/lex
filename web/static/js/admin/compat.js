@@ -1,10 +1,10 @@
 // Playback compatibility: what this device can play, and how much of the
 // library it can play as-is (shown in Playback settings and on the dashboard).
 
-import { h, clear, icons } from '../ui.js';
+import { h, clear, icons, plural } from '../ui.js';
 import { api } from '../api.js';
 import { QUALITIES } from '../prefs.js';
-import { compatRequest, TIERS, TIER_ORDER, causeLabel } from '../caps.js';
+import { compatRequest, TIERS, TIER_ORDER, causeLabel, oneCausePerKey } from '../caps.js';
 import { titlesModal } from './dashboard.js';
 
 // compatPanel shows, on the Library dashboard, how the library plays in
@@ -24,7 +24,6 @@ export function compatPanel() {
 
 const TIER_COLOR = { direct: 'var(--method-direct)', browser: 'var(--good-ink)', remux: 'var(--method-remux)', transcode: 'var(--method-transcode)', unplayable: 'var(--bad-strong)', unknown: 'var(--bg4)' };
 
-const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 
 // Groups that make the server work, worst first. Plays as-is and browser
 // repackaging need nothing, so they only appear in the legend.
@@ -38,9 +37,13 @@ function compatSummary(sum, req) {
   const open = (tier, cause) => titlesModal(cause ? causeLabel(cause, sum) : TIERS[tier].label,
     () => api('/api/admin/compat/titles', { method: 'POST', body: { ...req, tier, cause } }),
     h('p', { class: 'small muted', style: { margin: '0 0 10px' } }, TIERS[tier].text));
-  const headline = sum.tiers.transcode || sum.tiers.unplayable
-    ? `${pct(easy)} of your files play here without being converted`
-    : 'Everything plays here without being converted';
+  // One claim that holds for every file: "converted" alone would contradict
+  // the audio the server converts while repackaging.
+  const tc = sum.tiers;
+  const headline = tc.transcode || tc.unplayable
+    ? `${pct(easy)} of your files play here without re-encoding the video${tc.unplayable ? `; ${plural(tc.unplayable, 'file')} won’t play` : ''}`
+    : tc.remux ? `Everything plays here; the server repackages ${pct(tc.remux)} of files`
+      : 'Everything plays here with no work for the server';
   // Being remote only matters when the server's remote bitrate limit applies.
   const capped = !req.maxBitrate && sum.remote && sum.causes.some((c) => c.kind === 'bitrate');
   const quality = (QUALITIES.find(([v]) => v === req.maxBitrate) || [0, `${req.maxBitrate} kbps`])[1];
@@ -51,9 +54,10 @@ function compatSummary(sum, req) {
   // reasons it can't be repackaged count; "conversion is off" becomes a link.
   const group = (t) => {
     const converts = t === 'transcode' || t === 'unplayable';
-    const all = sum.causes.filter((c) => c.tier === t && (!converts || c.stage === 'stream'));
+    // Audio is never why a file won't play: the server can always convert it.
+    const all = sum.causes.filter((c) => c.tier === t && (!converts || c.stage === 'stream') && !(t === 'unplayable' && c.kind === 'audio'));
     const off = all.find((c) => c.kind === 'setting' && c.key === 'transcode');
-    const reasons = all.filter((c) => c !== off).sort((a, b) => Number(a.kind === 'audio') - Number(b.kind === 'audio') || b.files - a.files);
+    const reasons = oneCausePerKey(all.filter((c) => c !== off)).sort((a, b) => Number(a.kind === 'audio') - Number(b.kind === 'audio') || b.files - a.files);
     return h('section', { class: 'compat-group' },
       h('button', { type: 'button', class: 'compat-head', onclick: () => open(t) },
         h('b', null, TIERS[t].label), h('span', { class: 'muted' }, plural(sum.tiers[t], 'file')), h('span', { class: 'chev', 'aria-hidden': 'true', html: icons.chevR })),

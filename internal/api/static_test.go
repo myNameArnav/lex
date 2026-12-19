@@ -125,7 +125,8 @@ func TestServiceWorker(t *testing.T) {
 	files := func(css string) fstest.MapFS {
 		return fstest.MapFS{
 			"index.html":             &fstest.MapFile{Data: []byte("<!doctype html>shell")},
-			"offline.html":           &fstest.MapFile{Data: []byte("<!doctype html>offline")},
+			"offline.html":           &fstest.MapFile{Data: []byte(`<!doctype html><link rel="stylesheet" href="/css/app.css?offline"><script type="module" src="/js/offline.js?offline"></script><link rel="icon" href="/favicon.svg">`)},
+			"js/offline.js":          &fstest.MapFile{Data: []byte("export {};")},
 			"sw.js":                  &fstest.MapFile{Data: []byte("const BUILD = /*LEX_BUILD*/null || {};")},
 			"css/app.css":            &fstest.MapFile{Data: []byte(css)},
 			"js/app.js":              &fstest.MapFile{Data: []byte("export {};")},
@@ -148,7 +149,8 @@ func TestServiceWorker(t *testing.T) {
 	if !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "worker-src") && !strings.Contains(csp, "worker-src 'self'") {
 		t.Errorf("CSP %q does not allow a same-origin service worker", csp)
 	}
-	// The stylesheet and modules are this build's immutable copies.
+	// Only the offline page and the files it marks with ?offline: the
+	// stylesheet and script, as this build's immutable copies.
 	var prefix string
 	for _, p := range build.Shell {
 		if strings.HasSuffix(p, "/css/app.css") {
@@ -158,7 +160,7 @@ func TestServiceWorker(t *testing.T) {
 	if !strings.HasPrefix(prefix, "/b/") {
 		t.Fatalf("shell %v: css not under /b/<build>/", build.Shell)
 	}
-	want := []string{"/", prefix + "/css/app.css", prefix + "/js/app.js", "/icons/icon-192.png", "/manifest.json", "/offline.html"}
+	want := []string{"/offline.html", prefix + "/css/app.css", prefix + "/js/offline.js"}
 	if strings.Join(build.Shell, ",") != strings.Join(want, ",") {
 		t.Errorf("shell %v, want %v", build.Shell, want)
 	}
@@ -179,8 +181,8 @@ func TestServiceWorker(t *testing.T) {
 	}
 }
 
-// The real embedded sw.js carries the marker, and its shell covers the files
-// the offline page needs.
+// The real embedded sw.js carries the marker, and its shell is exactly the
+// offline page and the files it loads.
 func TestEmbeddedServiceWorker(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -194,14 +196,15 @@ func TestEmbeddedServiceWorker(t *testing.T) {
 	}
 	_, build := swBuild(t, h)
 	v := s.versioned
-	for _, p := range []string{"/", "/offline.html", v("/js/offline.js"), v("/css/app.css"), v("/js/app.js"), "/favicon.svg", "/manifest.json"} {
-		if !slices.Contains(build.Shell, p) {
-			t.Errorf("shell is missing %s", p)
-		}
+	if want := []string{"/offline.html", v("/css/app.css"), v("/js/offline-library.js"), v("/js/offline.js"), "/favicon.svg"}; !slices.Equal(build.Shell, want) {
+		t.Errorf("shell %v, want %v", build.Shell, want)
 	}
-	for _, p := range build.Shell {
-		if strings.Contains(p, "/vendor/") || strings.HasPrefix(p, "/api/") || p == "/sw.js" {
-			t.Errorf("shell must not include %s", p)
+	// The offline page asks for exactly those files, under the same URLs.
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://lex.test/offline.html", nil))
+	for _, p := range build.Shell[1:] {
+		if !strings.Contains(w.Body.String(), `"`+p+`?offline"`) {
+			t.Errorf("offline.html does not load %s?offline", p)
 		}
 	}
 }
@@ -272,16 +275,45 @@ func TestEmbeddedIndexPreloadsTheShellNotThePlayer(t *testing.T) {
 	if !strings.Contains(index, `<script type="module" src="`+s.versioned("/js/app.js")+`">`) || !strings.Contains(index, `href="`+s.versioned("/css/app.css")+`"`) {
 		t.Errorf("index.html doesn't load the build's script and stylesheet:\n%s", index)
 	}
+	// The font is preloaded from the URL the stylesheet asks for, and the boot
+	// requests start with the page.
+	for _, l := range []string{`<link rel="preload" href="` + s.versioned("/css/fredoka.woff2") + `" as="font" type="font/woff2" crossorigin fetchpriority="low">`,
+		`<link rel="preload" href="/api/me" as="fetch" crossorigin>`} {
+		if !strings.Contains(index, l) {
+			t.Errorf("index.html is missing %s", l)
+		}
+	}
+	// The player's graph is listed for player-loader.js: the player, its own
+	// modules, nothing the page already preloads.
+	m := regexp.MustCompile(`<meta name="lex-player-modules" content="([^"]+)">`).FindStringSubmatch(index)
+	if m == nil {
+		t.Fatal("index.html has no lex-player-modules meta")
+	}
+	lazy := strings.Fields(m[1])
+	for _, want := range []string{"/js/player.js", "/js/mse.js", "/js/player/menus.js"} {
+		if !slices.Contains(lazy, s.versioned(want)) {
+			t.Errorf("player modules %v: missing %s", lazy, want)
+		}
+	}
+	for _, not := range []string{"/js/app.js", "/js/ui.js", "/js/api.js"} {
+		if slices.Contains(lazy, s.versioned(not)) {
+			t.Errorf("player modules %v include %s, which the page already loads", lazy, not)
+		}
+	}
 	for p, a := range s.static {
 		if !strings.HasPrefix(p, "/js/") {
 			continue
 		}
-		for _, m := range staticImportRe.FindAllSubmatch(a.body, -1) {
+		body, err := s.assetBytes(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range staticImportRe.FindAllSubmatch(body, -1) {
 			if strings.HasPrefix(string(m[1]), "/") {
 				t.Errorf("%s imports %s by absolute path", p, m[1])
 			}
 		}
-		if regexp.MustCompile(`import\(\s*['"]/`).Match(a.body) {
+		if regexp.MustCompile(`import\(\s*['"]/`).Match(body) {
 			t.Errorf("%s has a dynamic import by absolute path", p)
 		}
 	}
@@ -343,5 +375,63 @@ func TestBuildPrefixCaching(t *testing.T) {
 	other.Handler()
 	if other.buildID == s.buildID || other.buildID == "" {
 		t.Errorf("build ids %q and %q", other.buildID, s.buildID)
+	}
+}
+
+func TestPackedStatic(t *testing.T) {
+	files := fstest.MapFS{"js/app.js": &fstest.MapFile{Data: []byte("original content")}}
+	s := &Server{Web: files}
+	if err := s.loadStatic(); err != nil {
+		t.Fatal(err)
+	}
+	id := s.buildID
+	for enc, body := range map[string]string{"br": "br!", "gzip": "gzip!"} {
+		files["packed/js/app.js."+enc] = &fstest.MapFile{Data: []byte(body)}
+	}
+	if err := s.loadStatic(); err != nil {
+		t.Fatal(err)
+	}
+	if s.buildID != id || len(s.static) != 1 {
+		t.Fatal("packed files changed public assets")
+	}
+	s.warmGzip(s.static)
+	if s.static["/js/app.js"].gz != nil {
+		t.Fatal("recompressed packed asset")
+	}
+	for _, tc := range []struct{ accept, enc, body string }{
+		{"gzip, br, zstd", "br", "br!"},
+		{"zstd, gzip;q=0.1", "gzip", "gzip!"},
+		{"zstd", "", "original content"},
+		{"gzip, br", "br", "br!"},
+		{"gzip, br;q=0.5", "gzip", "gzip!"},
+		{"*;q=1, BR;q=0", "gzip", "gzip!"},
+		{"gzip;q=0, br;q=0", "", "original content"},
+		{"identity, br;q=0.5", "", "original content"},
+		{"identity;q=0, gzip;q=0.1", "gzip", "gzip!"},
+		{"*;q=0, identity;q=1", "", "original content"},
+		{"", "", "original content"},
+	} {
+		for _, method := range []string{"HEAD", "GET"} {
+			r := httptest.NewRequest(method, s.versioned("/js/app.js"), nil)
+			r.Header.Set("Accept-Encoding", tc.accept)
+			w := httptest.NewRecorder()
+			s.serveStatic(w, r)
+			want := tc.body
+			if method == "HEAD" {
+				want = ""
+			}
+			if w.Header().Get("Content-Encoding") != tc.enc || w.Body.String() != want || w.Result().ContentLength != int64(len(tc.body)) {
+				t.Errorf("%s %q: %v %q", method, tc.accept, w.Header(), w.Body.String())
+			}
+		}
+	}
+	for _, accept := range []string{"*;q=0", "identity;q=0, zstd", "br;q=0, identity;q=0"} {
+		r := httptest.NewRequest("GET", "/js/app.js", nil)
+		r.Header.Set("Accept-Encoding", accept)
+		w := httptest.NewRecorder()
+		s.serveStatic(w, r)
+		if w.Code != http.StatusNotAcceptable {
+			t.Errorf("%q: got %d, want 406", accept, w.Code)
+		}
 	}
 }

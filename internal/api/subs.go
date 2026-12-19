@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"lex/internal/library"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/subsearch"
@@ -71,13 +71,35 @@ func (s *Server) downloadedStreams(fileID int64) []store.Stream {
 	return out
 }
 
+// subtitleStreams lists f's subtitles: embedded, sidecar files and
+// downloaded.
+func (s *Server) subtitleStreams(f *store.File) []store.Stream {
+	out := []store.Stream{}
+	if f.Info != nil {
+		for _, st := range f.Info.Streams {
+			if st.Type == "subtitle" {
+				out = append(out, st)
+			}
+		}
+	}
+	out = append(out, library.ExternalSubs(f.Path)...)
+	return append(out, s.downloadedStreams(f.ID)...)
+}
+
+// downloadedSub is f's downloaded subtitle at stream index idx
+// (store.ErrNotFound if it's another file's).
+func (s *Server) downloadedSub(f *store.File, idx int) (*store.DownloadedSub, error) {
+	d, err := s.St.DownloadedSub(int64(idx - store.DownloadedSubBase))
+	if err == nil && d.FileID != f.ID {
+		return nil, store.ErrNotFound
+	}
+	return d, err
+}
+
 // writeNoKey tells the client subtitle search isn't configured; the code
 // lets it word the message for admins and viewers.
 func writeNoKey(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(400)
-	json.NewEncoder(w).Encode(map[string]string{"error": subsearch.ErrNoKey.Error(), "code": "no_key"})
+	writeErrJSON(w, 400, map[string]any{"error": subsearch.ErrNoKey.Error(), "code": "no_key"})
 }
 
 // subsAllowed says whether u may search and download subtitles: admins can
@@ -89,10 +111,7 @@ func subsAllowed(c store.Config, u *store.User) bool {
 // writeNotAllowed answers a subtitle search or download by a user the
 // server's setting leaves out.
 func writeNotAllowed(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(403)
-	json.NewEncoder(w).Encode(map[string]string{"error": "only admins can download subtitles on this server", "code": "not_allowed"})
+	writeErrJSON(w, 403, map[string]any{"error": "only admins can download subtitles on this server", "code": "not_allowed"})
 }
 
 func (s *Server) subSearch(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +189,7 @@ func (s *Server) subDownload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "fileId required")
 		return
 	}
-	dir := filepath.Join(s.DataDir, "subs", "downloaded")
+	dir := filepath.Join(s.subsDir(), "downloaded")
 	path := filepath.Join(dir, fmt.Sprintf("%d-%d.srt", f.ID, req.FileID))
 	// Already downloaded for this file: hand out the existing track rather
 	// than spending quota on a second copy.
@@ -184,10 +203,7 @@ func (s *Server) subDownload(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	data, _, remaining, err := s.subClient().Download(ctx, req.FileID)
 	if errors.Is(err, subsearch.ErrQuota) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(429)
-		json.NewEncoder(w).Encode(map[string]any{"error": subsearch.ErrQuota.Error(), "code": "quota", "remaining": 0})
+		writeErrJSON(w, 429, map[string]any{"error": subsearch.ErrQuota.Error(), "code": "quota", "remaining": 0})
 		return
 	} else if err != nil {
 		writeErr(w, 502, err.Error())
@@ -246,13 +262,12 @@ func (s *Server) subDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "only downloaded subtitles can be deleted")
 		return
 	}
-	f, err := s.St.File(id)
-	if err != nil || !userOf(r).CanAccess(f.LibraryID) {
-		writeErr(w, 404, "not found")
+	f, ok := s.fileFor(w, r, id)
+	if !ok {
 		return
 	}
-	d, err := s.St.DownloadedSub(int64(idx - store.DownloadedSubBase))
-	if err != nil || d.FileID != id {
+	d, err := s.downloadedSub(f, idx)
+	if err != nil {
 		writeErr(w, 404, "not found")
 		return
 	}
@@ -311,7 +326,7 @@ func (s *Server) font(w http.ResponseWriter, r *http.Request) {
 	for _, n := range names {
 		if n == name {
 			w.Header().Set("Cache-Control", "private, max-age=2592000")
-			http.ServeFile(w, r, filepath.Join(dir, n))
+			s.serveCompressible(w, r, filepath.Join(dir, n))
 			return
 		}
 	}

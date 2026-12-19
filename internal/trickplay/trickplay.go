@@ -5,7 +5,9 @@ package trickplay
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -19,6 +21,7 @@ import (
 	"lex/internal/fsx"
 	"lex/internal/logx"
 	"lex/internal/proc"
+	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
 )
@@ -36,12 +39,18 @@ type Meta struct {
 	Rows     int `json:"rows"`
 	Count    int `json:"count"`
 	Sheets   int `json:"sheets"`
+	// Version names this generation of the sheets (the file's mtime). The
+	// sheet URLs carry it because they're cached as immutable and SQLite
+	// reuses a deleted file's id: without it a new file would show the old
+	// file's thumbnails from the browser cache.
+	Version int64 `json:"version"`
 }
 
 type Status struct {
 	Enabled bool   `json:"enabled"`
 	Running bool   `json:"running"`
-	Paused  bool   `json:"paused"` // waiting for playback to finish
+	Paused  bool   `json:"paused"`  // waiting for playback to finish
+	Waiting bool   `json:"waiting"` // waiting for quiet hours
 	Current string `json:"current"`
 	Done    int    `json:"done"`
 	Pending int    `json:"pending"`
@@ -54,9 +63,11 @@ type Generator struct {
 	ffmpeg string
 	dir    string
 
-	Resolve  func(*store.File) string
-	Busy     func() bool // playback in progress: don't compete for the disk
+	// Source resolves the path to read; while it's Busy (playback), only
+	// files read from the SSD cache are worked on.
+	store.Source
 	HWDecode func() bool
+	Gate     *quiet.Gate // quiet hours; nil runs any time
 
 	mu       sync.Mutex
 	status   Status
@@ -123,6 +134,7 @@ func (g *Generator) Meta(f *store.File) (*Meta, string, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, "", err
 	}
+	m.Version = f.Mtime
 	return &m, dir, nil
 }
 
@@ -151,20 +163,22 @@ func (g *Generator) Prioritize(fileID int64) {
 }
 
 // pending returns files that still need previews, prioritised ones first.
+// They come without their Info: loop loads the one it picks.
 func (g *Generator) pending() []*store.File {
-	files, err := g.st.AllFiles()
+	files, err := g.st.VideoFiles(60)
 	if err != nil {
 		return nil
 	}
+	// Forget (from API requests) changes failed, so read a copy.
+	g.mu.Lock()
+	failed := maps.Clone(g.failed)
+	g.mu.Unlock()
 	var out []*store.File
 	for _, f := range files {
-		if f.Info == nil || f.Duration < 60 || f.Info.Video() == nil {
-			continue
-		}
 		if _, err := os.Stat(filepath.Join(g.fileDir(f), "meta.json")); err == nil {
 			continue
 		}
-		if t, ok := g.failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
+		if t, ok := failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
 			continue
 		}
 		out = append(out, f)
@@ -206,9 +220,15 @@ func (g *Generator) loop() {
 			g.waitWake(30 * time.Minute)
 			continue
 		}
+		if !g.Gate.Open() {
+			g.set(func(s *Status) { s.Waiting, s.Paused = true, false })
+			g.waitWake(time.Minute)
+			continue
+		}
+		g.set(func(s *Status) { s.Waiting = false })
 		var f *store.File
 		for _, c := range files {
-			if g.canRun(c) {
+			if g.CanRun(c) {
 				f = c
 				break
 			}
@@ -218,6 +238,16 @@ func (g *Generator) loop() {
 			time.Sleep(20 * time.Second)
 			continue
 		}
+		// pending leaves Info out; generate needs it.
+		full, ferr := g.st.File(f.ID)
+		if ferr != nil || full.Info == nil || full.Info.Video() == nil {
+			// Removed or re-probed meanwhile: don't pick it again at once.
+			g.mu.Lock()
+			g.failed[f.ID] = time.Now()
+			g.mu.Unlock()
+			continue
+		}
+		f = full
 		g.set(func(s *Status) { s.Paused = false; s.Running = true; s.Current = filepath.Base(f.Path) })
 		start := time.Now()
 		err := g.generate(f, true)
@@ -241,15 +271,6 @@ func (g *Generator) loop() {
 			g.log.Debugf("trickplay %s in %s", filepath.Base(f.Path), time.Since(start).Round(time.Second))
 		}
 	}
-}
-
-// canRun: while something is playing, only work on files read from the SSD
-// cache, so the hard drive stays free for playback.
-func (g *Generator) canRun(f *store.File) bool {
-	if g.Busy == nil || !g.Busy() {
-		return true
-	}
-	return g.Resolve != nil && g.Resolve(f) != f.Path
 }
 
 func removeID(ids []int64, id int64) []int64 {
@@ -280,6 +301,11 @@ func (g *Generator) waitWake(d time.Duration) {
 // generate makes the preview sheets for f, decoding HEVC in hardware when
 // hw and the Pi's decoder is on; if that decoder makes FFmpeg fail, it
 // tries once more in software.
+//
+// Sheets are written one by one into "<dir>.tmp". Playback or the end of
+// quiet hours stops FFmpeg but keeps the sheets already finished, and the
+// next run starts after the last of them (see resumeFrom), so a long film
+// on a busy server still gets there.
 func (g *Generator) generate(f *store.File, hw bool) error {
 	cfg := g.st.Config()
 	v := f.Info.Video()
@@ -291,87 +317,161 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 	count := int(math.Ceil(f.Duration / float64(interval)))
 	dir := g.fileDir(f)
 	tmp := dir + ".tmp"
-	os.RemoveAll(tmp)
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
+	p := params{Interval: interval, Width: width, Height: height}
+	done, err := resumeFrom(tmp, p)
+	if err != nil {
 		return err
 	}
-	src := f.Path
-	if g.Resolve != nil {
-		src = g.Resolve(f)
+	// Each finished sheet covers cols×rows thumbnails.
+	skip := done * cols * rows * interval
+	if done > 0 {
+		g.log.Debugf("trickplay %s: resuming after sheet %d (%s)", filepath.Base(f.Path), done, time.Duration(skip)*time.Second)
 	}
+	if done > 0 && float64(skip) >= f.Duration {
+		return finish(tmp, dir, p, count)
+	}
+	src := g.Path(f)
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if hw && v.Codec == "hevc" && g.HWDecode != nil && g.HWDecode() {
 		args = append(args, "-hwaccel", "drm")
 	}
 	// Decoding only keyframes keeps this cheap; fps= then picks one frame per
-	// interval from them.
-	args = append(args, "-skip_frame", "nokey", "-i", src, "-an", "-sn", "-dn",
+	// interval from them. Resuming seeks to the next sheet's first
+	// thumbnail: timestamps restart at 0 there, so fps= picks the same
+	// frames a run from the start would.
+	args = append(args, "-skip_frame", "nokey")
+	if skip > 0 {
+		args = append(args, "-ss", strconv.Itoa(skip))
+	}
+	args = append(args, "-i", src, "-an", "-sn", "-dn",
 		"-vf", fmt.Sprintf("fps=1/%d,scale=%d:%d:flags=fast_bilinear,tile=%dx%d", interval, width, height, cols, rows),
-		"-q:v", "7", "-f", "image2", filepath.Join(tmp, "%d.jpg"))
+		"-q:v", "7", "-start_number", strconv.Itoa(done+1), "-f", "image2", filepath.Join(tmp, "%d.jpg"))
 	// One whole-file background read at a time (see proc.AcquireDisk).
 	release, err := proc.AcquireDisk(context.Background())
 	if err != nil {
-		os.RemoveAll(tmp)
 		return err
 	}
-	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), runLimit)
 	cmd := exec.CommandContext(ctx, g.ffmpeg, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
+	// Lowest CPU and I/O priority, and stopped early if someone starts
+	// watching or quiet hours end; we'll carry on later.
+	err = proc.RunYielding(cmd, func() bool { return !g.CanRun(f) || !g.Gate.Open() })
+	timedOut := ctx.Err() != nil
+	cancel()
+	// Released before a software retry, which takes the slot again.
+	release()
+	if errors.Is(err, proc.ErrYielded) {
+		return errPaused
+	}
+	if cmd.Process == nil { // didn't start
 		return err
 	}
-	proc.Nice(cmd.Process.Pid, 19)
-	// Stop early if someone starts watching; we'll redo this file later.
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	for {
-		select {
-		case err := <-done:
-			stream.CheckHWFallback("trickplay", args, stderr.String())
-			if err != nil {
-				os.RemoveAll(tmp)
-				if stream.HWDecodeAborted(args, stderr.String()) {
-					return g.generate(f, false)
-				}
-				return fmt.Errorf("%v %s", err, strings.TrimSpace(stderr.String()))
-			}
-			sheets := 0
-			ents, _ := os.ReadDir(tmp)
-			for _, e := range ents {
-				if strings.HasSuffix(e.Name(), ".jpg") {
-					sheets++
-				}
-			}
-			if sheets == 0 {
-				os.RemoveAll(tmp)
-				return fmt.Errorf("no thumbnails produced")
-			}
-			if c := sheets * cols * rows; count > c {
-				count = c
-			}
-			m := Meta{Interval: interval, Width: width, Height: height, Cols: cols, Rows: rows, Count: count, Sheets: sheets}
-			b, _ := json.Marshal(m)
-			if err := os.WriteFile(filepath.Join(tmp, "meta.json"), b, 0o644); err != nil {
-				return err
-			}
-			os.RemoveAll(dir)
-			return os.Rename(tmp, dir)
-		case <-time.After(5 * time.Second):
-			if !g.canRun(f) {
-				cmd.Process.Kill()
-				<-done
-				os.RemoveAll(tmp)
-				g.set(func(s *Status) { s.Paused = true })
+	stream.CheckHWFallback("trickplay", args, stderr.String())
+	if err != nil {
+		// Out of time: keep what's finished and carry on next time, unless
+		// this run finished nothing (it never will).
+		if timedOut {
+			if n, _ := resumeFrom(tmp, p); n > done {
 				return errPaused
 			}
 		}
+		os.RemoveAll(tmp)
+		if stream.HWDecodeAborted(args, stderr.String()) {
+			return g.generate(f, false)
+		}
+		return fmt.Errorf("%v %s", err, strings.TrimSpace(stderr.String()))
 	}
+	return finish(tmp, dir, p, count)
 }
 
-var errPaused = fmt.Errorf("paused for playback")
+// runLimit is how long one run may take.
+var runLimit = 45 * time.Minute
+
+// params are the settings a generation's sheets were made with; sheets left
+// from a run with other settings can't be resumed.
+type params struct {
+	Interval int `json:"interval"`
+	Width    int `json:"width"`
+	Height   int `json:"height"`
+}
+
+const paramsFile = "params.json"
+
+// resumeFrom prepares tmp for a run with p and says how many sheets in it
+// are already finished: 1.jpg, 2.jpg… in sequence, each a whole JPEG (the
+// one FFmpeg was writing when it was stopped may be cut short). Anything
+// after them, or anything made with other settings, is removed.
+func resumeFrom(tmp string, p params) (int, error) {
+	var had params
+	if b, err := os.ReadFile(filepath.Join(tmp, paramsFile)); err != nil || json.Unmarshal(b, &had) != nil || had != p {
+		os.RemoveAll(tmp)
+		if err := os.MkdirAll(tmp, 0o755); err != nil {
+			return 0, err
+		}
+		b, _ := json.Marshal(p)
+		return 0, os.WriteFile(filepath.Join(tmp, paramsFile), b, 0o644)
+	}
+	done := 0
+	for wholeJPEG(Sheet(tmp, done+1)) {
+		done++
+	}
+	for _, e := range fsx.List(tmp) {
+		if n, err := strconv.Atoi(strings.TrimSuffix(e.Name, ".jpg")); err == nil && strings.HasSuffix(e.Name, ".jpg") && n > done {
+			os.Remove(filepath.Join(tmp, e.Name))
+		}
+	}
+	return done, nil
+}
+
+// wholeJPEG: the file starts with a JPEG's start-of-image marker and ends
+// with its end-of-image marker.
+func wholeJPEG(path string) bool {
+	fh, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer fh.Close()
+	st, err := fh.Stat()
+	if err != nil || st.Size() < 4 {
+		return false
+	}
+	head, tail := make([]byte, 2), make([]byte, 2)
+	if _, err := fh.ReadAt(head, 0); err != nil {
+		return false
+	}
+	if _, err := fh.ReadAt(tail, st.Size()-2); err != nil {
+		return false
+	}
+	return head[0] == 0xFF && head[1] == 0xD8 && tail[0] == 0xFF && tail[1] == 0xD9
+}
+
+// finish writes the metadata for the sheets in tmp and moves them into
+// place as dir.
+func finish(tmp, dir string, p params, count int) error {
+	sheets := 0
+	for wholeJPEG(Sheet(tmp, sheets+1)) {
+		sheets++
+	}
+	if sheets == 0 {
+		os.RemoveAll(tmp)
+		return fmt.Errorf("no thumbnails produced")
+	}
+	if c := sheets * cols * rows; count > c {
+		count = c
+	}
+	m := Meta{Interval: p.Interval, Width: p.Width, Height: p.Height, Cols: cols, Rows: rows, Count: count, Sheets: sheets}
+	b, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(tmp, "meta.json"), b, 0o644); err != nil {
+		return err
+	}
+	os.Remove(filepath.Join(tmp, paramsFile))
+	os.RemoveAll(dir)
+	return os.Rename(tmp, dir)
+}
+
+var errPaused = fmt.Errorf("paused for playback or quiet hours")
 
 // Sheet returns the path of sheet n (1-based) for a file.
 func Sheet(dir string, n int) string {

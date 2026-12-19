@@ -20,7 +20,8 @@ import (
 
 type planReq struct {
 	stream.PlanRequest
-	ItemID int64 `json:"itemId"`
+	PreparedMtime *int64 `json:"preparedMtime,omitempty"`
+	ItemID        int64  `json:"itemId"`
 	// Live: Live TV, which doesn't touch resume positions or watched marks.
 	Live bool `json:"live"`
 	// Cast: the plan is for a Google Cast device the player sends the
@@ -35,7 +36,18 @@ type castReq struct {
 	Device  string `json:"device"`
 }
 
-func displayTitle(it *store.Item, show *store.Item) (string, string) {
+func (s *Server) creditsAt(f *store.File) float64 {
+	if f.Extra != "" {
+		return 0
+	}
+	return intro.CreditsStart(s.St.DB(), f.ItemID, f)
+}
+
+func (s *Server) displayTitle(it *store.Item) (string, string) {
+	var show *store.Item
+	if it.ShowID > 0 {
+		show, _ = s.St.Item(it.ShowID)
+	}
 	if it.Kind == "episode" && show != nil {
 		ep := fmt.Sprintf("S%02dE%02d", it.Season, it.Episode)
 		return show.Title, ep + " · " + it.Title
@@ -45,6 +57,10 @@ func displayTitle(it *store.Item, show *store.Item) (string, string) {
 	}
 	return it.Title, ""
 }
+
+// unreadableMsg answers Play for a file ffprobe can't read. The player
+// (player/errors.js) matches it to explain it and leave out Try again.
+const unreadableMsg = "file can't be read (damaged or still downloading)"
 
 func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	var req planReq
@@ -75,6 +91,18 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 			f = x
 		}
 	}
+	// A prepared episode must still match the current file and viewer.
+	// A conflict makes the player reload details before opening any session.
+	if req.PreparedMtime != nil {
+		var position float64
+		if it.UserData != nil {
+			position = it.UserData.Position
+		}
+		if f.ID != req.FileID || f.Mtime != *req.PreparedMtime || req.Start != position {
+			writeErr(w, 409, "episode changed")
+			return
+		}
+	}
 	// An extra only plays when asked for (a show has no files of its own).
 	if f.Extra != "" && f.ID != req.FileID {
 		writeErr(w, 404, "no media file for this item")
@@ -86,7 +114,11 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.St.SaveProbe(f.ID, nil, err.Error())
 			s.Log.Errorf("probe file %d: %v", f.ID, err)
-			writeErr(w, 500, "could not analyse file; see admin logs")
+			msg := unreadableMsg
+			if u.IsAdmin {
+				msg += ": " + err.Error()
+			}
+			writeErr(w, 422, msg)
 			return
 		}
 		s.St.SaveProbe(f.ID, info, "")
@@ -106,10 +138,6 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ip := s.clientIP(r)
-	creditsAt := 0.0
-	if f.Extra == "" {
-		creditsAt = intro.CreditsStart(s.St.DB(), f.ItemID, f)
-	}
 	remote := s.isRemote(ip)
 	cfg := s.St.Config()
 	client := clientName(r.UserAgent())
@@ -138,11 +166,15 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 			plan.URL = strings.Replace(plan.URL, "/hls/index.m3u8?", "/hls/master.m3u8?", 1)
 		}
 	}
-	var show *store.Item
-	if it.ShowID > 0 {
-		show, _ = s.St.Item(it.ShowID)
+	// Every transcode slot is taken by someone else: say so now, rather
+	// than let the stream request fail, and leave the session unopened
+	// until the player plans again (slots.go).
+	if plan.Method == "transcode" && s.Sess.Slots.Busy(plan.SessionID, cfg.MaxTranscodes) {
+		s.Log.Infof("play: %s waits for a transcode slot (%d in use)", u.Name, len(s.Sess.Slots.Owners()))
+		writeJSON(w, map[string]any{"plan": plan, "wait": s.slotsFor(plan.SessionID, u.IsAdmin)})
+		return
 	}
-	title, sub := displayTitle(it, show)
+	title, sub := s.displayTitle(it)
 	if f.Extra != "" {
 		sub = extraName(f)
 	}
@@ -162,12 +194,12 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	}
 	cached := s.Cache.IsCached(f.ID)
 	_, err = s.Sess.Open(&stream.Session{
-		Cached: cached, HLS: plan.HLS,
+		Cached: cached, HLS: plan.HLS, File: f,
 		ID: plan.SessionID, UserID: u.ID, UserName: u.Name, ItemID: it.ID, FileID: f.ID, Title: title, Subtitle: sub,
 		Method: plan.Method, Reasons: plan.Reasons, VideoIn: vin, AudioIn: ain, VideoOut: plan.VideoOut, AudioOut: plan.AudioOut,
 		Container: stream.ContainerKey(f.Path), SrcBitrate: int(f.Info.Bitrate / 1000), OutBitrate: plan.Bitrate,
 		Client: client, Cast: cast != nil, IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
-		CreditsAt: creditsAt,
+		CreditsAt: s.creditsAt(f),
 		AuthToken: s.token(r), Extra: f.Extra != "",
 	})
 	if err != nil {
@@ -198,6 +230,25 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// lowBuffer is how few seconds of buffered video count as a stream running
+// short.
+const lowBuffer = 5
+
+// streamSlow reports whether a playing stream is struggling: the player is
+// buffering or nearly out, the server waits on the disk for it, or its
+// conversion runs slower than real time.
+func streamSlow(cs stream.ClientStats, paused bool, diskWait float64, job *stream.Progress) bool {
+	switch {
+	case cs.Buffering, diskWait >= 0.3:
+		return true
+	case !paused && cs.BufferAhead < lowBuffer:
+		return true
+	case job != nil && !job.Exited && !job.Throttled && job.Speed > 0 && job.Speed < 0.95:
+		return true
+	}
+	return false
+}
+
 func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SessionID string             `json:"sessionId"`
@@ -216,7 +267,7 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 	// buffered, so no media request re-opened the session: re-open it here,
 	// as a media request would, so progress keeps being saved.
 	if errors.Is(err, stream.ErrUnknownSession) && req.SessionID != "" && req.FileID > 0 {
-		if f, ferr := s.St.File(req.FileID); ferr == nil && userOf(r).CanAccess(f.LibraryID) {
+		if f, ferr := s.accessibleFile(userOf(r), req.FileID); ferr == nil {
 			method := req.Method
 			if method != "remux" && method != "transcode" {
 				method = "direct"
@@ -234,30 +285,30 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, err.Error())
 		return
 	}
-	rate, diskWait := s.Sess.Health(sess)
+	rate, diskWait := sess.Rate, sess.DiskWait
 	resp := map[string]any{"ok": true, "serverRate": rate, "diskWait": diskWait}
+	job := sess.Job
+	if job != nil {
+		resp["job"] = job
+	}
 	// What's overloading the host, if anything, so the player can say why
-	// it's buffering instead of blaming the viewer's connection.
+	// it's buffering instead of blaming the viewer's connection. Only while
+	// this stream itself is struggling: a host that's busy but keeps this
+	// player fed isn't news to the viewer.
 	if s.Stats != nil {
 		snap := s.Stats.Snapshot()
 		// High I/O wait may be another drive's: judge the disk by the one
 		// this stream reads from (the SSD cache copy or the original).
 		dev := ""
-		if f, ferr := s.St.File(sess.FileID); ferr == nil {
-			dev = sysstats.Device(s.Cache.Peek(f))
+		if sess.File != nil {
+			dev = sysstats.Device(s.Cache.Peek(sess.File))
 		}
-		strains := snap.StrainsReading(dev)
-		if len(strains) > 0 {
+		if strains := snap.StrainsReading(dev); len(strains) > 0 && streamSlow(req.Stats, req.Paused, diskWait, job) {
 			resp["host"] = strains
 		}
 		// Admins see the server's load in stats for nerds.
 		if userOf(r).IsAdmin {
 			resp["load"] = map[string]any{"cpu": snap.Now.CPU, "iowait": snap.Now.IOWait, "memAvail": snap.MemAvail, "swapIO": snap.Now.SwapIO}
-		}
-	}
-	for _, snap := range s.Sess.Snapshot() {
-		if snap.ID == req.SessionID && snap.Job != nil {
-			resp["job"] = snap.Job
 		}
 	}
 	writeJSON(w, resp)
@@ -365,20 +416,12 @@ func (s *Server) sessionFor(r *http.Request, f *store.File, sid, method string) 
 	it, _ := s.St.Item(f.ItemID)
 	title := filepath.Base(f.Path)
 	if it != nil {
-		var show *store.Item
-		if it.ShowID > 0 {
-			show, _ = s.St.Item(it.ShowID)
-		}
-		title, _ = displayTitle(it, show)
+		title, _ = s.displayTitle(it)
 	}
 	ip := s.clientIP(r)
-	creditsAt := 0.0
-	if f.Extra == "" {
-		creditsAt = intro.CreditsStart(s.St.DB(), f.ItemID, f)
-	}
 	return s.Sess.Open(&stream.Session{ID: sid, UserID: u.ID, UserName: u.Name, ItemID: f.ItemID, FileID: f.ID, Title: title,
 		Method: method, Client: clientName(r.UserAgent()), IP: ip, Remote: s.isRemote(ip), Duration: f.Duration,
-		CreditsAt: creditsAt, Extra: f.Extra != ""})
+		CreditsAt: s.creditsAt(f), Extra: f.Extra != "", File: f})
 }
 
 type countingWriter struct {
@@ -406,7 +449,7 @@ func (s *Server) direct(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if stream.OverRemoteLimit(s.St.Config(), f.Info, s.isRemote(s.clientIP(r))) {
+	if stream.OverRemoteLimit(s.St.Config(), f.Info, s.remote(r)) {
 		writeErr(w, 403, "this file is over the remote streaming limit")
 		return
 	}
@@ -434,11 +477,20 @@ func (s *Server) direct(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sess.Touch(sess, 1)
 	defer s.Sess.Touch(sess, -1)
+	// A play link (/direct/{name}) is an outside player that reports no
+	// position: estimate it from what it reads (stream/estimate.go).
+	sent := func(int) {}
+	if r.PathValue("name") != "" && r.Method == "GET" && f.Info != nil {
+		off, _, ok := rangeStart(r.Header.Get("Range"))
+		if ok || r.Header.Get("Range") == "" {
+			sent = s.Sess.ExternalRead(sess, off, f.Size, f.Info.Duration)
+		}
+	}
 	if ct, ok := directTypes[strings.ToLower(filepath.Ext(f.Path))]; ok {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.Header().Set("Cache-Control", "private, no-transform")
-	cw := &countingWriter{ResponseWriter: w, w: sess.NetWriter(w), n: func(n int) { s.Sess.AddBytes(sess, n) }}
+	cw := &countingWriter{ResponseWriter: w, w: sess.NetWriter(w), n: func(n int) { s.Sess.AddBytes(sess, n); sent(n) }}
 	// Timed, so the player can tell a slow disk from a slow connection.
 	src := sess.DiskReader(fh)
 	// An admin Stop ends the session: cut this response off too, so the
@@ -513,7 +565,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.St.Config()
 	p := stream.ParseParams(f.ID, r.URL.Query())
-	stream.LimitParams(&p, cfg, f.Info, s.isRemote(s.clientIP(r)))
+	stream.LimitParams(&p, cfg, f.Info, s.remote(r))
 	if !p.VideoCopy && !cfg.EnableTranscode {
 		writeErr(w, 403, "transcoding is disabled")
 		return
@@ -610,10 +662,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if n == 0 {
 		<-job.Done()
-		msg := strings.TrimSpace(job.StderrTail())
-		if msg == "" && rerr != nil {
-			msg = rerr.Error()
-		}
+		msg := ffmpegMsg(job.StderrTail(), rerr)
 		if r.Context().Err() == nil {
 			s.Log.Errorf("ffmpeg failed for %s: %s", filepath.Base(f.Path), msg)
 			writeErr(w, 500, "ffmpeg failed; see admin logs")
@@ -643,10 +692,17 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	if !write(buf[:n]) {
 		return
 	}
+	paced := time.Now()
 	for {
 		n, err := job.Stdout.Read(buf)
 		if n > 0 && !write(buf[:n]) {
 			return
+		}
+		// Pause ffmpeg when it's far ahead of the player (stream/pace.go);
+		// the session tick continues it.
+		if time.Since(paced) > 250*time.Millisecond {
+			paced = time.Now()
+			s.Sess.Pace(sess)
 		}
 		if err != nil {
 			break
@@ -690,10 +746,8 @@ func (s *Server) subtitle(w http.ResponseWriter, r *http.Request) {
 		p, err = s.Subs.GetASS(r.Context(), f, idx)
 	case idx >= store.DownloadedSubBase:
 		var d *store.DownloadedSub
-		if d, err = s.St.DownloadedSub(int64(idx - store.DownloadedSubBase)); err == nil && d.FileID == f.ID {
+		if d, err = s.downloadedSub(f, idx); err == nil {
 			p, err = s.Subs.GetFile(r.Context(), f, idx, d.Path)
-		} else if err == nil {
-			err = store.ErrNotFound
 		}
 	default:
 		p, err = s.Subs.Get(r.Context(), f, idx)
@@ -723,7 +777,7 @@ func (s *Server) subtitle(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Cache-Control", "private, max-age=86400")
 	}
-	http.ServeFile(w, r, p)
+	s.serveCompressible(w, r, p)
 }
 
 // serveSup sends an embedded PGS track for the player to draw: what has

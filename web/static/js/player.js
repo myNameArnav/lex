@@ -5,7 +5,7 @@
 // up-next.js, skip-segments.js, chapters.js, trickplay.js, cast.js) and plain
 // helpers (tracks.js, format.js, retry.js).
 
-import { h, icons, resLabel, fmtTime, fmtLeft, toast, releaseToasts, clear, containTab, METHOD_LABEL, reasonLabel, fmtEpisode, fmtProgram, fmtClock } from './ui.js';
+import { h, icons, resLabel, fmtTime, fmtLeft, toast, releaseToasts, clear, containTab, METHOD_LABEL, reasonLabel, fmtEpisode, fmtProgram, fmtClock, leave } from './ui.js';
 import { api, img } from './api.js';
 import { state } from './app.js';
 import { detectCaps } from './caps.js';
@@ -19,7 +19,10 @@ import { END_FMT, skipIcon } from './player/format.js';
 import { pickAudio, pickSubtitle } from './player/tracks.js';
 import { retryApi } from './player/retry.js';
 import { liveTv } from './player/live-tv.js';
+import { StartupClock } from './player/startup.js';
+import { preparation } from './player/prepare.js';
 import { upNext } from './player/up-next.js';
+import { makeQueue, queueNext } from './player/queue.js';
 import { skipSegments } from './player/skip-segments.js';
 import { chapters } from './player/chapters.js';
 import { trickplay } from './player/trickplay.js';
@@ -28,6 +31,8 @@ import { audio } from './player/audio.js';
 import { stats } from './player/stats.js';
 import { menus } from './player/menus.js';
 import { casting } from './player/cast.js';
+import { explainError } from './player/errors.js';
+import { slotWait, isSlotLimit, SLOT_POLL_MS } from './player/slots.js';
 
 let current = null;
 
@@ -47,6 +52,10 @@ export function openPlayer(opts) {
 
 export function isPlayerOpen() { return !!current; }
 
+// What the open player plays, for the shortcuts sheet: 'vod', 'live' (a
+// scheduled Live TV channel) or 'stream' (an internet channel), or null.
+export function playerKind() { return !current ? null : !current.live ? 'vod' : current.live.stream ? 'stream' : 'live'; }
+
 export function closePlayer() { current?.close(); }
 
 // pauseForOverlay pauses playback while something covers the player (e.g.
@@ -56,8 +65,15 @@ export function pauseForOverlay() {
   const p = current, v = p?.video;
   if (!v || v.paused) return () => {};
   v.pause();
-  return () => { if (current === p && v.paused) v.play().catch(() => {}); };
+  return () => { if (current === p && v.paused && !p.systemPaused) v.play().catch(() => {}); };
 }
+
+// The server can transcode: with it off, a bitrate limit or 'Always
+// Transcode' would only get the plan refused (decide.go), so the player
+// treats them as unset.
+const canTranscode = () => state.caps?.transcode !== false;
+const startMode = () => { const m = prefs.get('mode'); return m === 'transcode' && !canTranscode() ? 'auto' : m; };
+const startQuality = () => (canTranscode() ? prefs.get('quality') : 0);
 
 const DIRECT_STARTUP_TIMEOUT = 15000;
 // Failures to blame on the browser's remuxer rather than the codecs: its own
@@ -65,22 +81,28 @@ const DIRECT_STARTUP_TIMEOUT = 15000;
 // leaves when it drops fragments it can't parse (it reports nothing else).
 const REMUX_FAULT = /Browser remux|CHUNK_DEMUXER_ERROR_APPEND_FAILED|unplayable gap/;
 const remuxFault = (reason, err) => REMUX_FAULT.test(`${reason} ${err?.message || ''}`);
+// Failures the browser blames on the audio decoder (Ladybird: "Could not
+// find an audio decoder", Chrome: AUDIO_DECODER / audio decoder errors).
+const audioFault = (reason, err) => /audio decod|AUDIO_DECODER|AUDIO_RENDERER/i.test(`${reason} ${err?.message || ''}`);
 
 export class Player {
-  // shuffle: episodes to play in this order, from the first. channel: a Live
+  // shuffle: episodes to play in this order, from the first. queue: titles
+  // to play in order from items[pos], under a label (a playlist, a
+  // collection; see player/queue.js). channel: a Live
   // TV channel id to tune into, and channels the list to switch through.
   // extra: the file id of one of the item's local extras (a trailer...) to
   // play instead of the item; it starts from the top and saves no progress.
-  constructor({ itemId, start = null, onClose, reuseHistory = false, shuffle = null, channel = null, channels = [], extra = null }) {
+  constructor({ origin = performance.now(), itemId, start = null, onClose, reuseHistory = false, shuffle = null, queue = null, channel = null, channels = [], extra = null }) {
+    if (!channel) this.startup = new StartupClock('play', origin);
     this.onClose = onClose;
     this.extra = extra;
-    this.shuffle = shuffle?.length ? { items: shuffle, pos: 0 } : null;
+    this.queue = makeQueue({ queue, shuffle });
     this.live = channel ? { channelId: channel, channels } : null;
     this.sessionId = null;
     this.engine = null;
     this.plan = null;
-    this.mode = prefs.get('mode');
-    this.quality = prefs.get('quality');
+    this.mode = startMode();
+    this.quality = startQuality();
     this.fallbacks = 0;
     this.stalls = { count: 0, secs: 0, since: 0 };
     this.lastJob = null;
@@ -100,25 +122,27 @@ export class Player {
     this.bind();
     this.initCast();
     if (this.live) this.tune(channel);
-    else this.start(this.shuffle ? this.shuffle.items[0].id : itemId, start);
+    else this.start(this.queue ? this.queue.items[this.queue.pos].id : itemId, start);
   }
 
   // ---------- DOM ----------
   build() {
     // name: an icon name, or the icon's markup.
-    const b = (name, title, on, cls = '') => h('button', { class: `pbtn ${cls}`, title, 'aria-label': title, html: icons[name] || name, onclick: (e) => { e.stopPropagation(); on(e); } });
+    const b = (name, title, on, cls = '', alternate = '') => h('button', { class: `pbtn ${cls}`, title, 'aria-label': title, html: alternate ? icons[name] + icons[alternate] : icons[name] || name, onclick: (e) => { e.stopPropagation(); on(e); } });
     this.video = h('video', { playsinline: true, preload: 'auto' });
     this.fx = new AudioFX(this.video);
-    // Firefox (no PiP API, so no Lex PiP button) draws its own hover PiP toggle
-    // on the right edge, under the right-anchored menus, and it swallows their
-    // clicks. It only takes effect if set before the first hover.
-    if (!('pictureInPictureEnabled' in document)) this.video.disablePictureInPicture = true;
+    // Firefox draws its own hover PiP toggle on the right edge, under the
+    // right-anchored menus, and it swallows their clicks. It only takes
+    // effect if set before the first hover. Lex's own button lifts it just
+    // for its request (togglePip) and onPip puts it back.
+    this.video.disablePictureInPicture = true;
     this.titleEl = h('div', { class: 'p-title' });
     this.center = h('div', { class: 'p-center' });
     this.statusEl = h('div', { class: 'p-status', role: 'status' });
     // Subtitles are drawn by us (not ::cue) so we control position and size.
     // Not a live region: a screen reader would read every line over the dialogue.
     this.subsEl = h('div', { class: 'p-subs', 'aria-live': 'off' });
+    this.pgs = null;
     this.pgsCanvas = h('canvas', { class: 'p-pgs', 'aria-hidden': 'true' });
     this.seek = h('div', { class: 'seek', role: 'slider', tabindex: '0', 'aria-label': 'Playback position', 'aria-valuemin': '0', 'aria-valuemax': '0', 'aria-valuenow': '0', 'aria-valuetext': '0:00 of 0:00', 'aria-disabled': 'true' }, h('div', { class: 'rail' }), h('div', { class: 'knob' }));
     this.rail = /** @type {HTMLElement} */ (this.seek.firstChild);
@@ -129,23 +153,27 @@ export class Player {
     this.nowEl = h('span', null, '0:00');
     this.endEl = h('span', null, '0:00');
     this.endLabel = h('span', { class: 'sr-only' });
-    this.endBtn = h('button', { class: 'p-end', type: 'button', onclick: (e) => { e.stopPropagation(); prefs.set('timeLeft', !prefs.get('timeLeft')); this.renderTime(); } }, this.endLabel, this.endEl);
+    // Live TV's end is the program's end time: plain text, nothing to toggle.
+    this.endBtn = this.live ? h('span', { class: 'p-end' }, this.endLabel, this.endEl)
+      : h('button', { class: 'p-end', type: 'button', onclick: (e) => { e.stopPropagation(); prefs.set('timeLeft', !prefs.get('timeLeft')); this.renderTime(); } }, this.endLabel, this.endEl);
     this.timeEl = h('span', { class: 'p-time' }, h('span', { class: 'sr-only' }, 'Current time '), this.nowEl, h('span', { 'aria-hidden': 'true' }, ' / '), this.endBtn);
     this.endsEl = h('span', { class: 'p-ends', title: 'When playback will finish at the current speed' });
     this.chapEl = h('button', { class: 'p-chap hide-mobile', type: 'button', title: 'Chapters (PgUp / PgDn)', onclick: (e) => { e.stopPropagation(); this.toggleChapters(); } });
     this.methodEl = h('button', { class: 'p-method hide-mobile', type: 'button', title: 'Playback method (click for stats)', 'aria-pressed': 'false', onclick: (e) => { e.stopPropagation(); this.toggleStats(); } });
-    this.playBtn = b('play', 'Play (k)', () => this.togglePlay(), 'big');
-    this.volBtn = b('volume', 'Mute (m)', () => this.toggleMute());
+    this.playBtn = b('play', 'Play (k)', () => this.togglePlay(), 'big swap-icon', 'pause');
+    this.volBtn = b('volume', 'Mute (m)', () => this.toggleMute(), 'swap-icon', 'mute');
     this.volRange = h('input', { type: 'range', 'aria-label': 'Volume', min: 0, max: 1, step: 0.05, value: prefs.get('volume'), oninput: (e) => { if (this.casting) { this.castVolume(+e.target.value); return; } this.video.volume = +e.target.value; this.video.muted = false; }, onclick: (e) => e.stopPropagation() });
     this.nextBtn = b('next', this.live ? 'Next channel (n)' : 'Next episode (n)', () => this.playNext(), 'hidden');
     // Live TV: LIVE while at the live point, Go live once behind it.
     this.liveBtn = this.live ? h('button', { class: 'p-live', type: 'button', title: 'Back to what’s on now', onclick: (e) => { e.stopPropagation(); this.goLive(); } }, 'Live') : null;
     this.chanBtn = this.live ? h('button', { class: 'p-chans', type: 'button', title: 'Channels (t)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); this.toggleMenu('channels'); } }, 'Channels') : null;
-    this.fsBtn = b('fullscreen', 'Fullscreen (f)', () => this.toggleFullscreen());
+    this.fsBtn = b('fullscreen', 'Fullscreen (f)', () => this.toggleFullscreen(), 'swap-icon', 'exitfs');
     // A live stream has one audio track and no subtitles: no menu for them (CSS hides it).
-    this.ccBtn = b('cc', 'Subtitles & audio (c)', (e) => this.toggleMenu('tracks'), 'p-cc');
+    this.ccBtn = b('cc', 'Subtitles (c)', () => this.toggleMenu('tracks'), 'p-cc');
+    // Hidden until there is something to choose: a second track, or sound effects (syncAudioBtn).
+    this.audioBtn = b('audio', 'Audio (a)', () => this.toggleMenu('audio'), 'p-cc hidden');
     this.gearBtn = b('gear', 'Settings', () => this.toggleMenu('settings'));
-    for (const btn of [this.ccBtn, this.gearBtn]) { btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); }
+    for (const btn of [this.ccBtn, this.audioBtn, this.gearBtn]) { btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); }
     this.pipBtn = document.pictureInPictureEnabled ? b('pip', 'Picture in picture', () => this.togglePip(), 'hide-mobile') : null;
     // Shown once a Cast device is found (player/cast.js). Top right, so it
     // appears without moving the other controls.
@@ -155,10 +183,11 @@ export class Player {
     this.center.appendChild(this.statusEl);
     this.titleEl.id = 'player-title';
     this.restoreFocus = /** @type {HTMLElement | null} */ (document.activeElement);
-    this.root = h('div', { class: `player${this.live ? ' p-tv' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'player-title', tabindex: '-1' },
-      this.video, this.pgsCanvas,
+    if (this.live) this.endLabel.textContent = 'until ';
+    this.root = h('div', { class: `player${this.live ? ' p-tv p-tuning' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'player-title', tabindex: '-1' },
+      this.video,
       h('div', { class: 'shade-top' }), h('div', { class: 'shade-bot' }),
-      this.subsEl,
+      this.pgsCanvas, this.subsEl,
       this.center,
       h('div', { class: 'p-top' }, b('back', 'Close (Esc)', () => this.close()), this.titleEl, this.liveBtn, this.chanBtn, this.castBtn),
       h('div', { class: 'p-bot' },
@@ -169,7 +198,7 @@ export class Player {
             b(skipIcon(1, prefs.get('skipFwd')), `Forward ${prefs.get('skipFwd')}s (→)`, () => this.skip(prefs.get('skipFwd'))), this.timeEl, this.endsEl, this.chapEl),
           h('div', { class: 'spacer' }),
           h('div', { class: 'p-tools' }, h('div', { class: 'vol' }, this.volBtn, this.volRange), this.methodEl,
-            this.nextBtn, this.ccBtn, this.gearBtn, this.pipBtn, this.fsBtn))));
+            this.nextBtn, this.ccBtn, this.audioBtn, this.gearBtn, this.pipBtn, this.fsBtn))));
     this.applySubStyle();
     document.body.appendChild(this.root);
     this.background = document.getElementById('app');
@@ -184,7 +213,7 @@ export class Player {
     this.showSpinner(true);
   }
 
-  volumeText() { const v = this.video; return v.muted ? 'Muted' : `${Math.round(v.volume * 100)}%`; }
+  volumeText(v = this.video) { return v.muted ? 'Muted' : `${Math.round(v.volume * 100)}%`; }
 
   bind() {
     const v = this.video;
@@ -192,19 +221,42 @@ export class Player {
     document.addEventListener('keydown', this.onKey);
     this.onFs = () => {
       const fullscreen = !!document.fullscreenElement;
-      this.fsBtn.innerHTML = fullscreen ? icons.exitfs : icons.fullscreen;
+      this.fsBtn.classList.toggle('alternate', fullscreen);
       this.labelButton(this.fsBtn, fullscreen ? 'Exit fullscreen (f)' : 'Fullscreen (f)');
     };
     document.addEventListener('fullscreenchange', this.onFs);
-    this.onHide = () => this.sendStop(true);
+    this.onHide = () => this.sendStop();
     window.addEventListener('pagehide', this.onHide);
     this.onPop = () => this.close({ fromHistory: true });
     window.addEventListener('popstate', this.onPop);
 
     // Media keys, the lock screen or PiP can still call play() after an
     // admin Stop: the stop sticks.
-    v.addEventListener('play', () => { if (this.stopped) { v.pause(); return; } this.applyFx(); this.removeEndCard(); this.watchDirectStartup(); this.playBtn.innerHTML = icons.pause; this.labelButton(this.playBtn, 'Pause (k)'); this.poke(); this.beat(); });
-    v.addEventListener('pause', () => { if (v.paused) this.startupWatch = null; this.playBtn.innerHTML = icons.play; this.labelButton(this.playBtn, 'Play (k)'); this.showUI(true); this.beat(); });
+    v.addEventListener('play', () => {
+      if (this.stopped) { v.pause(); return; }
+      if (v.paused) return;
+      this.sourcePlaying = true;
+      this.systemPaused = this.holdPause = false;
+      this.applyFx();
+      this.removeEndCard();
+      this.watchDirectStartup();
+      this.playBtn.classList.add('alternate');
+      this.labelButton(this.playBtn, 'Pause (k)');
+      this.poke();
+      this.beat();
+    });
+    v.addEventListener('pause', () => {
+      if (!v.paused || this.casting) return;
+      this.startupWatch = null;
+      if (this.sourcePlaying && !v.error && !v.ended) {
+        this.holdPause = true;
+        this.startup?.interrupt();
+      }
+      this.playBtn.classList.remove('alternate');
+      this.labelButton(this.playBtn, 'Play (k)');
+      this.showUI(true);
+      this.beat();
+    });
     v.addEventListener('waiting', () => {
       this.showSpinner(true);
       if (!this.waitingSince) this.waitingSince = performance.now();
@@ -232,14 +284,11 @@ export class Player {
       // Seeking back before the Up next point: the card can come back later.
       if (this.upNextShown && v.currentTime < this.upNextAt) { this.cancelUpNext(false); this.upNextShown = false; }
     });
-    v.addEventListener('seeking', () => { this.removeEndCard(); this.showSpinner(true); if (!this.waitingSince) this.waitingSince = performance.now(); });
+    v.addEventListener('seeking', () => { this.discardNext(); this.removeEndCard(); this.showSpinner(true); if (!this.waitingSince) this.waitingSince = performance.now(); });
     v.addEventListener('timeupdate', () => { this.renderTime(); this.checkSkip(); if (this.subTrack) this.renderCues(this.subTrack); });
     v.addEventListener('progress', () => this.renderTime());
     v.addEventListener('volumechange', () => {
-      this.volBtn.innerHTML = v.muted || v.volume === 0 ? icons.mute : icons.volume;
-      this.labelButton(this.volBtn, v.muted || v.volume === 0 ? 'Unmute (m)' : 'Mute (m)');
-      this.volRange.value = String(v.muted ? 0 : v.volume);
-      this.volRange.setAttribute('aria-valuetext', this.volumeText());
+      if (!this.casting) this.syncVolumeControls(v);
       prefs.set('volume', v.volume); prefs.set('muted', v.muted);
     });
     // Firefox fires 'waiting' at the very end too.
@@ -254,16 +303,20 @@ export class Player {
     // Controls visibility. Only a real mouse move shows them: Android sends
     // a compatibility mousemove before every tap's click, which would show
     // the controls just before the tap toggles them hidden again.
-    this.root.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') this.poke(); });
+    // A mouse resting on the controls (e.g. reading the seek preview) keeps
+    // them up. Each move's target says where it rests, not pointerenter/leave:
+    // clicking Play swaps the icon under the cursor, after which Ladybird can
+    // skip the bar's pointerleave and the controls never hid again.
+    this.root.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      this.overControls = e.target instanceof Element && !!e.target.closest('.p-top, .p-bot');
+      this.poke();
+    });
+    this.root.addEventListener('pointerleave', () => { this.overControls = false; });
     // Whether the controls were up when the tap began: tapping the video can
     // move focus (Firefox focuses it), and focusin shows them before the click.
-    this.root.addEventListener('pointerdown', (e) => { this.lastPointer = e.pointerType; this.hiddenAtDown = this.root.classList.contains('hide-ui'); }, true);
+    this.root.addEventListener('pointerdown', (e) => { this.kbNav = false; this.lastPointer = e.pointerType; this.hiddenAtDown = this.root.classList.contains('hide-ui'); }, true);
     this.root.addEventListener('focusin', () => this.poke());
-    // A mouse resting on the controls (e.g. reading the seek preview) keeps them up.
-    for (const el of this.root.querySelectorAll(':scope > .p-top, :scope > .p-bot')) {
-      el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.overControls = true; });
-      el.addEventListener('pointerleave', () => { if (this.overControls) { this.overControls = false; this.poke(); } });
-    }
     this.root.addEventListener('click', (e) => {
       if (e.target === v || e.target === this.center) {
         // The second tap of a double-tap seek (if the browser still sends its
@@ -356,7 +409,7 @@ export class Player {
   }
 
   // ---------- loading ----------
-  async start(itemId, start) {
+  async start(itemId, start, prepared = null) {
     // Retry repeats this when the item itself didn't load (also the next episode's).
     this.itemId = itemId;
     this.requestedStart = start;
@@ -366,14 +419,14 @@ export class Player {
     const gen = this.startGen = (this.startGen || 0) + 1;
     const stale = () => this.closed || gen !== this.startGen;
     try {
-      const d = await retryApi(`/api/items/${itemId}${this.extra ? `?extra=${this.extra}` : ''}`, undefined, {
+      const d = prepared?.detail || await retryApi(`/api/items/${itemId}${this.extra ? `?extra=${this.extra}` : ''}`, undefined, {
         cancelled: stale,
         onRetry: (n) => this.setStatus(`Reconnecting to the server… (attempt ${n + 1})`),
       });
       if (stale()) return;
-      // The queue decides what plays next: the shuffle order, or (Live TV)
-      // the schedule, which plays on by itself.
-      if (this.shuffle) d.next = this.shuffle.items[this.shuffle.pos + 1] || null;
+      // The queue decides what plays next: its order, or (Live TV) the
+      // schedule, which plays on by itself.
+      if (this.queue) d.next = queueNext(this.queue);
       if (this.live) d.next = null;
       this.detail = d;
       this.item = d.item;
@@ -398,10 +451,14 @@ export class Player {
       // Retry resumes here even if this first plan fails before attach().
       this.started = false;
       this.startPosition = start;
-      await this.loadPlan(start);
+      this.startup?.details(start);
       this.setupMediaSession();
+      this.preparedSub = prepared?.sub;
+      await this.loadPlan(start, { preparedMtime: prepared ? this.file.mtime : undefined });
+      if (stale()) return;
       if (prefs.get('showStats') && !this.statsEl) this.toggleStats();
     } catch (e) {
+      if (!stale() && prepared && e.status === 409) return this.start(itemId, null);
       if (!stale()) this.planFailed(e);
     }
   }
@@ -411,14 +468,18 @@ export class Player {
     clear(this.titleEl);
     if (this.live) {
       const { channel, next } = this.live;
-      this.titleEl.append(h('b', null, fmtProgram(it)),
-        h('span', null, [`${channel.number} · ${channel.name}`, next ? `Next at ${fmtClock(next.start)}: ${fmtProgram(next.item)}` : ''].filter(Boolean).join(' · ')));
+      const program = fmtProgram(it);
+      // No guide (the program is the channel itself): say the name once.
+      const same = program.trim().toLowerCase() === channel.name.trim().toLowerCase();
+      this.titleEl.append(h('b', null, program),
+        h('span', null, same ? String(channel.number) : `${channel.number} · ${channel.name}`,
+          next ? h('span', { class: 'p-next' }, ` · Next at ${fmtClock(next.start)}: ${fmtProgram(next.item)}`) : null));
     } else if (this.detail.extra) {
       this.titleEl.append(h('b', null, it.title), h('span', null, this.detail.extra.title));
     } else if (it.kind === 'episode') {
-      this.titleEl.append(h('b', null, this.detail.show?.title || it.showTitle || ''), h('span', null, `${fmtEpisode(it)} · ${it.title}${this.shuffle ? ' · Shuffle' : ''}`));
+      this.titleEl.append(h('b', null, this.detail.show?.title || it.showTitle || ''), h('span', null, `${fmtEpisode(it)} · ${it.title}${this.queue?.label ? ` · ${this.queue.label}` : ''}`));
     } else {
-      this.titleEl.append(h('b', null, it.title), h('span', null, [it.year, resLabel(this.file?.width, this.file?.height)].filter(Boolean).join(' · ')));
+      this.titleEl.append(h('b', null, it.title), h('span', null, [it.year, resLabel(this.file?.width, this.file?.height), this.queue?.label].filter(Boolean).join(' · ')));
     }
   }
 
@@ -451,6 +512,7 @@ export class Player {
       }
     }
     const req = {
+      preparedMtime: overrides.preparedMtime,
       itemId: this.item.id, fileId: this.file.id, audio: this.audio, subtitle: this.subtitle,
       mode, forceHls: forceHls && this.mode === 'hls', maxBitrate: this.quality, audioLang: this.tracks?.audioLang ?? prefs.get('audioLang'), swEncode: !!this.swEncode, voiceBoost: !!prefs.get('voiceBoost'),
       caps, sessionId: this.sessionId, start, live: !!this.live,
@@ -475,12 +537,20 @@ export class Player {
     }
     if (cancelled()) return false;
     this.setStatus('');
+    if (res.wait) {
+      // Every transcode slot is taken: wait for one, then plan again.
+      this.sessionId = res.plan.sessionId;
+      this.waitForSlot(res.wait, () => this.loadPlan(start, overrides));
+      return false;
+    }
+    this.startup?.planned();
     this.plan = res.plan;
     this.cached = !!res.cached;
     if (res.segments) this.segments = res.segments;
     this.sessionId = res.plan.sessionId;
     this.audio = res.plan.audio;
     this.file = { ...this.file, ...res.file, subtitles: this.file.subtitles };
+    this.syncAudioBtn();
     const label = METHOD_LABEL[this.plan.method] + (this.casting ? ' · Cast' : this.plan.hls ? ' · HLS' : '');
     this.methodEl.textContent = label;
     this.methodEl.className = `p-method hide-mobile ${this.plan.method}`;
@@ -495,6 +565,8 @@ export class Player {
   nativeHls() { return (this.hlsOK ??= !!this.video.canPlayType('application/vnd.apple.mpegurl')); }
 
   teardown() {
+    this.startup?.cancel?.();
+    this.sourcePlaying = false;
     this.startupWatch = null;
     this.attachGeneration = (this.attachGeneration || 0) + 1;
     if (this.engine) { this.engine.destroy(); this.engine = null; }
@@ -506,12 +578,18 @@ export class Player {
   }
 
   async attach(start) {
+    // The pause event can still be queued when a replacement plan arrives.
+    if (this.sourcePlaying && this.video.paused && !this.video.error && !this.video.ended) {
+      this.holdPause = true;
+      this.startup?.interrupt();
+    }
     this.teardown();
     const generation = this.attachGeneration;
     const v = this.video;
     this.started = false;
     this.startPosition = start;
     if (this.casting) return this.castAttach(start);
+    this.startup?.observe(v, start);
     if (this.plan.hls) {
       // Native HLS (Safari, iOS, AirPlay): the playlist covers the whole file,
       // with segment N starting at N x segment length, so seek like a file.
@@ -526,21 +604,24 @@ export class Player {
       }
     } else {
       this.engine = new MseEngine(v, this.plan, {
+        onFirstBytes: () => {
+          if (generation === this.attachGeneration) this.startup?.bytes();
+        },
         forward: prefs.get('bufferAhead'),
         back: prefs.get('backBuffer'),
-        onError: (msg, status, decode, rebuild) => this.onStreamError(msg, status, decode, rebuild),
-        onEvent: (event, detail) => this.logEvent(event, detail),
+        onError: (msg, status, decode, rebuild) => {
+          if (!this.closed && generation === this.attachGeneration) return this.onStreamError(msg, status, decode, rebuild);
+        },
+        onEvent: (event, detail) => {
+          if (!this.closed && generation === this.attachGeneration) this.logEvent(event, detail);
+        },
       });
       await this.engine.open(start);
     }
     if (this.closed || generation !== this.attachGeneration) return;
     this.setSubtitleTrack(this.subtitle);
-    // Back from a Cast device: wait here, paused where the TV was.
-    if (this.holdPaused) {
-      this.holdPaused = false;
+    if (this.holdPause || this.systemPaused) {
       this.showSpinner(false);
-      this.playBtn.innerHTML = icons.play;
-      this.labelButton(this.playBtn, 'Play (k)');
       this.beat();
       return;
     }
@@ -553,8 +634,9 @@ export class Player {
       // has already armed a fresh startup watch on this same source.
       if (e.name === 'AbortError' && !v.paused) return;
       this.startupWatch = null;
+      if (e.name === 'NotAllowedError') this.startup?.interrupt();
       // Autoplay with sound blocked: show paused state, user clicks play.
-      this.playBtn.innerHTML = icons.play;
+      this.playBtn.classList.remove('alternate');
       this.showSpinner(false);
     }
     if (this.closed || generation !== this.attachGeneration) return;
@@ -562,15 +644,14 @@ export class Player {
   }
 
   async replan(overrides = {}) {
+    if (overrides.resume && this.video.error) this.sourcePlaying = this.holdPause = false;
     // Metadata may never arrive for an unsupported native container, so
     // currentTime is still zero even when playback was requested at a resume point.
     const t = this.curTime() || (!this.started && this.startPosition) || 0;
-    // overrides.resume: an error paused the element, not the viewer.
-    const wasPaused = this.isPaused() && this.started && !overrides.resume;
+
     const generation = (this.planGeneration || 0) + 1;
     try {
-      const applied = await this.loadPlan(t, overrides);
-      if (applied && wasPaused) this.video.pause();
+      await this.loadPlan(t, overrides);
     } catch (e) { if (!this.closed && generation === this.planGeneration) this.planFailed(e); }
   }
 
@@ -584,7 +665,7 @@ export class Player {
     // fell back to is off: say what happened instead of the server's refusal.
     else if (this.discarded && e.status === 422 && /transcoding is disabled/.test(e.message)) {
       this.showError(DISCARDED_HELP, { title: 'Can’t play from here in this browser', retry: false });
-    } else this.showError(e.message);
+    } else this.showError(e.message, { status: e.status || 0 });
   }
 
   // ---------- errors & fallback ----------
@@ -615,8 +696,9 @@ export class Player {
     // The server went away mid-file: that says nothing about the codec.
     if (err.code === 2) return this.recoverNetwork(); // MEDIA_ERR_NETWORK
     // A stopped session's media requests fail too; the heartbeat says why.
+    const generation = this.attachGeneration;
     await this.beat();
-    if (this.closed || this.stopped) return;
+    if (this.closed || this.stopped || generation !== this.attachGeneration) return;
     // MEDIA_ERR_SRC_NOT_SUPPORTED on direct play, or decode errors: fall back.
     await this.fallback(`${this.plan.method} failed (${err.message || 'media error ' + err.code})`);
   }
@@ -639,10 +721,12 @@ export class Player {
   // Direct/HLS playback waiting on data: a quick check tells a server outage
   // (reconnect now) from a slow network (just keep waiting).
   async probeServer() {
+    const generation = this.attachGeneration;
     this.lastProbe = performance.now();
     try {
       await api('/api/public/info');
     } catch (e) {
+      if (generation !== this.attachGeneration) return;
       if (e.name !== 'AbortError' && [0, 502, 503, 504].includes(e.status) && this.waitingSince) this.recoverNetwork();
     }
   }
@@ -738,6 +822,8 @@ export class Player {
       return this.replan({ mode: this.plan.method });
     }
     if (decode) return this.fallback(msg);
+    // The slot went to someone else between the plan and the stream.
+    if (isSlotLimit(msg, status)) return this.waitForSlot(null, () => this.replan({ resume: true }));
     // 500: the server couldn't produce this stream (e.g. a remux), which a transcode may fix.
     this.showError(msg, { retry: status !== 503, transcode: status === 500 });
   }
@@ -752,6 +838,8 @@ export class Player {
     const via = [this.plan.clientRemux && 'browser remux', this.plan.clientAudio && 'browser audio'].filter(Boolean).join(', ');
     this.logEvent('fallback', `${this.plan.method}${this.plan.hls ? ' (HLS)' : ''}${via ? ` (${via})` : ''} at ${clock(this.video.currentTime)}: ${reason}${this.video.error ? ` [media error ${this.video.error.code}: ${this.video.error.message || ''}]` : ''}`);
     if (this.plan.hls && this.mode === 'hls') { this.showError(`HLS playback failed: ${reason}`, { transcode: true }); return; }
+    // Transcoding is off on the server: nothing is left to fall back to.
+    const last = canTranscode() ? 2 : 1;
     const order = ['direct', 'remux', 'transcode'];
     const idx = order.indexOf(this.plan.method);
     // Converting the audio in the browser: when the converter itself failed
@@ -765,7 +853,10 @@ export class Player {
       return this.replan({ mode: this.mode, resume: true });
     };
     const clientAudio = this.plan.clientAudio && !this.noClientAudio;
-    if (clientAudio && reason.includes('Browser audio decoding')) return serverAudio();
+    // The browser also can't play the AAC the converter made (Ladybird with
+    // some 5.1): the server's AAC may still play, and the video is fine, so
+    // don't move on to transcoding it.
+    if (clientAudio && (reason.includes('Browser audio decoding') || audioFault(reason, this.video.error))) return serverAudio();
     // Remuxing in the browser: when the remuxer failed, or the browser
     // couldn't parse what it wrote, the server remuxes with the same
     // method. A video the browser can't decode still goes to transcode.
@@ -782,7 +873,7 @@ export class Player {
       await this.replan({ mode: 'transcode', resume: true });
       return;
     }
-    if (this.fallbacks >= 2 || idx >= 2) {
+    if (this.fallbacks >= last || idx >= last) {
       if (clientAudio) return serverAudio();
       this.showError(`Playback failed: ${reason}`, { transcode: true });
       return;
@@ -798,38 +889,117 @@ export class Player {
   // The error overlay is a modal alert over the player: the controls behind
   // it are inert and Tab stays inside. transcode offers 'Try transcoding',
   // only for failures a transcode can fix (codec/container, not network,
-  // missing files or a stopped session).
-  showError(msg, { retry = true, transcode = false, title = 'Can’t play this' } = {}) {
-    if (this.plan) this.logEvent('error', `${title}: ${msg}`);
+  // missing files or a stopped session). Known causes get a plain sentence
+  // (player/errors.js) with the raw text under Details; when trying again
+  // can't help, Next channel (Live TV) or Close is the main action.
+  showError(msg, { retry = true, transcode = false, title = 'Can’t play this', status = 0 } = {}) {
+    if (this.plan || this.live) this.logEvent('error', `${title}: ${msg}`);
     this.startupWatch = null;
     this.waitingSince = 0;
     this.waitLogged = false;
     this.showSpinner(false);
     this.setStatus('');
     this.hideError();
+    this.startup?.cancel?.();
+    this.startup?.interrupt();
+    this.sourcePlaying = false;
     this.video.pause();
+    const known = explainError(msg, { status, live: !!this.live, stream: !!this.live?.stream, admin: !!state.me?.isAdmin });
+    const text = known ? known.text : msg;
+    if (known) { title = known.title; if (known.noRetry) retry = false; }
+    const nextChannel = this.live && this.live.channels.length > 1 && !this.stopped;
+    const retryFirst = retry && known?.retryHelps !== false;
+    const btn = (label, on, primary) => h('button', { class: `btn${primary ? ' primary' : ''}`, onclick: on }, label);
+    const tryAgain = retry ? btn('Try again', () => this.retry(), retryFirst) : null;
+    const next = nextChannel ? btn('Next channel', () => { this.hideError(); this.switchChannel(1); }, !retryFirst) : null;
+    const close = btn('Close', () => this.close(), !retryFirst && !nextChannel);
+    const tc = transcode && canTranscode() && this.item && this.plan && this.plan.method !== 'transcode'
+      ? btn('Try transcoding', () => { this.hideError(); this.mode = 'transcode'; this.replan({ mode: 'transcode', resume: true }); }) : null;
+    const buttons = retryFirst ? [tryAgain, tc, next, close] : [next, close, tc, tryAgain];
+    const details = known && msg !== text ? h('details', { class: 'p-err-details' }, h('summary', null, 'Details'), h('p', null, msg)) : null;
     this.errEl = h('div', { class: 'p-error', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'p-err-title', 'aria-describedby': 'p-err-msg' }, h('div', null,
       h('h2', { id: 'p-err-title', style: { margin: 0 } }, title),
-      h('p', { id: 'p-err-msg', class: 'muted', style: { margin: 0 } }, msg),
-      h('div', { class: 'row wrap' },
-        retry ? h('button', { class: 'btn primary', onclick: () => this.retry() }, 'Try again') : null,
-        transcode && this.item && this.plan && this.plan.method !== 'transcode' ? h('button', { class: 'btn', onclick: () => { this.hideError(); this.mode = 'transcode'; this.replan({ mode: 'transcode', resume: true }); } }, 'Try transcoding') : null,
-        h('button', { class: 'btn', onclick: () => this.close() }, 'Close'))));
+      h('p', { id: 'p-err-msg', class: 'muted', style: { margin: 0 } }, text),
+      h('div', { class: 'row wrap' }, buttons),
+      details));
     this.root.appendChild(this.errEl);
     for (const el of this.root.querySelectorAll(':scope > .p-top, :scope > .p-bot')) el.inert = true;
     this.closeMenu();
     this.showUI(true);
-    this.errEl.querySelector('button').focus();
+    this.errEl.querySelector('.btn.primary, button').focus();
   }
 
   // The error paused the video; Retry means play again. The item itself (or
   // the next episode) may never have loaded.
   retry() {
+    this.sourcePlaying = this.holdPause = this.systemPaused = false;
     this.hideError();
     // Live TV rejoins what's on now.
     if (this.live) { this.resetForNext(); this.tune(this.live.channelId); return; }
     if (this.item && String(this.item.id) === String(this.itemId)) this.replan({ resume: true });
     else this.start(this.itemId, this.requestedStart);
+  }
+
+  // waitForSlot says the server is busy converting other videos (all its
+  // transcode slots are taken; player/slots.js) and asks again every few
+  // seconds, then runs resume once one is free. Admins see who holds the
+  // slots and can stop a session. Close, an error or a newer plan ends the
+  // wait. slots: the server's answer, or null to ask straight away.
+  waitForSlot(slots, resume) {
+    this.sourcePlaying = false;
+    this.startupWatch = null;
+    this.showSpinner(false);
+    this.hideError();
+    this.video.pause();
+    const generation = this.planGeneration;
+    const admin = !!state.me?.isAdmin;
+    const el = h('div', { class: 'p-error p-wait', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'p-err-title', 'aria-describedby': 'p-err-msg' });
+    const waiting = () => !this.closed && generation === this.planGeneration && this.errEl === el;
+    let timer = 0;
+    const check = async () => {
+      clearTimeout(timer);
+      timer = 0;
+      if (!waiting()) return;
+      if (!document.hidden) {
+        try {
+          const s = await api(`/api/playback/slots?session=${encodeURIComponent(this.sessionId || '')}`);
+          if (!waiting()) return;
+          if (s.free) {
+            this.hideError();
+            try { await resume(); } catch (e) { if (!this.closed) this.planFailed(e); }
+            return;
+          }
+          render(s);
+        } catch {}
+      }
+      if (waiting()) timer = setTimeout(check, SLOT_POLL_MS);
+    };
+    const stop = async (b, id) => {
+      b.disabled = true;
+      try { await api(`/api/admin/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch (e) { toast(e.message, 'error'); b.disabled = false; return; }
+      // Its ffmpeg takes a moment to exit and free the slot.
+      clearTimeout(timer);
+      timer = setTimeout(check, 1000);
+    };
+    const render = (s) => {
+      const w = slotWait(s, admin);
+      const focused = el.contains(document.activeElement);
+      el.replaceChildren(h('div', null,
+        h('h2', { id: 'p-err-title', style: { margin: 0 } }, w.title),
+        h('p', { id: 'p-err-msg', class: 'muted', style: { margin: 0 } }, w.text),
+        w.holders.length ? h('ul', { class: 'p-wait-list' }, w.holders.map((x) => h('li', null, h('span', null, x.label),
+          x.sessionId ? h('button', { class: 'btn sm', type: 'button', onclick: (e) => stop(e.currentTarget, x.sessionId) }, 'Stop it') : null))) : null,
+        h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', type: 'button', onclick: () => this.close() }, 'Cancel'))));
+      if (focused || !el.contains(document.activeElement)) el.querySelector('.btn.primary')?.focus();
+    };
+    render(slots || { used: 1, limit: 0 });
+    this.errEl = el;
+    this.root.appendChild(el);
+    for (const x of this.root.querySelectorAll(':scope > .p-top, :scope > .p-bot')) x.inert = true;
+    this.closeMenu();
+    this.showUI(true);
+    el.querySelector('.btn.primary').focus();
+    timer = setTimeout(check, slots ? SLOT_POLL_MS : 0);
   }
 
   hideError() {
@@ -854,6 +1024,13 @@ export class Player {
   labelButton(button, label) {
     button.title = label;
     button.setAttribute('aria-label', label);
+  }
+
+  syncVolumeControls({ muted, volume }) {
+    this.volBtn.classList.toggle('alternate', muted || volume === 0);
+    this.labelButton(this.volBtn, muted || volume === 0 ? 'Unmute (m)' : 'Mute (m)');
+    this.volRange.value = String(muted ? 0 : volume);
+    this.volRange.setAttribute('aria-valuetext', this.volumeText({ muted, volume }));
   }
 
   toggleMute() {
@@ -921,11 +1098,25 @@ export class Player {
     this.showUI(true);
     clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
-      if (!this.casting && !this.video.paused && !this.menu && !this.overControls && !this.seek.classList.contains('drag') && !this.root.querySelector(':focus-visible')) this.showUI(false);
+      if (!this.casting && !this.video.paused && !this.menu && !this.overControls && !this.seek.classList.contains('drag') && !this.tabbedToControl()) this.showUI(false);
     }, 3000);
   }
 
-  showUI(on) { this.root.classList.toggle('hide-ui', !on); }
+  // Someone moving through the controls with Tab keeps them up. Not
+  // :focus-visible: Chrome and Ladybird give a clicked button the focus ring
+  // as soon as any key is pressed (Esc closing the subtitle menu, a k or →
+  // shortcut), which kept the controls up for good.
+  tabbedToControl() {
+    const a = document.activeElement;
+    return !!this.kbNav && a !== this.root && this.root.contains(a);
+  }
+
+  showUI(on) {
+    const hidden = !on;
+    if (this.root.classList.contains('hide-ui') === hidden) return;
+    this.root.classList.toggle('hide-ui', hidden);
+    this.pgs?.render(true);
+  }
   toggleUI(hidden = this.root.classList.contains('hide-ui')) { if (hidden) this.poke(); else this.showUI(false); }
 
   toggleFullscreen() {
@@ -935,6 +1126,7 @@ export class Player {
   }
 
   onPip(on) {
+    if (!on) this.video.disablePictureInPicture = true;
     this.root.classList.toggle('pip', on);
     if (this.pipBtn) {
       this.labelButton(this.pipBtn, on ? 'Exit picture in picture' : 'Picture in picture');
@@ -948,14 +1140,21 @@ export class Player {
   async togglePip() {
     try {
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
-      else await this.video.requestPictureInPicture();
-    } catch (e) { toast(e.message, 'error'); }
+      else {
+        this.video.disablePictureInPicture = false;
+        await this.video.requestPictureInPicture();
+      }
+    } catch (e) {
+      if (!document.pictureInPictureElement) this.video.disablePictureInPicture = true;
+      toast(e.message, 'error');
+    }
   }
 
   key(e) {
     if (e.defaultPrevented || this.root.querySelector('.modal-bg')) return;
     if (e.key === 'Tab') {
       containTab(e, this.errEl || this.root);
+      this.kbNav = true;
       this.poke();
       return;
     }
@@ -964,8 +1163,11 @@ export class Player {
       if (e.key === 'Escape' && !document.fullscreenElement) { e.preventDefault(); this.close(); }
       return;
     }
-    if (this.menu && e.target.closest?.('.p-menu') && /^(Arrow(Up|Down)|Home|End)$/.test(e.key) && !(e.metaKey || e.ctrlKey || e.altKey)) {
+    // Up/Down move between menu rows; Home/End do too, except on a slider, which keeps them.
+    if (this.menu && e.target.closest?.('.p-menu') && /^(Arrow(Up|Down)|Home|End)$/.test(e.key) && !(e.metaKey || e.ctrlKey || e.altKey)
+      && !(e.target.type === 'range' && /^(Home|End)$/.test(e.key))) {
       e.preventDefault();
+      this.kbNav = true;
       this.menuKey(e);
       return;
     }
@@ -986,6 +1188,7 @@ export class Player {
       arrowdown: () => { if (this.casting) { this.castVolume(this.casting.player.volumeLevel - 0.05); return; } v.volume = Math.max(0, v.volume - 0.05); this.osdVolume(); },
       f: () => this.toggleFullscreen(), m: () => { this.toggleMute(); this.osdVolume(); },
       i: () => this.toggleStats(), c: () => { if (!this.live?.stream) this.toggleMenu('tracks'); },
+      a: () => { if (this.audioBtn && !this.audioBtn.classList.contains('hidden')) this.toggleMenu('audio'); },
       n: () => this.playNext(), s: () => this.skipBtn?.click(),
       pageup: () => (this.live ? this.switchChannel(1) : this.jumpChapter(1)), pagedown: () => (this.live ? this.switchChannel(-1) : this.jumpChapter(-1)),
       g: () => this.nudgeSubs(-0.1), h: () => this.nudgeSubs(0.1),
@@ -994,7 +1197,7 @@ export class Player {
       home: () => this.seekTo(0), end: () => this.seekTo(this.duration() - 5),
     };
     if (/^[0-9]$/.test(k) && !this.live) { this.seekTo((this.duration() * +k) / 10); e.preventDefault(); return; }
-    if (map[k]) { e.preventDefault(); map[k](); this.poke(); }
+    if (map[k]) { e.preventDefault(); this.kbNav = false; map[k](); this.poke(); }
   }
 
   // ---------- time / seek bar ----------
@@ -1078,25 +1281,34 @@ export class Player {
     };
   }
 
+  resumePoint() {
+    if (this.live || this.extra || !this.file?.id || !(this.curTime() >= 30)) return;
+    return { id: this.itemId, fileId: this.file.id, position: this.curTime(), time: Date.now() };
+  }
+
   async beat() {
     if (!this.sessionId || this.closed || !this.plan || this.stopped) return;
+    const sessionId = this.sessionId;
+    const startup = this.startup?.result;
     try {
-      const r = await api('/api/playback/progress', { method: 'POST', body: { sessionId: this.sessionId, fileId: this.file?.id, method: this.plan.method, position: this.curTime(), paused: this.isPaused(), stats: this.clientStats() } });
+      const r = await api('/api/playback/progress', { resume: this.resumePoint(), method: 'POST', body: { sessionId, fileId: this.file?.id, method: this.plan.method, position: this.curTime(), paused: this.isPaused(), stats: { ...this.clientStats(), startup: this.startup?.sent ? undefined : startup } } });
+      if (this.closed || sessionId !== this.sessionId) return;
+      if (startup) this.startup.sent = true;
       this.lastJob = r.job || null;
       this.serverRate = r.serverRate || 0;
       this.diskWait = r.diskWait || 0;
       this.host = r.host || [];
       this.load = r.load || null;
     } catch (e) {
-      if (e.status === 410) this.stopByServer(e.message);
+      if (!this.closed && sessionId === this.sessionId && e.status === 410) this.stopByServer(e.message);
     }
   }
 
-  sendStop(beacon) {
+  sendStop() {
     if (!this.sessionId || this.stopSent) return;
     this.stopSent = true;
     const body = { sessionId: this.sessionId, position: this.curTime() };
-    api('/api/playback/stop', { method: 'POST', body, keepalive: true }).catch(() => {});
+    api('/api/playback/stop', { resume: this.resumePoint(), method: 'POST', body, keepalive: true }).catch(() => {});
   }
 
   tickUI() {
@@ -1115,12 +1327,25 @@ export class Player {
   // resetForNext ends the current title's session and clears what belonged
   // to it, before another title starts in the same player.
   resetForNext() {
+    this.attemptedNext = null;
+    this.preparedSub = null;
+    this.holdPause = this.systemPaused = false;
     this.closeMenu();
     this.cancelUpNext(false);
     this.removeEndCard();
     this.sendStop();
+    // Invalidate old requests now, before the next item or channel loads.
+    this.startGen = (this.startGen || 0) + 1;
+    this.planGeneration = (this.planGeneration || 0) + 1;
     this.stopSent = false;
     this.sessionId = null;
+    this.plan = null;
+    this.waitingSince = 0;
+    this.lastJob = null;
+    this.serverRate = this.diskWait = 0;
+    this.host = [];
+    this.load = null;
+    this.bufHist = [];
     this.upNextShown = false;
     this.chaptersDrawn = false;
     this.segments = [];
@@ -1131,7 +1356,7 @@ export class Player {
     // Fallbacks (remux/transcode, software encoder, server audio/remux) were for the last file;
     // the next one starts from the user's chosen method again.
     this.fallbacks = 0;
-    this.mode = prefs.get('mode');
+    this.mode = startMode();
     this.swEncode = false;
     this.noClientAudio = false;
     this.noClientRemux = false;
@@ -1148,11 +1373,11 @@ export class Player {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: this.detail.extra ? `${it.title}: ${this.detail.extra.title}` : it.title,
         artist: it.kind === 'episode' ? `${this.detail.show?.title || ''} · ${fmtEpisode(it)}` : String(it.year || ''),
-        artwork: [{ src: img(it, it.kind === 'episode' ? 'thumb' : 'poster', 480), sizes: '480x480', type: 'image/jpeg' }],
+        artwork: [{ src: img(it, it.kind === 'episode' ? 'thumb' : 'poster', 480), sizes: '480x480' }],
       });
       const ms = navigator.mediaSession;
-      ms.setActionHandler('play', () => { if (this.isPaused()) this.togglePlay(); });
-      ms.setActionHandler('pause', () => { if (!this.isPaused()) this.togglePlay(); });
+      ms.setActionHandler('play', () => { if (this.casting) { if (this.isPaused()) this.castTogglePlay(); return; } this.video.play(); });
+      ms.setActionHandler('pause', () => { if (this.casting) { if (!this.isPaused()) this.castTogglePlay(); return; } this.systemPaused = true; this.startup?.interrupt(); this.video.pause(); });
       ms.setActionHandler('seekbackward', this.live ? null : () => this.skip(-prefs.get('skipBack')));
       ms.setActionHandler('seekforward', this.live ? null : () => this.skip(prefs.get('skipFwd')));
       ms.setActionHandler('seekto', this.live ? null : (d) => this.seekTo(d.seekTime));
@@ -1174,6 +1399,7 @@ export class Player {
   close({ fromHistory = false, keepHistory = false } = {}) {
     if (this.closed) return;
     this.closed = true;
+    this.discardNext();
     window.removeEventListener('popstate', this.onPop);
     if (!fromHistory && !keepHistory && history.state?.lexPlayer) history.back();
     this.sendStop();
@@ -1195,8 +1421,10 @@ export class Player {
     this.destroyASS();
     this.fx.close();
     this.destroyPGS();
-    this.root.remove();
-    releaseToasts(this.root);
+    // The player fades out over the page instead of cutting to it.
+    const root = this.root;
+    leave(root, () => root.remove());
+    releaseToasts(root);
     if (this.background?.isConnected) this.background.inert = this.backgroundWasInert;
     if (this.restoreFocus?.isConnected) this.restoreFocus.focus();
     document.body.style.overflow = '';
@@ -1207,7 +1435,7 @@ export class Player {
 
 // Features kept in player/*.js, installed as Player methods (non-enumerable,
 // like the class's own), so they share the player's state through this.
-for (const part of [liveTv, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus, casting]) {
+for (const part of [liveTv, preparation, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus, casting]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part))) {
     if (Object.hasOwn(Player.prototype, name)) throw new Error(`Player.${name} is defined twice`);
     Object.defineProperty(Player.prototype, name, { ...desc, enumerable: false });

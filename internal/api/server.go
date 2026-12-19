@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -29,12 +30,14 @@ import (
 	"lex/internal/library"
 	"lex/internal/logx"
 	"lex/internal/meta"
+	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/subsearch"
 	"lex/internal/sysstats"
 	"lex/internal/trickplay"
 	"lex/internal/tv"
+	"lex/internal/watch"
 )
 
 type Server struct {
@@ -54,10 +57,12 @@ type Server struct {
 	Cache      *cache.Cache
 	Intro      *intro.Detector
 	Trick      *trickplay.Generator
+	Quiet      *quiet.Gate
 	HLS        *stream.HLS
 	TV         *tv.Guide // Live TV; New(St) if nil
 	Web        fs.FS
-	ListenAddr string // -addr, used to suggest LAN webhook URLs
+	Watch      *watch.Watcher // library folder watching; nil in tests
+	ListenAddr string         // -addr, used to suggest LAN webhook URLs
 
 	static    map[string]*asset
 	buildID   string // content hash of the UI files; assets are also served under /b/<buildID>/
@@ -65,19 +70,35 @@ type Server struct {
 	loginFail map[string]*failWindow
 	thumbSem  chan struct{}
 	resizeSem chan struct{}
+	artQueue  chan string
+	live      restreams // live channels being fetched
 	// Files whose subtitle prefetch waits for their SSD cache copy
 	// (prefetchSubs).
 	subsAfterCacheMu sync.Mutex
 	subsAfterCache   map[int64]bool
 	backupMu         sync.Mutex // one backup at a time; guards backupErr
 	backupErr        string     // why the last scheduled backup failed ("" if it didn't)
+	sizesMu          sync.Mutex // guards sizes, sizesBusy
+	sizes            cacheSizes // Settings › About's folder sizes (adminInfo)
+	sizesBusy        bool       // a background refresh of sizes is running
 }
 
+// asset is one UI file. Files served as they are in the embedded UI keep
+// no copy of their bytes on the heap (body is nil; they're read from src in
+// s.Web); only the pages rewritten at startup keep theirs. Builds can embed
+// packed copies. Otherwise gzip is made on first use or by warmGzip after
+// startup.
 type asset struct {
-	body  []byte
-	gz    []byte
+	body  []byte // nil: read src from s.Web
+	src   string // path in s.Web, for files served unchanged
+	size  int
 	etag  string
 	ctype string
+
+	packed []packedAsset
+	gzip   bool // worth compressing (text, wasm)
+	gzOnce sync.Once
+	gz     []byte // nil: not compressed, or no smaller
 }
 
 type failWindow struct {
@@ -93,6 +114,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	s.loginFail = map[string]*failWindow{}
 	s.thumbSem = make(chan struct{}, 1)
 	s.resizeSem = make(chan struct{}, 2)
+	s.artQueue = make(chan string, 64)
 	if s.TV == nil {
 		s.TV = tv.New(s.St)
 	}
@@ -102,6 +124,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	if err := s.loadStatic(); err != nil {
 		return nil, err
 	}
+	go s.warmGzip(s.static)
 	mux := http.NewServeMux()
 
 	// Public
@@ -116,7 +139,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	// Signed-in users
 	u := func(h http.HandlerFunc) http.Handler { return s.auth(h, false) }
 	mux.Handle("GET /api/me", u(s.me))
+	mux.Handle("POST /api/connection/download", u(connectionDownload))
 	mux.Handle("PUT /api/me/prefs", u(s.savePrefs))
+	mux.Handle("PATCH /api/me/prefs", u(s.patchPrefs))
 	mux.Handle("PUT /api/me/password", u(s.changePassword))
 	mux.Handle("GET /api/me/devices", u(s.myDevices))
 	mux.Handle("DELETE /api/me/devices", u(s.signOutOthers))
@@ -129,23 +154,34 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/search", u(s.search))
 	mux.Handle("GET /api/items/{id}", u(s.itemDetail))
 	mux.Handle("GET /api/items/{id}/children", u(s.itemChildren))
+	mux.Handle("GET /api/items/{id}/missing", u(s.missingEpisodes))
 	mux.Handle("GET /api/items/{id}/shuffle", u(s.shuffle))
+	mux.Handle("GET /api/items/{id}/lines", u(s.itemLines))
 	mux.Handle("GET /api/items/{id}/image/{kind}", u(s.itemImage))
 	mux.Handle("GET /api/items/{id}/cast/{index}/image", u(s.castImage))
 	mux.Handle("POST /api/items/{id}/played", u(s.setPlayed))
 	mux.Handle("DELETE /api/items/{id}/progress", u(s.clearProgress))
 	mux.Handle("POST /api/items/{id}/favorite", u(s.setFavorite))
 	mux.Handle("POST /api/items/{id}/watchlist", u(s.setWatchlist))
+	mux.Handle("POST /api/items/{id}/offline", u(s.syncOffline))
 	mux.Handle("GET /api/watchlist", u(s.watchlist))
 	mux.Handle("GET /api/favorites", u(s.favorites))
+	mux.Handle("GET /api/playlists", u(s.listPlaylists))
+	mux.Handle("POST /api/playlists", u(s.createPlaylist))
+	mux.Handle("GET /api/playlists/{id}", u(s.playlist))
+	mux.Handle("PUT /api/playlists/{id}", u(s.updatePlaylist))
+	mux.Handle("DELETE /api/playlists/{id}", u(s.deletePlaylist))
+	mux.Handle("POST /api/playlists/{id}/items", u(s.addToPlaylist))
 	mux.Handle("GET /api/collections/{id}", u(s.collection))
 	mux.Handle("GET /api/person", u(s.person))
 	mux.Handle("GET /api/tv", u(s.liveTV(s.tvGuide)))
+	mux.Handle("GET /api/tv/logo", u(s.tvLogo))
 	mux.Handle("GET /api/tv/{id}", u(s.liveTV(s.tvChannel)))
 	mux.Handle("GET /api/tv/{id}/stream", u(s.liveTV(s.tvStream)))
 	mux.Handle("GET /api/tv/{id}/stream/info", u(s.liveTV(s.tvStreamInfo)))
 	mux.Handle("POST /api/playback/plan", u(s.plan))
 	mux.Handle("POST /api/items/{id}/compat", u(s.itemCompat))
+	mux.Handle("GET /api/playback/slots", u(s.slots))
 	mux.Handle("POST /api/playback/progress", u(s.progress))
 	mux.Handle("POST /api/playback/stop", u(s.stopPlayback))
 	mux.Handle("POST /api/playback/event", u(s.playbackEvent))
@@ -153,8 +189,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/files/{id}/direct", s.keyAuth(s.direct))
 	mux.Handle("HEAD /api/files/{id}/direct", s.keyAuth(s.direct))
 	mux.HandleFunc("OPTIONS /api/files/{id}/direct", mediaPreflight)
+	// Play links for outside players (playlink.go). {name} is the file's
+	// name, so the player can show it and tell the format from it.
+	mux.Handle("POST /api/files/{id}/link", u(s.playLink))
+	mux.Handle("GET /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
+	mux.Handle("HEAD /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("GET /api/files/{id}/stream", u(s.streamFile))
-	mux.Handle("GET /api/files/{id}/subs/{idx}", s.keyAuth(s.subtitle))
+	mux.Handle("GET /api/files/{id}/subs/{idx}", s.subtitleAuth(s.subtitle))
 	mux.HandleFunc("OPTIONS /api/files/{id}/subs/{idx}", mediaPreflight)
 	mux.Handle("GET /api/files/{id}/subsearch", u(s.subSearch))
 	mux.Handle("POST /api/files/{id}/subsearch", u(s.subDownload))
@@ -202,6 +243,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("POST /api/items/{id}/refresh", a(s.refreshItem))
 	mux.Handle("POST /api/items/{id}/match", a(s.matchItem))
 	mux.Handle("POST /api/items/{id}/unmatch", a(s.unmatchItem))
+	mux.Handle("PUT /api/items/{id}/details", a(s.editDetails))
+	mux.Handle("PUT /api/items/{id}/image/{kind}", a(s.uploadArtwork))
 	mux.Handle("GET /api/admin/fs", a(s.browseFS))
 	mux.Handle("GET /api/admin/users", a(s.listUsers))
 	mux.Handle("POST /api/admin/users", a(s.createUser))
@@ -246,6 +289,22 @@ func (s *Server) Handler() (http.Handler, error) {
 	return s.middleware(csrf.Handler(mux)), nil
 }
 
+// connectionDownload measures delivery from this server, without reading
+// media or starting a playback job. POST keeps prefetchers from running it.
+func connectionDownload(w http.ResponseWriter, r *http.Request) {
+	const size = 4 << 20
+	block := make([]byte, 64<<10)
+	rand.Read(block)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("Content-Length", strconv.Itoa(size))
+	for sent := 0; sent < size && r.Context().Err() == nil; sent += len(block) {
+		if _, err := w.Write(block); err != nil {
+			return
+		}
+	}
+}
+
 // ---- middleware ----
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -267,14 +326,25 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			}
 		}()
 		// API responses may get gzip; gzipWriter only compresses text-like
-		// content types, so images and media pass through untouched.
-		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/api/files/") &&
-			strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		// content types, so images and media pass through untouched. Of
+		// the file routes only subtitles and fonts qualify (big files among
+		// them come from a cached gzip copy: serveCompressible).
+		if strings.HasPrefix(r.URL.Path, "/api/") && (!strings.HasPrefix(r.URL.Path, "/api/files/") || compressibleFileRoute(r.URL.Path)) &&
+			acceptsGzip(r) {
 			gw := &gzipWriter{ResponseWriter: w}
 			defer gw.Close()
 			w = gw
 		}
+		if slowExempt(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		start := time.Now()
 		next.ServeHTTP(w, r)
+		if d := time.Since(start); d > slowRequest {
+			// The path only: queries can carry tokens.
+			s.Log.Warnf("slow request: %s %s took %s", r.Method, r.URL.Path, d.Round(time.Millisecond))
+		}
 	})
 }
 
@@ -282,6 +352,38 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 // loader, the framework and Chrome's own sender parts. No scheme: the SDK
 // uses the page's (http on a LAN address, https behind a proxy).
 const castScripts = "www.gstatic.com/cv/js/sender/v1/ www.gstatic.com/cast/sdk/libs/sender/ www.gstatic.com/eureka/clank/"
+
+// compressibleFileRoute: /api/files/{id}/subs/{idx} and the fonts.
+func compressibleFileRoute(p string) bool {
+	rest := strings.TrimPrefix(p, "/api/files/")
+	_, sub, _ := strings.Cut(rest, "/")
+	return strings.HasPrefix(sub, "subs/") || sub == "fonts" || strings.HasPrefix(sub, "fonts/")
+}
+
+// slowRequest is how long a request may take before it's logged as slow.
+const slowRequest = time.Second
+
+// slowExempt lists the routes that are long by design: media and Live TV
+// streams, subtitle extraction and search, uploads and downloads.
+func slowExempt(p string) bool {
+	if rest, ok := strings.CutPrefix(p, "/api/files/"); ok {
+		_, sub, _ := strings.Cut(rest, "/")
+		return sub != "fonts" && sub != "trickplay" && sub != "thumb" && sub != "link"
+	}
+	if rest, ok := strings.CutPrefix(p, "/api/tv/"); ok {
+		return strings.Contains(rest, "/stream")
+	}
+	switch {
+	case strings.HasPrefix(p, "/api/admin/backups/"), p == "/api/admin/backups", p == "/api/admin/tv/files",
+		p == "/api/admin/tv/preview", p == "/api/admin/tv/streams/probe", p == "/api/admin/tv/sources",
+		strings.HasPrefix(p, "/api/admin/files/"), strings.HasPrefix(p, "/api/admin/compat"),
+		strings.HasPrefix(p, "/api/admin/arr/"), p == "/api/admin/metadata/search", p == "/api/admin/report",
+		strings.HasSuffix(p, "/refresh"), strings.HasSuffix(p, "/match"), strings.HasSuffix(p, "/compat"),
+		strings.HasSuffix(p, "/lines"), p == "/api/webhook/scan", p == "/api/connection/download":
+		return true
+	}
+	return false
+}
 
 var gzPool = sync.Pool{New: func() any { w, _ := gzip.NewWriterLevel(io.Discard, 5); return w }}
 
@@ -316,7 +418,7 @@ func compressible(contentType string) bool {
 	ct = strings.ToLower(strings.TrimSpace(ct))
 	switch {
 	case strings.HasPrefix(ct, "text/"), strings.HasSuffix(ct, "json"), strings.HasSuffix(ct, "+xml"),
-		ct == "application/javascript", ct == "application/xml",
+		ct == "application/javascript", ct == "application/xml", ct == "font/ttf", ct == "font/otf",
 		ct == "application/vnd.apple.mpegurl", ct == "application/x-mpegurl":
 		return true
 	}
@@ -335,6 +437,9 @@ func (g *gzipWriter) Write(b []byte) (int, error) {
 	}
 	return g.gz.Write(b)
 }
+
+// Unwrap lets http.ResponseController reach the connection (deadlines).
+func (g *gzipWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }
 
 func (g *gzipWriter) Close() {
 	if g.gz != nil {
@@ -376,6 +481,10 @@ func (s *Server) auth(next http.HandlerFunc, admin bool) http.Handler {
 		if admin && !u.IsAdmin {
 			writeErr(w, http.StatusForbidden, "admin only")
 			return
+		}
+		// Bind saved browse results to the cookie that actually served them.
+		if r.Method == http.MethodGet && !admin {
+			w.Header().Set("X-Lex-User", strconv.FormatInt(u.ID, 10))
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
 	})
@@ -447,21 +556,11 @@ func (s *Server) clientIP(r *http.Request) string {
 }
 
 func (s *Server) isRemote(ipStr string) bool {
-	ip := net.ParseIP(ipStr)
-	if ip == nil {
-		return true
-	}
-	for _, c := range strings.Split(s.St.Config().LocalNetworks, ",") {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			continue
-		}
-		if _, n, err := net.ParseCIDR(c); err == nil && n.Contains(ip) {
-			return false
-		}
-	}
-	return true
+	return !inCIDRs(s.St.Config().LocalNetworks, net.ParseIP(ipStr))
 }
+
+// remote reports whether r comes from outside the local networks.
+func (s *Server) remote(r *http.Request) bool { return s.isRemote(s.clientIP(r)) }
 
 func (s *Server) isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || (s.trustedProxy(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
@@ -478,10 +577,33 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeErrJSON(w, code, map[string]any{"error": msg})
+}
+
+// writeErrJSON sends an error whose body says more than the message, such
+// as a code the client words it by.
+func writeErrJSON(w http.ResponseWriter, code int, body map[string]any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	json.NewEncoder(w).Encode(body)
+}
+
+// nonNil is v, or an empty slice for nil, so it encodes as [] not null.
+func nonNil[T any](v []T) []T {
+	if v == nil {
+		return []T{}
+	}
+	return v
+}
+
+// writeList answers a list lookup: 500 if it failed, else the list.
+func writeList[T any](w http.ResponseWriter, v []T, err error) {
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, nonNil(v))
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -515,11 +637,30 @@ func notFoundOr500(w http.ResponseWriter, err error) {
 	writeErr(w, 500, err.Error())
 }
 
+// userErr is a request the server won't carry out; it says why.
+type userErr string
+
+func (e userErr) Error() string { return string(e) }
+
+// writeUserErr answers a failed change: 400 with the reason for a userErr,
+// 404 for something missing, else 500.
+func writeUserErr(w http.ResponseWriter, err error) {
+	var bad userErr
+	if errors.As(err, &bad) {
+		writeErr(w, 400, string(bad))
+		return
+	}
+	notFoundOr500(w, err)
+}
+
 // ---- static files ----
 
 func (s *Server) loadStatic() error {
 	s.static = map[string]*asset{}
 	err := fs.WalkDir(s.Web, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && p == "packed" {
+			return fs.SkipDir
+		}
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -527,7 +668,20 @@ func (s *Server) loadStatic() error {
 		if err != nil {
 			return err
 		}
-		s.static["/"+p] = newAsset(p, b)
+		a := newAsset(p, b)
+		a.src = p
+		if a.gzip {
+			for _, enc := range []string{"br", "gzip"} {
+				file := "packed/" + p + "." + enc
+				if info, err := fs.Stat(s.Web, file); err == nil && info.Size() > 0 && info.Size() < int64(a.size) {
+					a.packed = append(a.packed, packedAsset{enc, file, info.Size()})
+					if enc == "gzip" {
+						a.gzip = false
+					}
+				}
+			}
+		}
+		s.static["/"+p] = a
 		return nil
 	})
 	if err != nil {
@@ -536,7 +690,64 @@ func (s *Server) loadStatic() error {
 	s.buildID = s.computeBuildID()
 	s.preloadModules()
 	s.versionPages()
-	return s.stampServiceWorker()
+	if err := s.stampServiceWorker(); err != nil {
+		return err
+	}
+	// Drop the copies read above: those files are served from s.Web.
+	for _, a := range s.static {
+		if a.src != "" {
+			a.body = nil
+		}
+	}
+	return nil
+}
+
+// assetBytes returns an asset's content.
+func (s *Server) assetBytes(a *asset) ([]byte, error) {
+	if a.body != nil || a.src == "" {
+		return a.body, nil
+	}
+	return fs.ReadFile(s.Web, a.src)
+}
+
+// gzipLevel compresses the UI. BestCompression took 1.6 s of the Pi's
+// 2.4 s startup for about 2 KB less than the default.
+const gzipLevel = gzip.DefaultCompression
+
+// assetGzip returns the asset's gzip copy, making it on first use. nil
+// means send it as it is.
+func (s *Server) assetGzip(a *asset) []byte {
+	if !a.gzip {
+		return nil
+	}
+	a.gzOnce.Do(func() {
+		b, err := s.assetBytes(a)
+		if err != nil {
+			return
+		}
+		var buf bytes.Buffer
+		gz, _ := gzip.NewWriterLevel(&buf, gzipLevel)
+		gz.Write(b)
+		gz.Close()
+		if buf.Len() < len(b) {
+			a.gz = bytes.Clone(buf.Bytes())
+		}
+	})
+	return a.gz
+}
+
+// warmGzip compresses the UI in the background after startup, one file at a
+// time, so the first visitors rarely wait for it.
+func (s *Server) warmGzip(static map[string]*asset) {
+	list := make([]*asset, 0, len(static))
+	for _, a := range static {
+		list = append(list, a)
+	}
+	// The shell first, the big wasm bundles last.
+	slices.SortFunc(list, func(a, b *asset) int { return a.size - b.size })
+	for _, a := range list {
+		s.assetGzip(a)
+	}
 }
 
 // Long-lived caching (#66). Every file is also served under
@@ -626,6 +837,11 @@ func (s *Server) moduleGraph(entry string) []string {
 // the page's script imports. The UI is unbundled modules, which a browser
 // otherwise finds one import level per round trip; with the links it asks
 // for them all at once.
+//
+// The player loads on demand, so its modules can't be preloaded with the
+// page. Its graph goes in a <meta name="lex-player-modules"> instead (this
+// build's URLs, space-separated), and player-loader.js adds the links when
+// it starts the download.
 func (s *Server) preloadModules() {
 	index := s.static["/index.html"]
 	if index == nil {
@@ -636,8 +852,19 @@ func (s *Server) preloadModules() {
 		return
 	}
 	var links bytes.Buffer
-	for _, m := range s.moduleGraph(string(index.body[loc[2]:loc[3]])) {
+	entry := string(index.body[loc[2]:loc[3]])
+	graph := s.moduleGraph(entry)
+	for _, m := range graph {
 		links.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(m) + `">` + "\n")
+	}
+	if s.static[playerModule] != nil {
+		var lazy []string
+		for _, m := range append([]string{playerModule}, s.moduleGraph(playerModule)...) {
+			if m != entry && !slices.Contains(graph, m) && isVersionedAsset(m) {
+				lazy = append(lazy, s.versioned(m))
+			}
+		}
+		links.WriteString(`<meta name="lex-player-modules" content="` + html.EscapeString(strings.Join(lazy, " ")) + `">` + "\n")
 	}
 	if links.Len() == 0 {
 		return
@@ -646,9 +873,12 @@ func (s *Server) preloadModules() {
 	s.static["/index.html"] = newAsset("index.html", body)
 }
 
+// playerModule is the player's entry module, loaded on demand.
+const playerModule = "/js/player.js"
+
 func newAsset(p string, b []byte) *asset {
 	sum := sha1.Sum(b)
-	a := &asset{body: b, etag: `"` + hex.EncodeToString(sum[:8]) + `"`, ctype: mime.TypeByExtension(path.Ext(p))}
+	a := &asset{body: b, size: len(b), etag: `"` + hex.EncodeToString(sum[:8]) + `"`, ctype: mime.TypeByExtension(path.Ext(p))}
 	if path.Ext(p) == ".woff2" { // not in Go's built-in table; system mime.types may lack it
 		a.ctype = "font/woff2"
 	}
@@ -657,13 +887,7 @@ func newAsset(p string, b []byte) *asset {
 	}
 	if strings.HasPrefix(a.ctype, "text/") || strings.Contains(a.ctype, "javascript") || strings.Contains(a.ctype, "json") || strings.Contains(a.ctype, "svg") ||
 		a.ctype == "application/wasm" {
-		var buf bytes.Buffer
-		gz, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-		gz.Write(b)
-		gz.Close()
-		if buf.Len() < len(b) {
-			a.gz = buf.Bytes()
-		}
+		a.gzip = true
 	}
 	return a
 }
@@ -671,19 +895,22 @@ func newAsset(p string, b []byte) *asset {
 // swBuildMarker is replaced in sw.js with this build's version and shell list.
 const swBuildMarker = "/*LEX_BUILD*/null"
 
-// shellPaths lists the files the service worker precaches: the HTML shell
-// (as "/"), stylesheet, manifest, icons and the /js modules. The wasm vendor
-// bundles, sw.js itself and anything under /api/ are never cached.
+// offlineRefRe finds the files offline.html loads: it marks them with an
+// ?offline query, which is how the service worker tells them apart from the
+// app's own requests for the same files.
+var offlineRefRe = regexp.MustCompile(`(?:href|src)="([^"?]+)\?offline"`)
+
+// shellPaths lists the files the service worker precaches: the offline page
+// and the files it loads (from this build's prefix). Nothing else is cached:
+// the app's own files are immutable and stay in the browser's HTTP cache.
 func (s *Server) shellPaths() []string {
-	shell := []string{"/"}
-	for p := range s.static {
-		switch {
-		case p == "/index.html", p == "/sw.js", strings.HasPrefix(p, "/vendor/"):
-		case strings.HasPrefix(p, "/js/") && path.Ext(p) == ".js", strings.HasPrefix(p, "/css/"):
-			// What the pages load: from the build prefix.
-			shell = append(shell, s.versioned(p))
-		case strings.HasPrefix(p, "/icons/"), p == "/favicon.svg", p == "/manifest.json", p == "/offline.html":
-			shell = append(shell, p)
+	shell := []string{"/offline.html"}
+	if a := s.static["/offline.html"]; a != nil {
+		for _, m := range offlineRefRe.FindAllSubmatch(a.body, -1) {
+			p := string(m[1])
+			if s.static[strings.TrimPrefix(p, buildPrefix+s.buildID)] != nil && !slices.Contains(shell, p) {
+				shell = append(shell, p)
+			}
 		}
 	}
 	slices.Sort(shell[1:])
@@ -691,7 +918,8 @@ func (s *Server) shellPaths() []string {
 }
 
 // stampServiceWorker writes the build into sw.js: a version derived from the
-// server version and the shell files' hashes, so any UI change installs a
+// server version and the shell files' paths (which carry the build id) and
+// hashes, so any UI change installs a
 // new worker (and cache), and the list of files to precache.
 func (s *Server) stampServiceWorker() error {
 	sw := s.static["/sw.js"]
@@ -705,11 +933,7 @@ func (s *Server) stampServiceWorker() error {
 	h := sha1.New()
 	io.WriteString(h, s.Version)
 	for _, p := range shell {
-		a := s.static[strings.TrimPrefix(p, buildPrefix+s.buildID)]
-		if p == "/" {
-			a = s.static["/index.html"]
-		}
-		if a != nil {
+		if a := s.static[strings.TrimPrefix(p, buildPrefix+s.buildID)]; a != nil {
 			io.WriteString(h, "\x00"+p+"\x00"+a.etag)
 		}
 	}
@@ -722,6 +946,35 @@ func (s *Server) stampServiceWorker() error {
 	}
 	s.static["/sw.js"] = newAsset("sw.js", bytes.Replace(sw.body, []byte(swBuildMarker), build, 1))
 	return nil
+}
+
+type packedAsset struct {
+	encoding, file string
+	size           int64
+}
+
+// An explicit weight overrides the wildcard.
+func staticWeights(header string) map[string]float64 {
+	weights := make(map[string]float64)
+	for _, part := range strings.Split(header, ",") {
+		name, params, ok := strings.Cut(strings.TrimSpace(part), ";")
+		q := 1.0
+		if ok {
+			key, value, _ := strings.Cut(strings.TrimSpace(params), "=")
+			n, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err != nil || !strings.EqualFold(strings.TrimSpace(key), "q") || !(n >= 0 && n <= 1) {
+				n = 0
+			}
+			q = n
+		}
+		weights[strings.ToLower(strings.TrimSpace(name))] = q
+	}
+	for _, name := range []string{"br", "gzip"} {
+		if _, ok := weights[name]; !ok {
+			weights[name] = weights["*"]
+		}
+	}
+	return weights
 }
 
 func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
@@ -761,25 +1014,83 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", a.ctype)
-	h.Set("ETag", a.etag)
 	if immutable {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache")
 	}
 	h.Add("Vary", "Accept-Encoding")
-	if r.Header.Get("If-None-Match") == a.etag {
+	// Validate only after selecting an acceptable representation.
+	unchanged := func(encoding string) bool {
+		tag := a.etag
+		if encoding != "" {
+			h.Set("Content-Encoding", encoding)
+			tag = strings.TrimSuffix(tag, `"`) + "-" + encoding + `"`
+		}
+		h.Set("ETag", tag)
+		if r.Header.Get("If-None-Match") != tag {
+			return false
+		}
 		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
+	weights := staticWeights(strings.Join(r.Header.Values("Accept-Encoding"), ","))
+	// Identity is an implicit fallback unless explicitly weighted or excluded.
+	identity, explicit := weights["identity"]
+	wildcard, hasWildcard := weights["*"]
+	forbidIdentity := explicit && identity == 0 || !explicit && hasWildcard && wildcard == 0
+	var best packedAsset
+	for _, variant := range a.packed {
+		q := weights[variant.encoding]
+		if q > 0 && q >= identity && (best.size == 0 || q > weights[best.encoding] || q == weights[best.encoding] && variant.size < best.size) {
+			best = variant
+		}
+	}
+	if best.size > 0 && (!a.gzip || weights[best.encoding] >= weights["gzip"]) {
+		if f, err := s.Web.Open(best.file); err == nil {
+			defer f.Close()
+			if unchanged(best.encoding) {
+				return
+			}
+			h.Set("Content-Length", strconv.FormatInt(best.size, 10))
+			if r.Method != "HEAD" {
+				io.Copy(w, f)
+			}
+			return
+		}
+	}
+	if weights["gzip"] > 0 && weights["gzip"] >= identity {
+		if gz := s.assetGzip(a); gz != nil {
+			if unchanged("gzip") {
+				return
+			}
+			h.Set("Content-Length", strconv.Itoa(len(gz)))
+			if r.Method != "HEAD" {
+				w.Write(gz)
+			}
+			return
+		}
+	}
+	if forbidIdentity {
+		h.Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNotAcceptable)
 		return
 	}
-	body := a.body
-	if a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		h.Set("Content-Encoding", "gzip")
-		body = a.gz
+	if unchanged("") {
+		return
 	}
-	h.Set("Content-Length", strconv.Itoa(len(body)))
+	h.Set("Content-Length", strconv.Itoa(a.size))
 	if r.Method == "HEAD" {
 		return
 	}
-	w.Write(body)
+	if a.body != nil || a.src == "" {
+		w.Write(a.body)
+		return
+	}
+	f, err := s.Web.Open(a.src)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	io.Copy(w, f)
 }

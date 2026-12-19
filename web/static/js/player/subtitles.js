@@ -13,8 +13,9 @@ import { detectCaps } from '../caps.js';
 import { PgsRenderer } from '../pgs.js';
 import { prefs, lang1to3 } from '../prefs.js';
 import { subStyleVars } from '../substyle.js';
+import { subtitleURL } from './prepare.js';
 import { rememberTracks, subtitleChoice } from '../track-memory.js';
-import { toast, h, streamLabel, confirmDialog, run, clear, langName, modal } from '../ui.js';
+import { toast, h, streamLabel, confirmDialog, run, clear, langName, modal, plural } from '../ui.js';
 import { vendorURL, LANG_CHOICES } from './format.js';
 import { fetchSub, styleASS, fetchSubBytes, canRemoveSub } from './tracks.js';
 
@@ -68,8 +69,10 @@ export const subtitles = {
       if (old) URL.revokeObjectURL(old);
     };
     try {
-      const url = `/api/files/${this.file.id}/subs/${idx}.vtt?v=${this.file.mtime || 0}`;
-      const { text, partial } = await fetchSub(url);
+      const url = subtitleURL(this.file, idx);
+      const ready = this.preparedSub;
+      this.preparedSub = null;
+      const { text, partial } = ready?.url === url ? ready : await fetchSub(url);
       if (token !== this.subToken || this.closed) return false;
       install(text);
       if (partial) this.pollSub(token, url, install);
@@ -162,7 +165,12 @@ export const subtitles = {
     try {
       const { data, partial } = await fetchSubBytes(url);
       if (token !== this.subToken || this.closed) return false;
-      this.pgs = new PgsRenderer(this.video, this.pgsCanvas, { offset: this.subOffset || 0 });
+      const controls = this.root.querySelector('.p-bot');
+      this.pgs = new PgsRenderer(this.video, this.pgsCanvas, {
+        offset: this.subOffset || 0,
+        controlsHeight: () => this.root.classList.contains('hide-ui') ? 0 : controls.offsetHeight,
+      });
+      this.pgs.setStyle(prefs.all());
       this.pgs.setTrack(data);
       if (partial) {
         const r = this.pgs;
@@ -257,7 +265,7 @@ export const subtitles = {
       status.textContent = 'Searching OpenSubtitles…';
       try {
         const res = await api(`/api/files/${this.file.id}/subsearch?lang=${encodeURIComponent(langSel.value)}`);
-        status.textContent = res.length ? `${res.length} result${res.length === 1 ? '' : 's'} · exact-release matches first` : 'No subtitles found for this language.';
+        status.textContent = res.length ? `${plural(res.length, 'result')} · exact-release matches first` : 'No subtitles found for this language.';
         for (const r of res.slice(0, 40)) {
           const tags = [
             r.hashMatch ? h('span', { class: 'tag ok' }, 'Exact match') : null,
@@ -277,7 +285,7 @@ export const subtitles = {
               this.syncFileSubs();
               m.close();
               await this.chooseSubtitle(track.index);
-              toast(remaining != null ? `Subtitles added · ${remaining} download${remaining === 1 ? '' : 's'} left today` : 'Subtitles added');
+              toast(remaining != null ? `Subtitles added · ${plural(remaining, 'download')} left today` : 'Subtitles added');
             } catch (e) {
               if (e.code === 'quota') {
                 state.subsRemaining = 0;
@@ -304,7 +312,7 @@ export const subtitles = {
     // The allowance is shared by the server, known only from the last
     // download (this session): shown so nobody spends the last few blindly.
     const allowanceText = () => (state.subsRemaining == null ? '' : state.subsRemaining > 0
-      ? `${state.subsRemaining} download${state.subsRemaining === 1 ? '' : 's'} left today on this server` : 'No downloads left today on this server');
+      ? `${plural(state.subsRemaining, 'download')} left today on this server` : 'No downloads left today on this server');
     const allowance = h('div', { class: 'small muted' }, allowanceText());
     // A filter for this search, not the preferred subtitle language.
     langSel.onchange = search;
@@ -317,7 +325,7 @@ export const subtitles = {
         if (this.closed) return;
         // The menu item that opened this is gone: back to the CC button.
         this.ccBtn.focus();
-        if (wasPlaying) this.video.play().catch(() => {});
+        if (wasPlaying && !this.systemPaused) this.video.play().catch(() => {});
       },
     });
     renderDownloaded();
@@ -334,7 +342,6 @@ export const subtitles = {
   // never turns off forced/foreign-audio subtitles everywhere (that's a
   // Settings choice), and a forced track doesn't change the preferred language.
   async chooseSubtitle(idx) {
-    const prev = this.subById(this.subtitle);
     const next = this.subById(idx);
     this.subtitle = idx;
     // PGS is drawn here when the current plan allows it (not native HLS);
@@ -374,8 +381,8 @@ export const subtitles = {
 
   applySubStyle() {
     const r = this.root;
-    r.dataset.subPos = prefs.get('subPos');
     for (const [k, v] of Object.entries(subStyleVars(prefs.all()))) r.style.setProperty(k, v);
+    this.pgs?.setStyle(prefs.all());
     // Styled subtitles: apply the same preferences to the dialogue styles.
     const j = this.jassub;
     if (j && this.assRaw) {
@@ -390,6 +397,15 @@ export const subtitles = {
 
   // Called on cuechange and every timeupdate: Chrome doesn't always fire
   // cuechange when playback starts right at a cue boundary.
+  // While a style slider moves with nothing on screen, show a sample line to judge it by.
+  previewSubs() {
+    const el = this.subsEl;
+    if (!el || this.jassub || this.pgs) return;
+    clearTimeout(this.subPreviewTimer);
+    if (!el.querySelector('.cue')) el.append(h('div', { class: 'cue sub-preview' }, 'Subtitles will look like this'));
+    this.subPreviewTimer = setTimeout(() => el.querySelector('.sub-preview')?.remove(), 1500);
+  },
+
   renderCues(tt) {
     const el = this.subsEl;
     if (!el) return;

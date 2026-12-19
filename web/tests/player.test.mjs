@@ -8,7 +8,7 @@ import { diskLevel } from '../static/js/buffering.js';
 
 // Run the actual Player methods with a native video whose play() stays
 // pending and never emits an error, as in the Firefox MKV startup hang.
-async function fixture({ method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, prefValues = {}, fetchImpl = null, planError = null } = {}) {
+async function fixture({ latency = 0, method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null } = {}) {
   let now = 0;
   let timerID = 0;
   const timers = new Map();
@@ -44,7 +44,9 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
   const video = new Video();
   const history = { state: null, backs: 0, back() { this.backs++; } };
   const context = vm.createContext({
-    performance: { now: () => now }, history, fetch: fetchImpl,
+    performance: { now: () => now }, history, fetch: fetchImpl, navigator: {}, AbortController,
+    MediaMetadata: class {},
+    cast: { framework: { RemotePlayerEventType: { ANY_CHANGE: 'change' } } },
     document: new EventTarget(), window: new EventTarget(),
     setInterval: () => 1, clearInterval() {},
     setTimeout: (fn, ms) => { const id = ++timerID; timers.set(id, { fn, at: now + ms }); return id; },
@@ -54,13 +56,16 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
     './ui.js': Object.fromEntries(['h', 'resLabel', 'fmtTime', 'fmtLeft', 'fmtBitrate', 'fmtBytes', 'streamLabel', 'clear', 'langName', 'channelName', 'trackName', 'modal', 'containTab'].map(k => [k, () => {}])),
     './api.js': {
       api: async (path, { body } = {}) => {
+        if (path.startsWith('/api/items/')) now += latency;
         if (path.startsWith('/api/items/')) return { item: { id: 1, userData: { position: 45 } }, files: [{ id: 2 }] };
         if (path === '/api/playback/event') { events.push(body); return { ok: true }; }
         if (path === '/api/playback/progress') {
+          if (progressGate) await progressGate;
           if (progressError) throw Object.assign(new Error(progressError.message), { status: progressError.status });
           return {};
         }
         assert.equal(path, '/api/playback/plan');
+        now += latency;
         requests.push(body);
         if (apiGate) await apiGate;
         if (planError) throw planError;
@@ -84,6 +89,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
     './app.js': { state: { me: { id: 1, isAdmin: false }, caps: {} } },
     './prefs.js': { prefs: { get: k => k in prefValues ? prefValues[k] : k === 'heartbeat' ? 10 : 0, set: (k, v) => { prefValues[k] = v; } }, QUALITIES: [], qualityOptions: () => [], lang1to3: (l) => l },
     './mse.js': { clock: t => String(Math.floor(t)), MseEngine: class {
+      constructor(video, plan, options) { this.options = options; }
       async open() {
         if (openGate) await (typeof openGate === 'function' ? openGate() : openGate);
         // MediaSource.addSourceBuffer refusing the stream's codecs.
@@ -103,6 +109,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
   deps['./ui.js'].langName = value => value;
   deps['./ui.js'].toast = (...args) => toasts.push(args);
   deps['./ui.js'].releaseToasts = () => {};
+  deps['./ui.js'].leave = (el, done) => done();
   deps['./ui.js'].confirmDialog = async () => true;
   deps['./ui.js'].run = async (btn, fn) => { await fn(); return true; };
   deps['./ui.js'].METHOD_LABEL = { direct: 'Direct Play', remux: 'Direct Stream', transcode: 'Transcode' };
@@ -110,6 +117,8 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
   deps['./ui.js'].fmtEpisode = it => `S${it.season} E${it.episode}`;
   deps['./ui.js'].fmtProgram = it => it.title;
   deps['./ui.js'].fmtClock = ms => String(ms);
+  deps['./ui.js'].plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  deps['./ui.js'].motionOK = () => false;
   // Imports listed in deps are stubbed; the player's own pieces
   // (static/js/player/) load for real, with their imports stubbed the same way.
   const jsRoot = new URL('../static/js/', import.meta.url);
@@ -125,7 +134,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
         for (const [name, value] of Object.entries(values)) this.setExport(name, value);
       }, { context, identifier: url.href });
     } else {
-      assert.ok(key.startsWith('./player/'), `player.js imports ${key}: stub it in deps`);
+      assert.ok(key.startsWith('./player/') || key === './playlist-order.js', `player.js imports ${key}: stub it in deps`);
       mod = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, identifier: url.href });
     }
     loaded.set(url.href, mod);
@@ -144,7 +153,7 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
     closed: false, started: false, fallbacks: 0, bufHist: [], stalls: { count: 0, secs: 0, since: 0 },
     root: Object.assign(new EventTarget(), { remove() {}, querySelectorAll: () => [], classList: classes() }),
     seek: Object.assign(new EventTarget(), { classList: classes() }),
-    playBtn: { setAttribute() {} }, methodEl: { setAttribute() {} }, fsBtn: { setAttribute() {} },
+    playBtn: { classList: classes(), setAttribute() {} }, methodEl: { setAttribute() {} }, fsBtn: { classList: classes(), setAttribute() {} },
     poke() {}, beat() {}, setStatus() {}, setSubtitleTrack: value => subtitleCalls.push(value), hideError() {}, showUI() {},
     clientStats: () => ({ bufferAhead: 0 }), checkUpNext() {}, renderEnds() {},
     showSpinner: value => spinners.push(value), showError: msg => errors.push(msg),
@@ -161,8 +170,54 @@ async function fixture({ method = 'direct', hls = false, blocked = false, reject
       player.tickUI(); await flush();
     } while (now < until);
   };
-  return { player, video, requests, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered };
+  return { player, video, requests, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered, navigator: context.navigator, window: context.window };
 }
+
+async function hdrFixture() {
+  const { player, video, window, navigator } = await fixture();
+  const stream = { type: 'video', codec: 'hevc', bitDepth: 10 };
+  player.file.info = { streams: [stream] };
+  player.host = [];
+  video.playbackRate = 1;
+  const cs = { bufferAhead: 20, bufferSeconds: 0, bufferEvents: 0, droppedFrames: 0, totalFrames: 100 };
+  const hdr = () => player.statsModel(cs).sections.find(s => s.title === 'HDR');
+  return { player, window, stream, hdr, navigator };
+}
+
+test('HDR stats distinguish source format from browser support, even during a transcode', async () => {
+  const { player, stream, window, hdr } = await hdrFixture();
+  assert.equal(hdr(), undefined);
+  player.plan.method = 'transcode';
+  stream.hdr = 'DV+HDR10+';
+  stream.dvProfile = 8;
+  assert.equal(hdr().rows[0].v, 'Dolby Vision + HDR10+');
+  assert.match(hdr().rows[0].sub, /profile 8/);
+  assert.equal(hdr().rows[1].v, 'Unknown');
+  const matches = new Set();
+  window.matchMedia = query => ({ get matches() { return matches.has(query); } });
+  assert.equal(hdr().rows[1].v, 'Unknown');
+  matches.add('(dynamic-range: standard)');
+  assert.equal(hdr().rows[1].v, 'SDR reported');
+  delete stream.hdr;
+  delete stream.dvProfile;
+  assert.equal(hdr(), undefined);
+  matches.add('(dynamic-range: high)');
+  assert.equal(hdr().sum, 'SDR source · HDR capable');
+  matches.add('(video-dynamic-range: standard)');
+  assert.equal(hdr(), undefined);
+  matches.add('(video-dynamic-range: high)');
+  assert.equal(hdr().rows[1].v, 'HDR capable');
+});
+
+test('live HDR is independent of cadence and hidden for audio-only channels', async () => {
+  const { player, window, hdr } = await hdrFixture();
+  window.matchMedia = query => ({ matches: query === '(video-dynamic-range: high)' });
+  player.live = { stream: true };
+  player.streamInfo = { video: 'hevc', interlaced: true, hdr: 'HLG' };
+  assert.equal(hdr().sum, 'HLG source · HDR capable');
+  player.streamInfo = { audio: 'aac' };
+  assert.equal(hdr(), undefined);
+});
 
 function classes() {
   const set = new Set();
@@ -186,7 +241,7 @@ test('silent native startup falls back to remux once and preserves resume positi
   assert.equal(f.requests[0].start, 154);
   assert.equal(f.requests[0].sessionId, 'session');
   assert.equal(f.player.started, true);
-  assert.equal(f.player.playBtn.innerHTML, 'pause');
+  assert.equal(f.player.playBtn.classList.contains('alternate'), true);
   await f.advance(60000);
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.errors, []);
@@ -225,6 +280,28 @@ test('casting plans for the device and controls the TV', async () => {
   assert.equal(f.video.playCalls, 0);
 });
 
+test('disconnecting Cast restores local controls and waits paused at the TV position', async () => {
+  const { player, video, requests, flush } = await fixture();
+  video.volume = 0.35;
+  player.volBtn = { classList: classes(), setAttribute() {} };
+  player.volRange = { setAttribute() {} };
+  player.renderTime = () => {};
+  player.casting = {
+    loaded: true, paused: false, ctl: { removeEventListener() {} },
+    player: { currentTime: 612, isMediaLoaded: true, isPaused: false },
+  };
+  assert.equal(player.resumePoint().position, 612);
+  player.onRemoteChange({ field: 'isPaused' });
+  assert.ok(player.playBtn.classList.contains('alternate'));
+  player.stopCasting();
+  await flush();
+  assert.equal(requests.at(-1).cast, undefined);
+  assert.equal(requests.at(-1).start, 612);
+  assert.equal(player.playBtn.classList.contains('alternate'), false);
+  assert.equal(player.volRange.value, '0.35');
+  assert.equal(video.playCalls, 0);
+});
+
 test('successful native startup does not fall back', async () => {
   const f = await fixture();
   f.video.playable = true;
@@ -245,9 +322,11 @@ test('pause cancels the startup watch and play starts a fresh deadline', async (
   void f.player.attach(0);
   await f.advance(10000);
   f.video.pause();
+  assert.equal(f.player.playBtn.classList.contains('alternate'), false);
   await f.advance(60000);
   assert.equal(f.requests.length, 0);
   f.video.play().catch(() => {});
+  assert.equal(f.player.playBtn.classList.contains('alternate'), true);
   await f.advance(14999);
   assert.equal(f.requests.length, 0);
   await f.advance(1);
@@ -283,7 +362,7 @@ test('a failed remux plan can still fall back to transcode', async () => {
   assert.deepEqual(f.requests.map(r => r.mode), ['remux', 'transcode']);
   assert.equal(f.player.plan.method, 'transcode');
   assert.equal(f.player.started, true);
-  assert.equal(f.player.playBtn.innerHTML, 'pause');
+  assert.equal(f.player.playBtn.classList.contains('alternate'), true);
 });
 
 test('a stream type the browser refuses falls back to transcode instead of a dead end', async () => {
@@ -744,13 +823,13 @@ test('Live TV channel switching wraps around and Next means next channel', async
 test('shuffle plays its own order: Next is the next shuffled episode, then nothing', async () => {
   const { player } = await fixture();
   Object.assign(player, {
-    shuffle: { items: [{ id: 1 }, { id: 7 }], pos: 0 },
+    queue: { items: [{ id: 1 }, { id: 7 }], pos: 0, label: 'Shuffle' },
     titleEl: { append() {} }, nextBtn: { classList: classes() },
     loadPlan: async () => {}, setupMediaSession() {},
   });
   await player.start(1, 0);
   assert.equal(player.detail.next.id, 7);
-  player.shuffle.pos = 1;
+  player.queue.pos = 1;
   await player.start(7, 0);
   assert.equal(player.detail.next, null);
 });
@@ -789,6 +868,19 @@ test('a failed audio converter lets the server convert the audio with the same m
   await f.player.fallback('The browser rejected the stream (Browser audio decoding: Decoding audio failed (-1))');
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].mode, 'remux');
+  assert.equal(f.requests[0].caps.clientAudio.length, 0);
+  assert.equal(f.player.fallbacks, 0);
+});
+
+test("a browser that can't decode the converted AAC lets the server convert the audio, not transcode", async () => {
+  // Ladybird with a remux in the browser and E-AC-3 5.1 converted to AAC.
+  const f = await fixture({ method: 'remux' });
+  f.player.plan.clientRemux = true;
+  f.player.plan.clientAudio = { codec: 'eac3', channels: 6, bitrate: 384 };
+  f.video.error = { code: 3, message: 'Could not find an audio decoder for codec AAC' };
+  await f.player.fallback('remux failed (Could not find an audio decoder for codec AAC)');
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].mode, 'auto');
   assert.equal(f.requests[0].caps.clientAudio.length, 0);
   assert.equal(f.player.fallbacks, 0);
 });
@@ -950,4 +1042,256 @@ test('feature modules in player/ are installed as Player methods, like its own',
   }
   // Own methods stay where they were.
   assert.equal(Object.getOwnPropertyDescriptor(proto, 'seekTo').enumerable, false);
+});
+
+test('a delayed admin stop from the previous session cannot stop the next episode', async () => {
+  const f = await fixture({ progressError: { status: 410, message: 'stopped' } });
+  delete f.player.beat;
+  const old = f.player.beat();
+  f.player.sessionId = 'next';
+  await old;
+  assert.ok(!f.player.stopped);
+  assert.deepEqual(f.errors, []);
+});
+
+test('a delayed heartbeat cannot overwrite a new session’s diagnostics', async () => {
+  const f = await fixture();
+  delete f.player.beat;
+  const old = f.player.beat();
+  f.player.sessionId = 'next';
+  f.player.serverRate = 123;
+  await old;
+  assert.equal(f.player.serverRate, 123);
+});
+
+test('a decode error awaiting server status cannot replan a replacement source', async () => {
+  const wait = gate();
+  const f = await fixture({ progressGate: wait.promise });
+  delete f.player.beat;
+  f.video.error = { code: 3, message: 'decode failed' };
+  const handling = f.player.onVideoError();
+  f.player.plan = { ...f.player.plan, method: 'remux' };
+  f.player.teardown();
+  wait.release();
+  await handling;
+  assert.equal(f.requests.length, 0);
+});
+
+test('switching titles invalidates a plan still loading for the previous one', async () => {
+  const wait = gate();
+  const f = await fixture({ apiGate: wait.promise });
+  f.player.rail = { querySelectorAll: () => [] };
+  const old = f.player.loadPlan(0, { mode: 'remux' });
+  f.player.resetForNext();
+  wait.release();
+  assert.equal(await old, false);
+  assert.equal(f.player.sessionId, null);
+});
+
+test('a detached stream cannot report an error or event against a replacement', async () => {
+  const f = await fixture({ method: 'remux' });
+  await f.player.attach(0);
+  const old = f.player.engine.options;
+  await f.player.attach(12);
+  const before = f.events.length;
+  old.onEvent('waiting', 'previous stream');
+  await old.onError('previous stream stopped', 410);
+  assert.equal(f.events.length, before);
+  assert.ok(!f.player.stopped);
+  assert.deepEqual(f.errors, []);
+});
+
+test('a native pause while a replacement plan is pending survives attach', async () => {
+  let release;
+  const f = await fixture({ apiGate: new Promise(resolve => { release = resolve; }) });
+  f.video.playable = true;
+  await f.player.attach(0);
+  const pending = f.player.replan({ mode: 'remux' });
+  f.video.pause();
+  release();
+  await pending;
+  assert.equal(f.video.playCalls, 1);
+  assert.ok(f.video.paused);
+  await f.video.play();
+  assert.equal(f.video.paused, false);
+});
+
+test('video details report fractional source fps once, independent of speed', async () => {
+  const { player, stream } = await hdrFixture();
+  player.video.playbackRate = 1.5;
+  for (const fps of [23.976, 24, undefined]) {
+    stream.frameRate = fps;
+    const output = JSON.stringify(player.statsModel({ bufferAhead: 20, bufferSeconds: 0, bufferEvents: 0, droppedFrames: 2, totalFrames: 100 }));
+    assert.equal(output.split(' fps').length - 1, fps ? 1 : 0);
+    if (fps) assert.ok(output.includes(fps + ' fps'));
+    assert.match(output, /1.5x/);
+    assert.match(output, /Dropped/);
+    assert.doesNotMatch(output, /judder|Motion|pulldown|Cadence| Hz/i);
+  }
+});
+
+async function episodeFixture(fetchImpl, options = {}) {
+  const f = await fixture({ fetchImpl, prefValues: { autoplayNext: true, subMode: 'always', subLang: 'eng' }, ...options });
+  Object.assign(f.player, { detail: { next: { id: 7, kind: 'episode' } }, started: true,
+    renderTitle() {}, nextBtn: { classList: classes() }, setupMediaSession() {}, closeMenu() {},
+    rail: { querySelectorAll: () => [] } });
+  Object.assign(f.video, { currentTime: 60, paused: false, readyState: 4, playable: true });
+  f.player.plan.duration = 100;
+  f.video.addEventListener('play', () => { f.video.currentTime = f.player.startPosition; });
+  return f;
+}
+
+function episodeResponse(id = 7) {
+  return { ok: true, json: async () => ({ item: { id, kind: 'episode', userData: { position: 32 } },
+    files: [{ id: 2, mtime: 99, info: {}, subtitles: [{ index: 3, language: 'eng', textSub: true }] }] }) };
+}
+
+test('prepare only resolved episode details, then recheck tracks and resume at autoplay', async () => {
+  const paths = [];
+  const f = await episodeFixture(async (path, opts) => { paths.push([path, opts.priority]); return episodeResponse(); });
+  delete f.player.checkUpNext;
+  f.player.checkUpNext();
+  await f.flush();
+  f.player.checkUpNext();
+  assert.deepEqual(paths, [['/api/items/7', 'low']]);
+  assert.equal(f.requests.length, 0);
+  f.prefValues.subMode = 'off';
+  await f.player.playNext(true);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].preparedMtime, 99);
+  assert.equal(f.requests[0].start, 32);
+  assert.equal(f.requests[0].subtitle, -1);
+  assert.equal(f.player.startup.result.entry, 'autoplay');
+});
+
+test('manual Next never waits for pending preparation and ignores its late result', async () => {
+  let resolve, signal;
+  const f = await episodeFixture((_, opts) => { signal = opts.signal; return new Promise(r => { resolve = r; }); });
+  const pending = f.player.prepareNext(f.player.detail.next, 80);
+  await f.player.playNext();
+  assert.ok(signal.aborted);
+  resolve(episodeResponse());
+  await pending;
+  assert.equal(f.player.prepared, null);
+  assert.equal(f.requests[0].start, 45);
+  assert.equal(f.player.startup.result.entry, 'next');
+});
+
+test('no preparation without autoplay, on a struggling stream, or after dismissal', async () => {
+  let n = 0;
+  const f = await episodeFixture(async () => { n++; return episodeResponse(); });
+  const prepare = () => f.player.prepareNext(f.player.detail.next, 80);
+  f.prefValues.autoplayNext = false;
+  await prepare();
+  f.prefValues.autoplayNext = true;
+  f.video.readyState = 2;
+  await prepare();
+  f.video.readyState = 4;
+  f.player.cancelUpNext(true);
+  await prepare();
+  assert.equal(n, 0);
+});
+
+test('a changed resume point reloads details once on handoff', async () => {
+  const f = await episodeFixture(async () => episodeResponse(), { apiFailures: [409] });
+  await f.player.prepareNext(f.player.detail.next, 80);
+  await f.player.playNext(true);
+  assert.deepEqual(f.requests.map(r => r.start), [32, 45]);
+  assert.deepEqual(f.errors, []);
+});
+
+test('prepared transition removes one 180 ms round trip before playback', async () => {
+  for (const prepared of [false, true]) {
+    const f = await episodeFixture(async () => episodeResponse(), { latency: 180 });
+    if (prepared) await f.player.prepareNext(f.player.detail.next, 80);
+    assert.equal(f.player.stalls.count, 0);
+    await f.player.playNext(true);
+    assert.deepEqual(f.errors, []);
+    assert.equal(f.player.startup.result.details, prepared ? 0 : 180);
+    assert.equal(f.player.startup.result.frame, prepared ? 180 : 360);
+    assert.equal(f.requests.length, 1);
+  }
+});
+
+test('Media Session pause during MSE open survives the delayed attach with effects enabled', async () => {
+  const g = gate();
+  const f = await fixture({ method: 'remux', openGate: g.promise });
+  const actions = {};
+  f.navigator.mediaSession = { setActionHandler(name, fn) { actions[name] = fn; } };
+  f.player.fx.active = f.player.fx.routed = true;
+  f.player.detail = {};
+  f.player.setupMediaSession();
+  const pending = f.player.attach(0);
+  actions.pause();
+  g.release();
+  await pending;
+  assert.equal(f.video.playCalls, 0);
+  await actions.play();
+  assert.equal(f.video.playCalls, 1);
+  assert.equal(f.video.paused, false);
+});
+
+test('Live TV and copied stats lose stale fps on switching to audio only', async () => {
+  const { player, navigator } = await hdrFixture();
+  player.live = { stream: true };
+  player.video.playbackRate = 1.25;
+  const cs = { bufferAhead: 20, bufferSeconds: 0, bufferEvents: 0, droppedFrames: 2, totalFrames: 100 };
+  player.streamInfo = { video: 'h264', fps: 23.976 };
+  const model = () => JSON.stringify(player.statsModel(cs));
+  assert.match(model(), /23\.976 fps/);
+  assert.match(model(), /1\.25×/);
+  player.streamInfo = { audio: 'aac' };
+  assert.doesNotMatch(model(), / fps|judder|pulldown|Motion| Hz/i);
+  assert.match(model(), /Stalls/);
+  player.titleEl = { children: [] };
+  player.clientStats = () => cs;
+  let copied;
+  navigator.clipboard = { writeText: text => { copied = text; } };
+  await player.copyStats();
+  assert.match(copied, /audio only/);
+  assert.doesNotMatch(copied, / fps|judder|pulldown|Motion| Hz/i);
+});
+
+test('a system pause at the end cannot be undone by autoplay', async () => {
+  const f = await episodeFixture(null);
+  f.player.systemPaused = true;
+  let finished = false;
+  f.player.onMovieEnd = () => { finished = true; };
+  f.player.onEnded();
+  assert.ok(finished);
+  await f.player.playNext(true);
+  assert.equal(f.requests.length, 0);
+  await f.player.playNext();
+  assert.equal(f.requests.length, 1, 'the viewer can still choose Next');
+});
+
+test('preparation follows playlist order before credits and drops late, expired or cancelled data', async () => {
+  const g = gate();
+  const paths = [];
+  const f = await episodeFixture(async path => {
+    paths.push(path);
+    if (path.endsWith('/7')) await g.promise;
+    return episodeResponse(Number(path.split('/').pop()));
+  });
+  const next = id => ({ id, kind: 'episode' });
+  const p = f.player;
+  p.segments = [{ kind: 'credits', start: 80, end: 100 }];
+  const first = p.prepareNext(next(7), p.credits().start);
+  await p.prepareNext(next(4), 80);
+  g.release();
+  await first;
+  assert.equal(p.readyNext(4).detail.item.id, 4);
+  assert.equal(p.readyNext(7), undefined);
+  p.prepared.expires = 0;
+  assert.equal(p.readyNext(4), undefined);
+  await p.prepareNext(next(3), 80);
+  f.video.dispatchEvent(new Event('seeking'));
+  assert.equal(p.readyNext(3), undefined);
+  await p.prepareNext(next(3), 80);
+  await p.prepareNext({ id: 8, kind: 'movie' }, 80);
+  await p.prepareNext(null, 80);
+  f.navigator.connection = { saveData: true };
+  await p.prepareNext(next(2), 80);
+  assert.deepEqual(paths, ['/api/items/7', '/api/items/4', '/api/items/3']);
+  assert.equal(f.requests.length, 0);
 });

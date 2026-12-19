@@ -215,3 +215,80 @@ func TestPruneHistory(t *testing.T) {
 		t.Fatal("kept a play older than 30 days")
 	}
 }
+
+// VideoFiles lists the files Info.Video() and the duration say get seek
+// previews, whether or not vcodec names the video codec.
+func TestVideoFiles(t *testing.T) {
+	st := testStore(t)
+	lib, _ := st.CreateLibrary("Movies", "movies", []string{"/m"})
+	item, _ := st.InsertItem(&Item{LibraryID: lib.ID, Kind: "movie", Title: "Heat", Path: "/m/Heat"})
+	video := []Stream{{Type: "video", Codec: "h264"}, {Type: "audio", Codec: "aac"}}
+	files := []struct {
+		path, extra string
+		info        *MediaInfo
+		want        bool
+	}{
+		{"/m/a.mkv", "", &MediaInfo{Duration: 600, Streams: video}, true},
+		{"/m/unnamed.mkv", "", &MediaInfo{Duration: 600, Streams: []Stream{{Type: "audio"}, {Type: "video"}}}, true},
+		{"/m/short.mkv", "", &MediaInfo{Duration: 59, Streams: video}, false},
+		{"/m/audio.mka", "", &MediaInfo{Duration: 600, Streams: []Stream{{Type: "audio", Codec: "flac"}}}, false},
+		{"/m/trailer.mkv", "trailer", &MediaInfo{Duration: 600, Streams: video}, false},
+		{"/m/unprobed.mkv", "", nil, false},
+	}
+	want := map[int64]string{}
+	for _, f := range files {
+		id, err := st.InsertFile(&File{ItemID: item, LibraryID: lib.ID, Path: f.path, Size: 1, Mtime: 1, Extra: f.extra})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.info != nil {
+			st.SaveProbe(id, f.info, "")
+		}
+		if f.want {
+			want[id] = f.path
+		}
+	}
+	got, err := st.VideoFiles(60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d files, want %v", len(got), want)
+	}
+	for _, f := range got {
+		if want[f.ID] != f.Path || f.Info != nil || f.Duration != 600 {
+			t.Errorf("unexpected %+v", f)
+		}
+	}
+}
+
+func TestStartupHistoryReopen(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []*Startup{nil, {Entry: "play", Method: "direct", Frame: 100}, {Entry: "resume", Method: "direct", Frame: 301}, {Entry: "autoplay", Method: "direct", Frame: 800, Estimated: true}, {Entry: "play", Method: "remux", Frame: 500, Interrupted: true}, {Entry: "next", Method: "remux", Frame: 707}} {
+		if err := st.AddHistory(&HistoryEntry{UserID: 1, ItemID: 1, StartedAt: now(), Method: "transcode", Startup: sample}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+	st, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rows, err := st.History(10, 0)
+	if err != nil || len(rows) != 6 || rows[5].Startup != nil || rows[0].Startup.Frame != 707 {
+		t.Fatalf("rows %v: %v", rows, err)
+	}
+	stats, err := st.PlaybackStats(7, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := stats.Startup
+	if len(g) != 3 || g[0].Median != 200.5 || g[0].P95 != 301 || g[0].Count != 2 || !g[1].Estimated || g[2].Count != 1 {
+		t.Fatalf("groups %+v", g)
+	}
+}

@@ -1,10 +1,23 @@
 # Third-party notices
 
-## FFmpeg 7.1.2 (`web/static/vendor/lexaudio/`)
+## Linux release archives
+
+The separate FFmpeg and FFprobe executables use FFmpeg 9.1 built with
+`--enable-gpl` and x264. The Raspberry Pi build includes changes from
+[Pi FFmpeg](https://github.com/jc-kynesim/rpi-ffmpeg/commit/3d2e4f437aa9b4895de92d1175e3bd2a525d1df1).
+See `licenses/` in each download for FFmpeg and library notices. The matching
+`-sources.tar.gz` release asset contains the FFmpeg tree before configuration,
+the Debian source packages for bundled libraries and the build scripts.
+To rebuild from the tagged Lex checkout with Docker Buildx and ARM64
+emulation, run `COMMIT=$(git rev-parse --short HEAD) bash scripts/linux-releases.sh`.
+The FFmpeg stage of the Dockerfile shows the configuration for each target.
+
+
+## FFmpeg 9.1 (`web/static/vendor/lexaudio/`)
 
 The browser's AC-3/E-AC-3/DTS/TrueHD → AAC audio converter. `audio.wasm`
 and its loader `audio.js` are built by `scripts/build-audio-wasm.sh` from
-[FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) (only
+[FFmpeg 9.1](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (only
 libavcodec's AC-3/E-AC-3, DTS and TrueHD/MLP decoders and AAC encoder, plus
 libswresample and libavutil, without GPL or nonfree components) linked with
 lex's `wasm/audio/audio.c`.
@@ -13,11 +26,11 @@ see `web/static/vendor/lexaudio/LICENSE`. The FFmpeg source is available at the
 link above, and the script rebuilds the files, which can be replaced with
 your own build.
 
-## FFmpeg 7.1.2 (`web/static/vendor/lexremux/`)
+## FFmpeg 9.1 (`web/static/vendor/lexremux/`)
 
 The browser's Matroska/WebM → fragmented MP4 remuxer. `remux.wasm` and its
 loader `remux.js` are built by `scripts/build-remux-wasm.sh` from
-[FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) (only
+[FFmpeg 9.1](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (only
 libavformat's Matroska demuxer and MP4 muxer, the parsers and bitstream
 filters a stream copy needs, and libavutil, without GPL or nonfree
 components) linked with lex's `wasm/remux/remux.c`. FFmpeg is licensed under
@@ -25,6 +38,15 @@ the GNU Lesser General Public License 2.1 or later; see
 `web/static/vendor/lexremux/LICENSE`. The FFmpeg source is available at the
 link above, and the script rebuilds the files, which can be replaced with
 your own build.
+
+## deepteams/webp 1.2.9 (compiled into the server)
+
+The WebP encoder for resized artwork,
+[`github.com/deepteams/webp`](https://github.com/deepteams/webp), a pure Go
+port of [libwebp](https://chromium.googlesource.com/webm/libwebp). MIT
+License (Copyright (c) 2025 DeepTeams), with libwebp's BSD 3-Clause License
+(Copyright (c) 2010, Google Inc.) for the ported code; both texts ship with
+the module source.
 
 ## JASSUB 2.5.16 (`web/static/vendor/jassub/`)
 

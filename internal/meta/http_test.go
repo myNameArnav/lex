@@ -20,12 +20,12 @@ func TestRedact(t *testing.T) {
 }
 
 func TestArtworkRejectsLocalAddresses(t *testing.T) {
-	for _, address := range []string{"127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.169.254", "::1", "fe80::1", "fd00::1", "::", "0.0.0.0", "224.0.0.1", "::ffff:127.0.0.1"} {
-		if publicArtworkIP(net.ParseIP(address)) {
+	for _, address := range []string{"127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.169.254", "::1", "fe80::1", "fd00::1", "::", "0.0.0.0", "224.0.0.1", "::ffff:127.0.0.1", "100.101.102.103"} {
+		if PublicIP(net.ParseIP(address)) {
 			t.Errorf("accepted %s", address)
 		}
 	}
-	if !publicArtworkIP(net.ParseIP("8.8.8.8")) {
+	if !PublicIP(net.ParseIP("8.8.8.8")) {
 		t.Fatal("public address rejected")
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("artwork reached loopback") }))

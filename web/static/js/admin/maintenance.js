@@ -1,6 +1,6 @@
 // Server upkeep pages: SSD cache, backups, tasks & logs, and About.
 
-import { h, clear, toast, confirmDialog, fmtBytes, fmtDate, timeAgo, run, staleBanner } from '../ui.js';
+import { h, clear, fill, toast, confirmDialog, fmtBytes, fmtDate, fmtClock, timeAgo, plural, run, staleBanner } from '../ui.js';
 import { api } from '../api.js';
 import { refreshSoft } from '../app.js';
 import { meter } from './dashboard.js';
@@ -9,6 +9,26 @@ import { every } from './poll.js';
 
 function taskRow(label, running, text) {
   return h('div', { class: 'task' }, running ? h('div', { class: 'spinner sm' }) : null, h('b', null, label), text);
+}
+
+// Why a background task is held, one reason at a time: quiet hours (shown
+// in the viewer's own time) or playback, which always comes first for the
+// hard drive. Empty when it isn't held.
+function waitReason(task, q) {
+  if (task?.waiting) {
+    const at = q?.nextStart ? `quiet hours (${fmtClock(q.nextStart * 1000)})` : 'quiet hours';
+    return q?.whenIdle && !q.inWindow ? `waiting for playback to end or ${at}` : `waiting for ${at}`;
+  }
+  return task?.paused ? 'waiting for playback to end' : '';
+}
+
+function quietRow(q) {
+  if (!q?.enabled) return '';
+  const range = `${q.start}–${q.end}${q.timezone ? ` ${q.timezone}` : ''}`;
+  const text = q.inWindow ? `on now · ${range}`
+    : q.open ? `${range} · running meanwhile, nobody is watching`
+    : `next at ${fmtClock(q.nextStart * 1000)} · ${range}${q.whenIdle ? ' · or as soon as nobody is watching' : ''}`;
+  return taskRow('Quiet hours', false, text);
 }
 
 export async function cacheSection(ctx) {
@@ -21,8 +41,8 @@ export async function cacheSection(ctx) {
     const st = r.status;
     const pct = st.maxBytes ? (st.usedBytes / st.maxBytes) * 100 : 0;
     clear(statusBox).append(h('h2', null, 'Status'),
-      h('div', { class: 'row small' }, h('span', { class: 'grow' }, `${fmtBytes(st.usedBytes)} of ${fmtBytes(st.maxBytes)} used · ${st.files} file${st.files === 1 ? '' : 's'}`), h('span', { class: 'muted' }, `disk free ${fmtBytes(st.diskFree)} of ${fmtBytes(st.diskTotal)}`)),
-      meter(pct, 97),
+      h('div', { class: 'row small' }, h('span', { class: 'grow' }, `${fmtBytes(st.usedBytes)} of ${fmtBytes(st.maxBytes)} used · ${plural(st.files, 'file')}`), h('span', { class: 'muted' }, `disk free ${fmtBytes(st.diskFree)} of ${fmtBytes(st.diskTotal)}`)),
+      meter(pct, Infinity), // a full cache is by design, never 'hot'
       h('dl', { class: 'kv' },
         h('dt', null, 'Folder'), h('dd', { class: 'mono' }, st.dir),
         h('dt', null, 'Reads'), h('dd', null, `${st.hits} from cache · ${st.misses} from library disk (since start)`),
@@ -85,7 +105,7 @@ export async function backupsSection() {
       nextKey = next ? `backup-del-${next.name}` : 'backup-now';
       if (await run(e.currentTarget, () => api(`/api/admin/backups/${encodeURIComponent(b.name)}`, { method: 'DELETE' }), 'Backup deleted')) refresh();
     };
-    keepFocus(listBox, () => clear(listBox).append(
+    keepFocus(listBox, () => fill(listBox,
       h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Saved backups'), now),
       h('p', { class: 'help', style: { margin: 0 } }, 'In ', h('span', { class: 'mono' }, r.dir), '. To restore one, stop lex and run ', h('code', { class: 'mono' }, 'lex -restore <file>'), ' with the same data folder (the current database is backed up first), or copy the file over lex.db in the data folder, delete lex.db-wal and lex.db-shm, and start lex.'),
       r.lastError ? h('p', { class: 'bad', role: 'alert', style: { margin: 0 } }, `The last daily backup failed: ${r.lastError}`) : null,
@@ -112,6 +132,9 @@ export async function backupsSection() {
   return h('div', { class: 'form' }, form, listBox);
 }
 
+// LOG_LINES is how many lines the server keeps (logx.New in cmd/lex).
+const LOG_LINES = 1000;
+
 // Polled every few seconds. Only the status lines are replaced (Scan now is
 // built once), and new log lines are appended, so focus and a text selection
 // in the log survive the refresh.
@@ -131,34 +154,39 @@ export async function logsSection(ctx) {
     status.replaceChildren(
       taskRow('Library scan', s.running, s.running ? `${s.phase}${s.library ? ' · ' + s.library : ''}${s.phase === 'probing' ? ` · ${s.probeDone}/${s.probeTotal} ${s.current}` : ''}` : `idle · last finished ${timeAgo(s.finishedAt)} (found ${s.found}, +${s.added}, −${s.removed}, changed ${s.changed})`),
       taskRow('Metadata', m.running, m.running ? `${m.done}/${m.total} · ${m.current}` : `idle · last run ${timeAgo(m.lastRun)} (${m.matched} matched, ${m.missing} not found)`),
-      taskRow('Intro & credits detection', t.intro.running, !t.intro.available ? 'unavailable (ffmpeg without chromaprint)' : t.intro.running ? `${t.intro.done}/${t.intro.seasons} seasons · ${t.intro.current} · ${t.intro.found} intros, ${t.intro.creditsFound || 0} credits found` : `idle · last run ${timeAgo(t.intro.lastRun)}`),
+      quietRow(t.quiet),
+      taskRow('Intro & credits detection', t.intro.running && !waitReason(t.intro, t.quiet), !t.intro.available ? 'unavailable (ffmpeg without chromaprint)' : t.intro.running && waitReason(t.intro, t.quiet) ? `${waitReason(t.intro, t.quiet)} · ${plural(t.intro.seasons - t.intro.done, 'season')} to analyze` : t.intro.running ? `${t.intro.done}/${t.intro.seasons} seasons · ${t.intro.current} · ${t.intro.found} intros, ${t.intro.creditsFound || 0} credits found` : `idle · last run ${timeAgo(t.intro.lastRun)}`),
       taskRow('SSD cache', !!t.cache.current, !t.cache.enabled ? 'disabled' : t.cache.current ? `copying ${t.cache.current.name} · ${Math.round((t.cache.current.done / t.cache.current.size) * 100)}% · ${fmtBytes(t.cache.current.speed)}/s${t.cache.queued.length ? ` · ${t.cache.queued.length} queued` : ''}` : `idle · ${t.cache.files} files, ${fmtBytes(t.cache.usedBytes)} of ${fmtBytes(t.cache.maxBytes)}`),
-      t.trickplay ? taskRow('Seek previews', t.trickplay.running, !t.trickplay.enabled ? 'disabled' : t.trickplay.running ? `generating ${t.trickplay.current} · ${t.trickplay.pending} left` : t.trickplay.paused ? `paused while something is playing · ${t.trickplay.pending} left` : t.trickplay.pending ? `${t.trickplay.pending} waiting` : `idle · all done${t.trickplay.failed ? ` (${t.trickplay.failed} failed)` : ''}`) : '',
+      t.trickplay ? taskRow('Seek previews', t.trickplay.running, !t.trickplay.enabled ? 'disabled' : t.trickplay.running ? `generating ${t.trickplay.current} · ${t.trickplay.pending} left` : t.trickplay.pending && waitReason(t.trickplay, t.quiet) ? `${waitReason(t.trickplay, t.quiet)} · ${t.trickplay.pending} left` : t.trickplay.pending ? `${t.trickplay.pending} waiting` : `idle · all done${t.trickplay.failed ? ` (${t.trickplay.failed} failed)` : ''}`) : '',
       h('div', { class: 'task' }, h('b', null, 'ffmpeg jobs'), `${t.remuxJobs} remux · ${t.transcodeJobs} transcode`));
   };
   const today = () => new Date().toDateString();
   const stamp = (t) => (new Date(t).toDateString() === today() ? new Date(t).toLocaleTimeString() : new Date(t).toLocaleString());
-  const key = (l) => `${l.t}|${l.level}|${l.msg}`;
   const lineEl = (l) => h('div', { class: l.level }, `${stamp(l.t)} ${l.level.padEnd(5)} ${l.msg}`);
-  let shown = []; // keys of the rendered lines, oldest first
+  const lineText = (l) => `${new Date(l.t).toISOString()} ${l.level.padEnd(5)} ${l.msg}`;
+  // Seq of the newest line shown: after the first load only newer lines
+  // are fetched (?since=).
+  let last = 0;
   let text = [];
   const renderLogs = async () => {
-    const lines = await api('/api/admin/logs');
-    if (!ctx.isCurrent()) return;
     // Don't move lines under a selection the user is making or copying.
     const sel = getSelection();
     if (sel && !sel.isCollapsed && logBox.contains(sel.anchorNode)) return;
-    const keys = lines.map(key);
-    const at = shown.length ? keys.lastIndexOf(shown[shown.length - 1]) : -1;
-    if (at < 0) {
-      logBox.replaceChildren(...lines.map(lineEl));
-    } else {
-      logBox.append(...lines.slice(at + 1).map(lineEl));
-      // The server keeps a fixed number of lines: drop the ones it dropped.
-      while (logBox.childElementCount > lines.length) logBox.firstElementChild.remove();
+    const lines = await api(last ? `/api/admin/logs?since=${last}` : '/api/admin/logs');
+    if (!ctx.isCurrent()) return;
+    // The first load, or a gap: lines dropped between polls, or the server
+    // restarted (then the whole buffer comes back). Either way lines is
+    // everything the server has: show it afresh.
+    if (!last || (lines.length && lines[0].seq !== last + 1)) {
+      logBox.replaceChildren();
+      text = [];
     }
-    shown = keys;
-    text = lines.map((l) => `${new Date(l.t).toISOString()} ${l.level.padEnd(5)} ${l.msg}`);
+    logBox.append(...lines.map(lineEl));
+    text.push(...lines.map(lineText));
+    if (lines.length) last = lines[lines.length - 1].seq;
+    // The server keeps its newest LOG_LINES lines: keep as many.
+    while (logBox.childElementCount > LOG_LINES) logBox.firstElementChild?.remove();
+    if (text.length > LOG_LINES) text = text.slice(-LOG_LINES);
     if (follow) logBox.scrollTop = logBox.scrollHeight;
   };
   const copy = async () => {

@@ -10,6 +10,8 @@
 // between display sets until the next epoch start. Each display set stays
 // on screen until the next one (one with no objects clears the screen).
 
+import { sizeScale, subPosPct } from './substyle.js';
+
 const PDS = 0x14, ODS = 0x15, PCS = 0x16, END = 0x80;
 
 // parseSup returns { width, height, sets } where each set is
@@ -135,9 +137,38 @@ export function setAt(sets, t) {
   return s && t < s.end && s.objects.length ? s : null;
 }
 
+// PGS contains pictures, with no dialogue or sign labels. Treat objects
+// starting in the lower half as one caption so two lines keep their spacing.
+// Upper signs and full-frame graphics keep their authored coordinates.
+// All coordinates, including the bottom inset, are in the track's own units.
+export function layoutPGS(objects, width, height, scale, bottom) {
+  const boxes = objects.map(({ x, y, crop, object }) => {
+    const { w, h } = crop || object;
+    return { x, y, w, h };
+  });
+  const captions = boxes.filter((b) => b.y >= height / 2 && b.w && b.h);
+  if (!captions.length) return boxes;
+  const left = Math.min(...captions.map((b) => b.x));
+  const top = Math.min(...captions.map((b) => b.y));
+  const w = Math.max(...captions.map((b) => b.x + b.w)) - left;
+  const h = Math.max(...captions.map((b) => b.y + b.h)) - top;
+  const base = Math.max(0, height - bottom);
+  const k = Math.min(scale, width / w, base / h);
+  for (const b of captions) {
+    b.x = (width - w * k) / 2 + (b.x - left) * k;
+    b.y = base - (top + h - b.y) * k;
+    b.w *= k;
+    b.h *= k;
+  }
+  return boxes;
+}
+
 // PgsRenderer draws a parsed track on a canvas laid over video.
 export class PgsRenderer {
-  constructor(video, canvas, { offset = 0 } = {}) {
+  constructor(video, canvas, { offset = 0, controlsHeight = () => 0 } = {}) {
+    this.controlsHeight = controlsHeight;
+    this.scale = 1;
+    this.bottom = 0;
     this.video = video;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -156,6 +187,12 @@ export class PgsRenderer {
 
   setTrack(buf) {
     this.track = parseSup(buf);
+    this.render(true);
+  }
+
+  setStyle(prefs) {
+    this.scale = sizeScale(prefs.subSize);
+    this.bottom = subPosPct(prefs.subPos);
     this.render(true);
   }
 
@@ -189,14 +226,20 @@ export class PgsRenderer {
     g.clearRect(0, 0, cw, ch);
     if (!set) return;
     const r = this.contentRect();
-    const sx = (r.w / (this.track.width || r.w)) * dpr, sy = (r.h / (this.track.height || r.h)) * dpr;
+    if (!r.w || !r.h || !this.track.width || !this.track.height) return;
+    const sx = r.w / this.track.width * dpr, sy = r.h / this.track.height * dpr;
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    for (const o of set.objects) {
+    // Letterboxing may already leave space for the controls below the picture.
+    const lift = Math.max(0, this.controlsHeight() - r.y);
+    const bottom = this.track.height * (this.bottom / 100 + Math.min(0.5, lift / r.h));
+    const boxes = layoutPGS(set.objects, this.track.width, this.track.height, this.scale, bottom);
+    for (const [i, o] of set.objects.entries()) {
       const bmp = this.bitmap(o);
       if (!bmp) continue;
       const c = o.crop || { x: 0, y: 0, w: o.object.w, h: o.object.h };
-      g.drawImage(bmp, c.x, c.y, c.w, c.h, r.x * dpr + o.x * sx, r.y * dpr + o.y * sy, c.w * sx, c.h * sy);
+      const b = boxes[i];
+      g.drawImage(bmp, c.x, c.y, c.w, c.h, r.x * dpr + b.x * sx, r.y * dpr + b.y * sy, b.w * sx, b.h * sy);
     }
   }
 

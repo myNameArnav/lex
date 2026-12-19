@@ -1,5 +1,4 @@
-// Per-device playback preferences (quality depends on the device & network,
-// so these live in localStorage rather than on the server).
+// Playback preferences for the signed-in account and this browser.
 
 const KEY = 'lex.prefs.v1';
 
@@ -25,7 +24,7 @@ export const DEFAULTS = {
   subMode: 'auto',     // off | auto (forced / foreign audio) | always
   // Subtitle appearance; the choices are in substyle.js.
   subSize: 'medium',   // xsmall | small | medium | large | xlarge | huge
-  subPos: 'normal',    // low | normal | high
+  subPos: 10,          // % above the bottom edge (older 'low' | 'normal' | 'high' still read)
   subFont: 'sans',
   subWeight: 'bold',   // normal | bold
   subColor: 'white',
@@ -53,28 +52,135 @@ export const DEFAULTS = {
   skipFwd: 30,
   heartbeat: 10,
   castDevices: {},     // Cast device name → its capability profile (player/cast.js)
+  showMissing: true,   // show pages list missing and upcoming episodes (missing.js)
   shortcuts: true,     // single-key app shortcuts (p, /, ?, g then a key)
   theme: 'system',     // system | dark | light (theme.js)
   font: 'headings',    // headings (Fredoka) | all (Fredoka) | system (theme.js)
 };
 
-let cache = null;
+// Only these playback choices travel between devices. Keep bandwidth,
+// decoding, volume and interface choices local to this account and browser.
+const shared = new Set([
+  'audioLang', 'subLang', 'subMode', 'subSize', 'subPos', 'subFont', 'subWeight',
+  'subColor', 'subOpacity', 'subBg', 'subBgColor', 'subBgOpacity', 'subEdge',
+  'subEdgeColor', 'autoSkipIntro', 'autoSkipCredits', 'autoplayNext', 'countdown',
+  'skipBack', 'skipFwd',
+]);
 
-function load() {
-  if (cache) return cache;
-  try { cache = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; }
-  catch { cache = { ...DEFAULTS }; }
-  return cache;
+function read(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { return {}; }
+}
+
+// Read the latest browser copy before each edit. An open player may be
+// saving its volume while another tab changes quality or queues a sync.
+function persist(session, edit) {
+  try {
+    const { device = {}, pending = {} } = read(session.key);
+    edit(device, pending);
+    localStorage.setItem(session.key, JSON.stringify({ device, pending }));
+    return true;
+  } catch { return false; }
+}
+
+function personal(values) {
+  const result = {};
+  for (const k of shared) {
+    const v = values?.[k];
+    if (typeof v === typeof DEFAULTS[k] || (k === 'subPos' && ['low', 'normal', 'high'].includes(v))) result[k] = v;
+  }
+  return result;
+}
+
+let cache = { ...DEFAULTS };
+let current = null;
+export const deviceKey = (key) => current ? `${key}.${current.id}` : key;
+
+// Batch synchronous changes (e.g. resetting the subtitle style) and send
+// one patch at a time. A failed patch stays local for the next edit or boot.
+function flush(session) {
+  if (session.saving) return session.saving;
+  session.saving = Promise.resolve().then(async () => {
+    while (session === current && Object.keys(session.pending).length) {
+      const changes = { ...session.pending };
+      try { await session.save(session.id, changes); }
+      catch (err) {
+        if (session === current) session.failed(err);
+        return false;
+      }
+      if (session !== current) return false;
+      for (const [k, v] of Object.entries(changes)) {
+        if (session.pending[k] === v) delete session.pending[k];
+      }
+      persist(session, (_, pending) => {
+        for (const [k, v] of Object.entries(changes)) {
+          if (pending[k] === v) delete pending[k];
+        }
+      });
+    }
+    return session === current;
+  }).finally(() => { session.saving = null; });
+  return session.saving;
 }
 
 export const prefs = {
-  get(k) { return load()[k]; },
-  all() { return { ...load() }; },
-  set(k, v) {
-    load()[k] = v;
-    try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch {}
+  // Called on both sign-in and reload. The first account to use an old
+  // browser inherits its local settings. Existing account choices win.
+  connect(id, remote, save, failed) {
+    const key = `${KEY}.${id}`;
+    const saved = read(key);
+    const legacy = read(KEY);
+    const device = saved.device || {};
+    const account = personal(remote);
+    const imported = personal(legacy);
+    const pending = personal(saved.pending);
+    for (const [k, v] of Object.entries(legacy)) {
+      if (!(k in DEFAULTS) || k in device || k in account || k in pending) continue;
+      if (!shared.has(k)) device[k] = v;
+      else if (v !== DEFAULTS[k] && k in imported) pending[k] = v;
+    }
+    current = { id, key, pending, save, failed, saving: null };
+    cache = { ...DEFAULTS, ...device, ...account, ...pending };
+    if (Object.keys(legacy).length && persist(current, (local, queued) => {
+      Object.assign(local, device);
+      Object.assign(queued, pending);
+    })) {
+      try { localStorage.removeItem(KEY); } catch {}
+    }
+    for (const old of ['lex.tracks', 'lex.versions']) {
+      try {
+        const data = localStorage.getItem(old);
+        if (data && !localStorage.getItem(deviceKey(old))) {
+          localStorage.setItem(deviceKey(old), data);
+          localStorage.removeItem(old);
+        }
+      } catch {}
+    }
+    return flush(current);
   },
-  reset() { cache = { ...DEFAULTS }; localStorage.removeItem(KEY); },
+  disconnect() { current = null; cache = { ...DEFAULTS }; },
+  get(k) { return cache[k]; },
+  all() { return { ...cache }; },
+  shared(k) { return shared.has(k); },
+  set(k, v) {
+    cache[k] = v;
+    if (!current) return Promise.resolve(false);
+    if (shared.has(k)) {
+      current.pending[k] = v;
+      persist(current, (_, pending) => { pending[k] = v; });
+      return flush(current);
+    }
+    return Promise.resolve(persist(current, (device) => { device[k] = v; }));
+  },
+  reset() {
+    cache = { ...DEFAULTS };
+    if (!current) return Promise.resolve(false);
+    current.pending = personal(DEFAULTS);
+    persist(current, (device, pending) => {
+      for (const k of Object.keys(device)) delete device[k];
+      Object.assign(pending, current.pending);
+    });
+    return flush(current);
+  },
 };
 
 // Max-bitrate choices. The labels name only the bitrate: the resolution a

@@ -16,8 +16,9 @@ falls back to the next one. Every play records why it wasn't a Direct Play
 shown in the player stats, the dashboard and the playback history.
 
 Streams go through Media Source Extensions with no temporary files, and ffmpeg
-pauses when the browser's buffer is full. Browsers without MSE (older iOS, some
-TVs, AirPlay) get HLS.
+pauses when the browser's buffer is full. When a browser can't decode the
+audio, the server converts just the audio and leaves the video alone. Browsers
+without MSE (older iOS, some TVs, AirPlay) get HLS.
 
 ### Casting to a Chromecast or Google TV
 
@@ -56,26 +57,92 @@ needs a transcode everywhere.
 - Parses release-style names, `.plexmatch`/`.nfo` ids, local artwork and local
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr webhooks trigger instant rescans.
+- Watched library folders pick up files added by hand (a copy, an SMB share)
+  about ten seconds after the copy ends. Folders on NFS, SMB or FUSE mounts fall back to
+  the periodic scan.
 - Admins get a list of unmatched titles and unreadable files.
+- A file ffprobe can't read (damaged or still downloading) says so on its page
+  instead of offering Play, and stays out of Recently Added until it reads.
 
 ## Metadata
 
 - TMDB (free key), TVmaze for shows, or a local Radarr.
-- Artwork is cached and served by lex.
-- Collections, cast pages, genres, per-user Watchlist and Favorites, manual
+- Artwork is cached and served by lex. Titles no provider knows (home videos,
+  obscure releases) get a frame of the video as backdrop and a crop of it as
+  poster (Settings › Metadata › Generate missing thumbnails and artwork).
+- Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
   "Fix match".
+- Playlists (My list › Playlists): your own ordered lists of movies and
+  episodes, from "Add to playlist" in a title's More menu. Play, shuffle,
+  drag or arrow to reorder; Up next follows the playlist. A collection's
+  page has Play all.
+- **Edit details** (admins, ⋯ on a movie or show, or Edit in the unmatched
+  titles list): set the title, sort title, year, overview and genres, and
+  upload a poster or backdrop, for home videos and anything no provider knows.
+  Uploads go into Lex's image cache, so read-only media folders are fine.
+  Edited fields survive metadata refreshes and Fix match until you reset them.
+- Search covers titles and people.
+- Show pages list missing episodes (dimmed) and upcoming ones with their air
+  date, from the show's TMDB or TVmaze episode guide (renewed daily for airing
+  shows). Specials are left out; turn it off in Settings → Interface.
 
 ## Player
 
+- Audio and subtitle languages, subtitle mode and appearance, autoplay,
+  countdown and skip settings follow your account when you sign in or reload.
+  Quality, buffering, playback method, volume, display preferences and
+  per-title track and version choices stay local to your account in this browser.
+- After upgrading, the first account to sign in on a browser inherits its old
+  preferences. Existing account choices take priority. Resetting preferences
+  resets synced settings everywhere and local settings in this browser.
+
 - Resume, Up next, chapters, seek-bar thumbnails, speed, PiP.
 - Skip Intro / Skip Credits, detected with audio fingerprints. A title counts
-  as watched once the credits start.
+  as watched once the credits start. With autoplay on, the web player
+  prepares the next episode’s details shortly before credits. It waits
+  until the transition to request a playback plan.
 - Night mode and voice boost.
 - Keyboard and touch controls.
+- Find a line: search the subtitles and jump to that moment.
 - Audio and subtitle choices remembered per show.
 - Stats for nerds: codecs in/out, reasons, buffer, bandwidth, dropped frames,
   server ffmpeg speed and disk wait. When playback buffers, it says whether the
   network or the server (disk, CPU, memory, throttling) is the cause.
+- Expand **Startup** to see elapsed time and the gap between each step
+  from Play to the first frame. A browser that only reports when playback
+  starts shows an estimate. Admins can inspect the same breakdown in
+  Dashboard → Playback → History. Median and 95th percentile times separate
+  estimates from frame measurements and exclude interrupted starts.
+
+## Phone view
+
+- The default on phones. **Play** hands the original file to mpv, VLC or
+  another player app, which decodes HEVC, DTS, ASS and PGS itself, so the server
+  just sends bytes.
+- The link is signed and stops working when that device is signed out.
+- On Android, Play can start the player where you stopped. A shared or copied
+  link starts at 0:00, so the page says where you stopped instead.
+- Lex estimates progress from the bytes a player requests. Once the player
+  caches the rest, Lex cannot see further playback. You may need to mark
+  the title watched yourself.
+
+## Offline browsing
+
+Open Lex once over HTTPS or localhost so the browser can install the service
+worker. During a server restart Lex retries automatically. When an update is
+ready you can reload after playback or choose Later.
+
+On a trusted device, choose **Offline browsing** in the account menu or at
+the bottom of Phone view. Lex saves up to 200 recent titles and 40 small
+pictures in this browser. Anyone who can open the browser offline can see
+them. Search the saved titles, read overviews and edit your watchlist while
+disconnected. Playing media still requires a connection.
+
+Open Lex again to sync queued watchlist edits and failed resume updates.
+Resume points expire after seven days and newer playback takes precedence.
+Closing the browser before it finishes saving can lose the last update.
+Signing out, changing accounts or choosing **Turn off and clear** removes
+the saved library and any pending changes. Browser storage can also be evicted.
 
 ## Subtitles
 
@@ -87,9 +154,10 @@ needs a transcode everywhere.
 ## Live TV
 
 - Channels that play your library at random on a fixed daily schedule.
-- Live IPTV channels: single streams or picked from an M3U playlist, with
-  XMLTV guides.
+- Live IPTV channels: single streams, an M3U playlist or a provider's API,
+  with XMLTV guides.
 - One numbered lineup and a grid guide.
+- Channel logos are proxied, so viewers' addresses never reach the IPTV host.
 
 ## Dashboard
 
@@ -111,7 +179,17 @@ needs a transcode everywhere.
 ## Raspberry Pi
 
 - Hardware HEVC decoding and H.264 encoding when available.
-- Transcode limits you control.
+- Transcode limits you control. When every slot is busy, a new video that
+  needs converting waits on a "Waiting for the server" screen and starts on
+  its own once a slot frees up. Admins see who holds the slots and can stop
+  one from there.
 - Optional SSD cache that copies what you're watching off a slow hard drive.
   The copy starts at the play position, playback switches to it once it's
-  ahead, and it pauses while another stream waits on the drive.
+  ahead, and it pauses while another stream waits on the drive. When space
+  runs low, Lex keeps copies used in the last four hours and prefers to
+  keep titles with a resume point updated in the last seven days.
+- Background work (subtitle extraction, trickplay, intro fingerprints) runs at
+  idle priority and waits while something plays from the hard drive. Optional
+  **quiet hours** (Settings → Analysis) hold it for a time window. Idle I/O
+  priority needs the BFQ scheduler; see
+  [Disk scheduler](install.md#disk-scheduler-for-a-usb-hard-drive).

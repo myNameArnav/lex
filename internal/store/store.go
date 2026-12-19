@@ -100,6 +100,10 @@ CREATE INDEX IF NOT EXISTS items_show_order ON items(show_id, kind, season, epis
 CREATE INDEX IF NOT EXISTS items_lib_kind ON items(library_id, kind);
 CREATE INDEX IF NOT EXISTS items_path ON items(library_id, kind, path);
 CREATE INDEX IF NOT EXISTS items_added ON items(added_at);
+-- Top-level titles per library (Libraries' counts: parent_id IS NULL).
+CREATE INDEX IF NOT EXISTS items_lib_parent ON items(library_id, parent_id);
+-- A show's newest episode (sort=latest on Home).
+CREATE INDEX IF NOT EXISTS items_show_added ON items(show_id, added_at);
 
 CREATE TABLE IF NOT EXISTS files (
 	id INTEGER PRIMARY KEY,
@@ -179,6 +183,24 @@ CREATE TABLE IF NOT EXISTS segments (
 	PRIMARY KEY (item_id, kind)
 );
 
+-- A matched show's episode guide: every regular episode its metadata
+-- provider lists, on disk or not (guide.go). source is the match it came
+-- from ("tmdb:1399"), so a guide from an older match is never shown.
+CREATE TABLE IF NOT EXISTS show_guides (
+	show_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+	source TEXT NOT NULL,
+	fetched_at INTEGER NOT NULL,
+	last_air TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS show_episodes (
+	show_id INTEGER NOT NULL REFERENCES show_guides(show_id) ON DELETE CASCADE,
+	season INTEGER NOT NULL,
+	episode INTEGER NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	air_date TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (show_id, season, episode)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS downloaded_subs (
 	id INTEGER PRIMARY KEY,
 	file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -209,6 +231,23 @@ CREATE TABLE IF NOT EXISTS user_libraries (
 	library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
 	PRIMARY KEY (user_id, library_id)
 );
+
+-- A user's playlists (playlists.go): movies and episodes in an order.
+CREATE TABLE IF NOT EXISTS playlists (
+	id INTEGER PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS playlists_user ON playlists(user_id);
+CREATE TABLE IF NOT EXISTS playlist_items (
+	playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+	item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+	pos INTEGER NOT NULL,
+	PRIMARY KEY (playlist_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS playlist_items_item ON playlist_items(item_id);
 `
 
 func Open(dataDir string) (*Store, error) {
@@ -227,7 +266,12 @@ func Open(dataDir string) (*Store, error) {
 		return nil, err
 	}
 	dsn := (&url.URL{Scheme: "file", Path: dbPath}).String() +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-4000)"
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-4000)" +
+		// Every transaction here writes, most after reading first. A
+		// deferred one that read under WAL can't upgrade to a writer
+		// if another wrote meanwhile (SQLITE_BUSY, no retry); taking
+		// the write lock at BEGIN waits on busy_timeout instead.
+		"&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -260,13 +304,36 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// Gather planner statistics where they're missing or stale (cheap:
+	// limited sampling). Optimize repeats it daily and Close on the way out.
+	s.optimize(0x10002)
 	return s, nil
+}
+
+// Optimize lets SQLite refresh the query planner's statistics for tables
+// whose contents changed a lot since they were last gathered. Run daily.
+func (s *Store) Optimize() { s.optimize(0) }
+
+func (s *Store) optimize(mask int) {
+	conn, err := s.db.Conn(context.Background())
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	// Bounds ANALYZE to a sample per index, so it stays quick on a Pi.
+	conn.ExecContext(context.Background(), `PRAGMA analysis_limit=400`)
+	if mask != 0 {
+		conn.ExecContext(context.Background(), fmt.Sprintf(`PRAGMA optimize=%#x`, mask))
+	} else {
+		conn.ExecContext(context.Background(), `PRAGMA optimize`)
+	}
 }
 
 // lateColumns were added after their table first shipped. CREATE TABLE IF
 // NOT EXISTS leaves existing tables alone, so they're added here when missing.
 // Additions only; see the comment on migrations in migrate.go.
 var lateColumns = []struct{ table, column, def string }{
+	{"history", "startup", "TEXT NOT NULL DEFAULT ''"},
 	{"files", "probe_attempts", "INTEGER NOT NULL DEFAULT 0"},
 	// 1: the user sees every library (existing users keep that); 0: only
 	// those in user_libraries. Admins always see every library.
@@ -278,6 +345,8 @@ var lateColumns = []struct{ table, column, def string }{
 	{"files", "vdepth", "INTEGER NOT NULL DEFAULT 0"},
 	// A local extra's type ("" for a title's own files); see File.Extra.
 	{"files", "extra", "TEXT NOT NULL DEFAULT ''"},
+	// Details edited by hand, with their values from before (edits.go).
+	{"items", "locked_fields", "TEXT NOT NULL DEFAULT '{}'"},
 }
 
 func addLateColumns(db dbtx) error {
@@ -296,7 +365,10 @@ func addLateColumns(db dbtx) error {
 	return nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.optimize(0)
+	return s.db.Close()
+}
 
 func (s *Store) DB() *sql.DB { return s.db }
 
@@ -332,7 +404,15 @@ func jsonInto(s string, v any) {
 
 // Tx runs fn inside a transaction.
 func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	return inTx(ctx, s.db, fn)
+}
+
+// inTx runs fn inside a transaction on db (a *sql.DB or *sql.Conn),
+// committing if it returns nil and rolling back otherwise.
+func inTx(ctx context.Context, db interface {
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -341,6 +421,68 @@ func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// mustAffect turns an Exec result that changed no rows into ErrNotFound.
+func mustAffect(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// queryEach runs q and calls fn for each row.
+func queryEach(db dbtx, q string, args []any, fn func(*sql.Rows) error) error {
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err := fn(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// queryAll runs q and returns each row as scan reads it (nil if none).
+func queryAll[T any](db dbtx, scan func(scanner) (T, error), q string, args ...any) ([]T, error) {
+	var out []T
+	err := queryEach(db, q, args, func(r *sql.Rows) error {
+		v, err := scan(r)
+		if err != nil {
+			return err
+		}
+		out = append(out, v)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// scanOne reads a single-column row.
+func scanOne[T any](r scanner) (T, error) {
+	var v T
+	err := r.Scan(&v)
+	return v, err
+}
+
+// nonNil returns v, or an empty slice for nil, so it encodes as [] not null.
+func nonNil[S ~[]E, E any](v S) S {
+	if v == nil {
+		return S{}
+	}
+	return v
 }
 
 // SortTitle strips leading articles for natural sorting.

@@ -3,20 +3,23 @@
 //
 // Player methods (installed on the class in player.js). State they use:
 // this.detail.next, this.upNextShown / upNextDismissed / upNextAt /
-// upNextEl, this.cdTimer, this.endCard, this.shuffle.
+// upNextEl, this.cdTimer, this.endCard, this.queue.
 
 import { h, icons, toast, fmtEpisode } from '../ui.js';
 import { img } from '../api.js';
 import { prefs } from '../prefs.js';
+import { StartupClock } from './startup.js';
+import { nextLabel } from './queue.js';
 
 export const upNext = {
   checkUpNext() {
     const next = this.detail?.next;
     const d = this.duration(), t = this.curTime();
-    if (this.live || !next || !d || this.upNextShown || this.upNextDismissed || this.isPaused() || this.errEl) return;
+    if (this.live || !next || !d) return this.discardNext();
     const credits = this.credits();
     const at = credits ? credits.start : d - Math.max(20, prefs.get('countdown') + 5);
-    if (t < at) return;
+    if (!this.casting) this.prepareNext(next, at);
+    if (this.upNextShown || this.upNextDismissed || this.isPaused() || this.errEl || t < at) return;
     this.upNextShown = true;
     this.upNextAt = at;
     let n = prefs.get('countdown');
@@ -25,7 +28,7 @@ export const upNext = {
     if (credits && autoplay && prefs.get('autoSkipCredits') && !this.creditsSkipped) {
       this.creditsSkipped = true;
       toast('Skipped credits');
-      this.playNext();
+      this.playNext(true);
       return;
     }
     // One text node: the button's flex gap would split 'Play in 9 s'.
@@ -36,7 +39,7 @@ export const upNext = {
       h('img', { src: img(next, 'thumb', 480), alt: '' }),
       h('div', { class: 'b' },
         h('div', { class: 'small muted' }, 'Up next'),
-        h('b', null, `${fmtEpisode(next)} · ${next.title}`),
+        h('b', null, nextLabel(next, this.item, fmtEpisode)),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary sm', onclick: () => this.playNext() }, h('span', { html: icons.play, style: { width: '16px', display: 'inline-flex' } }), label),
           h('button', { class: 'btn sm', onclick: () => { this.cancelUpNext(true); this.playBtn.focus(); } }, 'Cancel'))),
@@ -45,19 +48,20 @@ export const upNext = {
     this.closeMenu();
     this.root.appendChild(card);
     this.upNextEl = card;
-    setTimeout(() => { live.textContent = `Up next: ${fmtEpisode(next)} ${next.title}${autoplay ? `, playing in ${n} seconds` : ''}`; }, 100);
+    setTimeout(() => { live.textContent = `Up next: ${nextLabel(next, this.item, fmtEpisode)}${autoplay ? `, playing in ${n} seconds` : ''}`; }, 100);
     if (autoplay) {
       this.cdTimer = setInterval(() => {
         if (this.isPaused()) return;
         n--;
         label.textContent = `Play in ${n}s`;
-        if (n <= 0) { clearInterval(this.cdTimer); this.playNext(); }
+        if (n <= 0) { clearInterval(this.cdTimer); this.playNext(true); }
       }, 1000);
     }
   },
 
   // dismiss: the viewer cancelled Up next, so this episode just ends.
   cancelUpNext(dismiss) {
+    this.discardNext();
     clearInterval(this.cdTimer);
     this.cdTimer = null;
     this.upNextEl?.remove();
@@ -67,7 +71,7 @@ export const upNext = {
 
   onEnded() {
     if (this.live) return this.nextProgram();
-    if (this.detail?.next && prefs.get('autoplayNext') && !this.upNextDismissed) this.playNext();
+    if (this.detail?.next && prefs.get('autoplayNext') && !this.upNextDismissed && !this.systemPaused && !this.holdPause) this.playNext(true);
     else this.onMovieEnd();
   },
 
@@ -86,7 +90,7 @@ export const upNext = {
           h('button', { class: 'btn primary sm', onclick: () => this.close() }, 'Back to details'),
           h('button', { class: 'btn sm', onclick: () => { this.removeEndCard(); this.seekTo(0); this.video.play().catch(() => {}); } }, 'Play from start'),
           // Autoplay off or Up next cancelled: the next episode is still a click away.
-          this.detail?.next ? h('button', { class: 'btn sm', onclick: () => this.playNext() }, `Play ${fmtEpisode(this.detail.next)}`) : null)));
+          this.detail?.next ? h('button', { class: 'btn sm', onclick: () => this.playNext() }, this.detail.next.kind === 'episode' ? `Play ${fmtEpisode(this.detail.next)}` : 'Play next') : null)));
     this.closeMenu(false);
     this.root.appendChild(card);
     this.endCard = card;
@@ -101,14 +105,16 @@ export const upNext = {
     if (hadFocus) this.root.focus();
   },
 
-  async playNext() {
+  async playNext(automatic = false) {
     if (this.live) return this.switchChannel(1);
     const next = this.detail?.next;
-    if (!next || this.stopped) return;
-    if (this.shuffle) this.shuffle.pos++;
+    if (!next || this.stopped || this.closed || (automatic && (this.systemPaused || this.holdPause))) return;
+    const startup = new StartupClock(automatic ? 'autoplay' : 'next');
+    const prepared = this.readyNext(next.id);
+    if (this.queue) this.queue.pos++;
     this.resetForNext();
-    const ud = next.userData;
-    await this.start(next.id, ud?.position > 0 ? ud.position : 0);
+    this.startup = startup;
+    await this.start(next.id, null, prepared);
     if (this.onClose) this.onChanged = true;
   },
 };

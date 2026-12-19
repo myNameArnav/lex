@@ -1,11 +1,14 @@
 module lex
 
-go 1.26.11
+go 1.26.12
 
 require (
+	github.com/deepteams/webp v1.2.9
 	golang.org/x/crypto v0.57.0
 	golang.org/x/image v0.46.0
+	golang.org/x/mod v0.41.0
 	golang.org/x/sys v0.48.0
+	golang.org/x/term v0.46.0
 	modernc.org/sqlite v1.60.1
 )
 

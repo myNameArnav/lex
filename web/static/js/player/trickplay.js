@@ -6,6 +6,10 @@
 
 import { api } from '../api.js';
 
+// Sheets are cached as immutable, so their URL names the generation: a
+// reused file id or a replaced file gets new URLs instead of old pictures.
+const sheetURL = (m, n) => `/api/files/${m.fileId}/trickplay/${n}?v=${m.version}`;
+
 export const trickplay = {
   async loadTrickplay() {
     const fileId = this.file?.id;
@@ -16,7 +20,7 @@ export const trickplay = {
       if (this.file?.id !== fileId || !m || !m.count) return;
       this.trick = { ...m, fileId };
       // Warm the first sheet so the first hover is instant.
-      new Image().src = `/api/files/${fileId}/trickplay/1`;
+      new Image().src = sheetURL(this.trick, 1);
     } catch {}
   },
 
@@ -31,7 +35,7 @@ export const trickplay = {
     const w = Math.round(m.width * scale), ht = Math.round(m.height * scale);
     Object.assign(el.style, {
       display: 'block', width: `${w}px`, height: `${ht}px`,
-      backgroundImage: `url(/api/files/${m.fileId}/trickplay/${sheet})`,
+      backgroundImage: `url(${sheetURL(m, sheet)})`,
       backgroundSize: `${m.cols * w}px auto`,
       backgroundPosition: `-${(k % m.cols) * w}px -${Math.floor(k / m.cols) * ht}px`,
     });

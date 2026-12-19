@@ -105,31 +105,24 @@ static int drain(void) {
   return r == AVERROR(EAGAIN) || r == AVERROR_EOF ? 0 : r;
 }
 
-static int aac_takes(const AVCodec *c, const AVChannelLayout *l) {
-  const AVChannelLayout *ls;
-  int n;
-  if (avcodec_get_supported_config(NULL, c, AV_CODEC_CONFIG_CHANNEL_LAYOUT, 0, (const void **)&ls, &n) < 0 || !ls) return 0;
-  for (int i = 0; i < n; i++)
-    if (!av_channel_layout_compare(&ls[i], l)) return 1;
-  return 0;
-}
+// The layouts AAC signals with a channel configuration. The encoder takes
+// others (5.1 with side channels, as AC-3, E-AC-3 and DTS decode) only with
+// a program config element, which some browsers can't decode (Ladybird),
+// so those go through swresample to the standard layout with that many
+// channels, as the ffmpeg command line does for the server's AAC.
+static const AVChannelLayout aac_layouts[] = {
+  AV_CHANNEL_LAYOUT_MONO, AV_CHANNEL_LAYOUT_STEREO, AV_CHANNEL_LAYOUT_SURROUND,
+  AV_CHANNEL_LAYOUT_4POINT0, AV_CHANNEL_LAYOUT_5POINT0_BACK, AV_CHANNEL_LAYOUT_5POINT1_BACK,
+};
 
-// The encoder takes the first decoded frame's layout, if it fits in the
-// channel limit and AAC has it (not DTS-ES 6.1, say), else the standard
-// layout for that many channels; and its rate, up to 48 kHz.
+// The encoder takes the first decoded frame's layout if it is one of those
+// and fits in the channel limit, else the standard layout for as many
+// channels as fit; and its rate, up to 48 kHz.
 static int open_encoder(const AVFrame *f) {
   const AVCodec *c = avcodec_find_encoder(AV_CODEC_ID_AAC);
   if (!c || !(enc = avcodec_alloc_context3(c))) return -10;
-  int n = FFMIN(f->ch_layout.nb_channels, max_channels);
-  if (n == f->ch_layout.nb_channels && aac_takes(c, &f->ch_layout)) {
-    av_channel_layout_copy(&enc->ch_layout, &f->ch_layout);
-  } else {
-    av_channel_layout_default(&enc->ch_layout, n);
-    if (!aac_takes(c, &enc->ch_layout)) {
-      av_channel_layout_uninit(&enc->ch_layout);
-      enc->ch_layout = n >= 6 ? (AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1 : (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO;
-    }
-  }
+  int n = FFMIN(FFMIN(f->ch_layout.nb_channels, max_channels), (int)FF_ARRAY_ELEMS(aac_layouts));
+  av_channel_layout_copy(&enc->ch_layout, &aac_layouts[n - 1]);
   enc->sample_rate = FFMIN(f->sample_rate, 48000);
   enc->sample_fmt = AV_SAMPLE_FMT_FLTP;
   enc->bit_rate = bitrate;

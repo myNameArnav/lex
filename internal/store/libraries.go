@@ -16,24 +16,27 @@ type Library struct {
 }
 
 func (s *Store) Libraries() ([]Library, error) {
-	rows, err := s.db.Query(`SELECT l.id,l.name,l.kind,l.paths,l.created_at,l.last_scan,
+	return queryAll(s.db, func(r scanner) (l Library, err error) {
+		var paths string
+		err = r.Scan(&l.ID, &l.Name, &l.Kind, &paths, &l.CreatedAt, &l.LastScan, &l.ItemCount)
+		jsonInto(paths, &l.Paths)
+		return l, err
+	}, `SELECT l.id,l.name,l.kind,l.paths,l.created_at,l.last_scan,
 		(SELECT COUNT(*) FROM items i WHERE i.library_id=l.id AND i.parent_id IS NULL)
 		FROM libraries l ORDER BY l.id`)
-	if err != nil {
-		return nil, err
+}
+
+// LibraryPaths lists every library's folders, without the item counts
+// Libraries works out.
+func (s *Store) LibraryPaths() ([]string, error) {
+	raws, err := queryAll(s.db, scanOne[string], `SELECT paths FROM libraries ORDER BY id`)
+	var out []string
+	for _, raw := range raws {
+		var paths []string
+		jsonInto(raw, &paths)
+		out = append(out, paths...)
 	}
-	defer rows.Close()
-	var out []Library
-	for rows.Next() {
-		var l Library
-		var paths string
-		if err := rows.Scan(&l.ID, &l.Name, &l.Kind, &paths, &l.CreatedAt, &l.LastScan, &l.ItemCount); err != nil {
-			return nil, err
-		}
-		jsonInto(paths, &l.Paths)
-		out = append(out, l)
-	}
-	return out, rows.Err()
+	return out, err
 }
 
 func (s *Store) Library(id int64) (*Library, error) {

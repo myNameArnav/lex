@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { StartupClock, startupLabel, startupRows } from '../static/js/player/startup.js';
+
+test('cold Resume skips a preview frame and preserves the original clock through fallback', t => {
+  let now = 12;
+  t.mock.method(performance, 'now', () => now);
+  const video = new EventTarget();
+  let callback;
+  video.requestVideoFrameCallback = fn => { callback = fn; return 1; };
+  const clock = new StartupClock('play', 0);
+  now = 98;
+  clock.details(100);
+  now = 110;
+  clock.observe(video, 100);
+  const stale = callback;
+  clock.cancel();
+  now = 192;
+  clock.observe(video, 100);
+  stale(0, { mediaTime: 100 });
+  callback(0, { mediaTime: 0 });
+  assert.equal(clock.result, undefined);
+  now = 329;
+  clock.bytes();
+  now = 842;
+  callback(0, { mediaTime: 99.98 });
+  assert.equal(startupLabel(clock.result), 'Resume · 842 ms');
+  assert.deepEqual(startupRows(clock.result).map(r => r[2]), ['+12 ms', '+86 ms', '+94 ms', '+137 ms', '+513 ms']);
+  now = 1500;
+  clock.observe(video, 0);
+  assert.equal(clock.result.frame, 842);
+});
+
+test('native playback omits unknown bytes and distinguishes blocked autoplay estimates', t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const video = new EventTarget();
+  const clock = new StartupClock('autoplay');
+  clock.details(0);
+  clock.observe(video, 0);
+  clock.interrupt();
+  now = 900;
+  video.dispatchEvent(new Event('playing'));
+  assert.equal(startupLabel(clock.result), 'Autoplay · ≈900 ms · includes pause');
+  assert.equal(startupRows(clock.result).length, 4);
+  const closed = new StartupClock('next');
+  closed.observe(video, 0);
+  closed.cancel();
+  video.dispatchEvent(new Event('playing'));
+  assert.equal(closed.result, undefined);
+});

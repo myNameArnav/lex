@@ -48,6 +48,42 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 
+// Replaces el's children the way h() adds them: null, undefined and false
+// are skipped and arrays are flattened. The DOM's own append() and
+// replaceChildren() would print "null" for a `cond ? node : null` child.
+export function fill(el, ...children) { clear(el); append(el, children); return el; }
+
+// The parts that load on demand (Settings and the dashboard, the player,
+// Pocket) keep their styles in their own sheet next to app.css (#245), so a
+// page load only waits for the styles it shows. loadStyle adds the sheet
+// once, from this build's prefix, and resolves when it applies: callers
+// wait for it with the module, so nothing renders unstyled. A failed load
+// is forgotten, and the retry asks for a fresh URL.
+/** @type {Map<string, Promise<void>>} */
+const sheets = new Map();
+let sheetFails = 0;
+/** @param {'admin' | 'player' | 'pocket'} name */
+export function loadStyle(name) {
+  let p = sheets.get(name);
+  if (!p) {
+    const url = new URL(`../css/${name}.css`, import.meta.url);
+    if (sheetFails) url.searchParams.set('retry', String(sheetFails));
+    p = new Promise((resolve, reject) => {
+      const link = h('link', { rel: 'stylesheet', href: url.href });
+      link.onload = () => resolve();
+      link.onerror = () => {
+        link.remove();
+        sheets.delete(name);
+        sheetFails++;
+        reject(new TypeError(`Couldn’t load ${name}.css`));
+      };
+      document.head.append(link);
+    });
+    sheets.set(name, p);
+  }
+  return p;
+}
+
 export function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) sec = 0;
   sec = Math.floor(sec);
@@ -60,6 +96,12 @@ export function fmtTime(sec) {
 // current time plus this always adds up to the duration shown.
 export function fmtLeft(t, d) {
   return `−${fmtTime(Math.max(0, Math.floor(d || 0) - Math.floor(t || 0)))}`;
+}
+
+// timeLeft: what's left of a started title, as cards and Pocket show it
+// ("1h 12m left"); '' when it hasn't been started.
+export function timeLeft(position, duration) {
+  return position > 0 && duration ? `${fmtDuration(Math.max(60, duration - position))} left` : '';
 }
 
 export function fmtDuration(sec) {
@@ -193,7 +235,28 @@ export function fmtProgram(it) {
 }
 
 // fmtClock: a time of day (Unix ms) in the viewer's locale, e.g. "9:30 PM".
-export const fmtClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// One formatter for every call: the TV guide formats hundreds of times.
+const clockFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+export const fmtClock = (ms) => clockFmt.format(ms);
+
+// debounce: fn runs ms after the last call; .cancel() drops a pending run.
+export function debounce(fn, ms) {
+  let t;
+  const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  d.cancel = () => clearTimeout(t);
+  return d;
+}
+
+// latest returns next(): each call aborts the signal the last one handed
+// out and returns a fresh one, so only the newest request runs. A request
+// whose signal is aborted has been superseded.
+export function latest() {
+  let ac = null;
+  return () => { ac?.abort(); ac = new AbortController(); return ac.signal; };
+}
+
+// plural: a count and its noun, e.g. "1 file", "1,024 files".
+export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 // The A–Z rail's letters: "#" stands for titles that sort before "a"
 // (digits, punctuation).
@@ -227,6 +290,21 @@ export function reasonLabel(r) {
 
 export const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// leave plays node's exit (the .leaving class: a CSS animation) and then runs
+// done. With motion off, or no exit animation, done runs at once. A timer
+// backs up animationend (a background tab doesn't run animations).
+/** @param {HTMLElement} node @param {() => void} done */
+export function leave(node, done) {
+  if (!motionOK() || !node.isConnected) { done(); return; }
+  node.classList.add('leaving');
+  const names = getComputedStyle(node).animationName;
+  if (!names || names === 'none') { done(); return; }
+  let ran = false;
+  const t = setTimeout(() => fin(), 300);
+  const fin = () => { if (!ran) { ran = true; clearTimeout(t); done(); } };
+  node.addEventListener('animationend', (e) => { if (e.target === node) fin(); });
+}
+
 // ---------- toasts & modals ----------
 
 let toastBox;
@@ -235,7 +313,9 @@ let toastBox;
 // player (aria-modal hides everything outside it from screen readers).
 function toastHost() {
   const fs = document.fullscreenElement;
-  return [...document.querySelectorAll('dialog[open]')].at(-1) || (fs?.isConnected && fs.tagName !== 'VIDEO' ? fs : null) || document.querySelector('.player') || document.body;
+  // A player playing its exit has closed: toasts don't go in it.
+  const player = document.querySelector('.player');
+  return [...document.querySelectorAll('dialog[open]')].at(-1) || (fs?.isConnected && fs.tagName !== 'VIDEO' ? fs : null) || (player && !/\bleaving\b/.test(player.className) ? player : null) || document.body;
 }
 function rehomeToasts() {
   if (toastBox?.childElementCount) { const host = toastHost(); if (toastBox.parentNode !== host) host.appendChild(toastBox); }
@@ -248,7 +328,14 @@ export function releaseToasts(el) {
   if (toastBox && el.contains(toastBox)) rehomeToasts();
 }
 
-function dropToast(t) { t._gone = true; clearTimeout(t._timer); t.remove(); }
+// A toast that times out or is dismissed leaves (fades and drops a
+// little); one pushed out by a newer toast goes at once.
+function dropToast(t, animate = false) {
+  if (t._gone) return;
+  t._gone = true;
+  clearTimeout(t._timer);
+  if (animate) leave(t, () => t.remove()); else t.remove();
+}
 // Over three: the oldest status toast goes first, so an error (which has a
 // Dismiss button) isn't pushed out by later status messages.
 function capToasts() {
@@ -301,8 +388,8 @@ export function toast(msg, kind = '', { key, ms } = {}) {
   if (kind === 'error') t.setAttribute('role', 'alert'); else t.removeAttribute('role');
   const ic = kind === 'ok' ? icons.check : kind === 'error' ? icons.alertCircle : null;
   t.replaceChildren(...[h('span', null, msg), ic && h('span', { class: 'toast-ic', 'aria-hidden': 'true', html: ic })].filter(Boolean)); // the icon shows first (CSS order)
-  if (kind === 'error') t.appendChild(h('button', { class: 'toast-x', type: 'button', 'aria-label': 'Dismiss', html: icons.close, onclick: () => dropToast(t) }));
-  t._timer = setTimeout(() => dropToast(t), dur);
+  if (kind === 'error') t.appendChild(h('button', { class: 'toast-x', type: 'button', 'aria-label': 'Dismiss', html: icons.close, onclick: () => dropToast(t, true) }));
+  t._timer = setTimeout(() => dropToast(t, true), dur);
 }
 
 // Keep keyboard focus in an overlay while allowing native controls to handle
@@ -327,31 +414,43 @@ let modalId = 0;
  * @param {any} options.body
  * @param {any[]} [options.actions]
  * @param {boolean} [options.wide]
+ * @param {boolean} [options.sheet] on phones, dock to the bottom of the screen, within a thumb's reach (a centred dialog elsewhere)
  * @param {() => void} [options.onClose]
  * @param {HTMLElement} [options.parent]
  * @param {boolean} [options.dismissible]
  */
-export function modal({ title, body, actions = [], wide = false, onClose, parent = document.body, dismissible = true }) {
+export function modal({ title, body, actions = [], wide = false, sheet = false, onClose, parent = document.body, dismissible = true }) {
   const titleId = `dialog-title-${++modalId}`;
-  const bg = h('dialog', { class: 'modal-bg', 'aria-labelledby': titleId, 'aria-modal': 'true' });
+  const bg = h('dialog', { class: `modal-bg${sheet ? ' sheet' : ''}`, 'aria-labelledby': titleId, 'aria-modal': 'true' });
   let closed = false;
-  const close = () => {
+  // Closing from the dialog itself (×, Escape, backdrop, a button)
+  // plays its exit first; a navigation or a native close removes it at once.
+  const close = (e) => {
     if (closed) return;
     closed = true;
     window.removeEventListener('hashchange', close);
-    bg.close();
-    releaseToasts(bg);
-    bg.remove();
-    onClose && onClose();
+    const done = () => {
+      if (bg.open) bg.close();
+      releaseToasts(bg);
+      bg.remove();
+      onClose && onClose();
+    };
+    if (e?.type === 'hashchange' || !bg.open) done(); else leave(bg, done);
   };
   window.addEventListener('hashchange', close);
   bg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
   bg.addEventListener('close', close);
-  bg.addEventListener('keydown', (e) => { if (/** @type {Element} */ (e.target).closest('dialog') === bg) containTab(e, bg); });
+  bg.addEventListener('keydown', (e) => {
+    if (/** @type {Element} */ (e.target).closest('dialog') !== bg) return;
+    // Escape is taken here, before it becomes the browser's close
+    // request (which would hide the dialog at once), so the exit can play.
+    if (e.key === 'Escape' && !e.defaultPrevented && motionOK()) { e.preventDefault(); close(); return; }
+    containTab(e, bg);
+  });
   bg.addEventListener('mousedown', (e) => { if (e.target === bg && dismissible) close(); });
   const foot = actions.length ? h('div', { class: 'modal-foot' }, actions) : null;
   bg.appendChild(h('div', { class: `modal ${wide ? 'wide' : ''}` },
-    h('div', { class: 'modal-head' }, h('h2', { id: titleId }, title), h('button', { class: 'btn icon ghost sm', 'aria-label': 'Close dialog', onclick: close, html: icons.close })),
+    h('div', { class: 'modal-head' }, h('h2', { id: titleId }, title), h('button', { class: 'btn icon ghost sm', 'aria-label': 'Close dialog', onclick: () => close(), html: icons.close })),
     h('div', { class: 'modal-body' }, body),
     foot));
   // A dialog opened over a popup menu (e.g. the ? key) returns focus to its anchor.
@@ -407,6 +506,7 @@ export async function run(btn, fn, okMsg, { busyLabel } = {}) {
     const res = await fn();
     const ok = typeof okMsg === 'function' ? okMsg(res) : okMsg;
     if (ok) toast(ok, 'ok');
+    if (btn?.isConnected && motionOK()) btn.animate?.([{ scale: '1' }, { scale: '1.035' }, { scale: '1' }], 180);
     return true;
   } catch (e) {
     if (e?.name !== 'AbortError') toast(e?.message || String(e), 'error');
@@ -436,7 +536,7 @@ export function staleBanner(target) {
     if (!failing.size) { el.replaceChildren(); return; }
     const times = [...failing.values()];
     const since = times.includes(null) ? null : Math.min(...times);
-    el.replaceChildren(h('p', { class: 'stale-banner small' }, since
+    el.replaceChildren(h('p', { class: 'stale-banner small warn-ic' }, h('span', { 'aria-hidden': 'true', html: icons.alertTriangle, style: { display: 'contents' } }), since
       ? `Can’t reach the server. Showing data from ${new Date(since).toLocaleTimeString()}. Retrying…`
       : 'Can’t reach the server. Retrying…'));
   };
@@ -507,7 +607,10 @@ export function popupMenu(anchor, items) {
   else if (r.top - 6 - mh >= 8) menu.style.bottom = `${vh - r.top + 6}px`;
   else menu.style.top = `${Math.max(8, Math.min(r.bottom + 6, vh - mh - 8))}px`;
   // Right edge on the anchor's, both edges kept 8px inside the screen.
-  menu.style.left = `${Math.max(8, Math.min(r.right - mw, vw - 8 - mw))}px`;
+  const left = Math.max(8, Math.min(r.right - mw, vw - 8 - mw));
+  menu.style.left = `${left}px`;
+  const x = Math.max(0, Math.min(mw, r.left + r.width / 2 - left));
+  menu.style.transformOrigin = `${x}px ${menu.style.bottom ? '100%' : '0'}`;
 
   const onDown = (e) => { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(false); };
   const onScroll = (e) => {
@@ -531,7 +634,9 @@ export function popupMenu(anchor, items) {
   const close = (restore) => {
     if (activeMenu?.menu !== menu) return;
     activeMenu = null;
-    menu.remove();
+    // A pick or Escape fades it out; switching to another menu or
+    // navigating away removes it at once.
+    if (restore) leave(menu, () => menu.remove()); else menu.remove();
     anchor.setAttribute('aria-expanded', 'false');
     document.removeEventListener('mousedown', onDown, true);
     document.removeEventListener('scroll', onScroll, true);
@@ -551,14 +656,66 @@ export function popupMenu(anchor, items) {
   return menu;
 }
 
-export function spinner() { return h('div', { class: 'loading', role: 'status', 'aria-label': 'Loading' }, h('div', { class: 'spinner' })); }
+// spinner: a loading state. Its note (empty on screen at first) sits under
+// the spinner without taking room, so slow() can say more without moving it.
+export function spinner() {
+  const note = h('p', { class: 'loading-note' }, h('span', { class: 'sr-only' }, 'Loading'));
+  const el = h('div', { class: 'loading', role: 'status' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), note);
+  return Object.assign(el, { slow: (text = 'Still loading…') => { note.textContent = text; } });
+}
 
-export function lazyImg(src, alt = '', onFail) {
-  const img = h('img', { alt, loading: 'lazy', decoding: 'async' });
+// lazyImg loads when near the viewport. priority (the page's main artwork):
+// load at once, ahead of the other images.
+/** @param {string} src @param {string} [alt] @param {() => void} [onFail] @param {{ priority?: boolean }} [opts] */
+export function lazyImg(src, alt = '', onFail, { priority = false } = {}) {
+  const img = h('img', { alt, loading: priority ? 'eager' : 'lazy', decoding: 'async', fetchpriority: priority ? 'high' : null });
   img.addEventListener('load', () => img.classList.add('loaded'));
   img.addEventListener('error', () => { img.remove(); onFail && onFail(); });
   img.src = src;
   return img;
+}
+
+// linkPopover makes btn open text (an element with popover="auto") as a
+// floating box under it, or above it when there's no room, with an arrow
+// pointing back at btn. Opening it never moves the page; scrolling or
+// resizing closes it. Style the box with .info-text.
+let popId = 0;
+/** @param {HTMLElement} btn @param {HTMLElement} text */
+export function linkPopover(btn, text) {
+  text.id ||= `pop-${++popId}`;
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-controls', text.id);
+  btn.addEventListener('click', (e) => {
+    e.preventDefault(); // inside a label, its click would toggle or focus the control
+    text.togglePopover();
+  });
+  const close = () => text.hidePopover();
+  text.addEventListener('toggle', (e) => {
+    const open = /** @type {ToggleEvent} */ (e).newState === 'open';
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('on', open);
+    if (open) {
+      placePopover(btn, text);
+      addEventListener('scroll', close, { capture: true, once: true });
+      addEventListener('resize', close, { once: true });
+    } else {
+      removeEventListener('scroll', close, { capture: true });
+      removeEventListener('resize', close);
+    }
+  });
+}
+
+export function placePopover(btn, text) {
+  const r = btn.getBoundingClientRect();
+  const pad = 12;
+  const w = Math.min(text.offsetWidth, innerWidth - pad * 2);
+  const left = Math.max(pad, Math.min(r.left + r.width / 2 - w / 2, innerWidth - pad - w));
+  const below = r.bottom + 10;
+  const fitsBelow = below + text.offsetHeight <= innerHeight - pad;
+  text.style.left = `${left}px`;
+  text.style.top = `${fitsBelow ? below : Math.max(pad, r.top - 10 - text.offsetHeight)}px`;
+  text.style.setProperty('--arrow-x', `${r.left + r.width / 2 - left}px`);
+  text.dataset.side = fitsBelow ? 'below' : 'above';
 }
 
 export function toggle(checked, onchange, label) {
@@ -576,6 +733,7 @@ export const icons = {
   volume: svg('<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>'),
   mute: svg('<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/>'),
   cc: svg('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 10.5a2.5 2.5 0 1 0 0 3M17 10.5a2.5 2.5 0 1 0 0 3"/>'),
+  audio: svg('<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3z"/>'),
   gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
   fullscreen: svg('<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>'),
   exitfs: svg('<path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/>'),
@@ -591,6 +749,7 @@ export const icons = {
   heart: svg('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>'),
   heartFill: svg('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>', true),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+  textSearch: svg('<path d="M21 6H3M10 12H3M10 18H3"/><circle cx="17" cy="15" r="3"/><path d="m21 19-1.9-1.9"/>'),
   more: svg('<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>'),
   info: svg('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'),
   stats: svg('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>'),
@@ -624,5 +783,11 @@ export const icons = {
   archive: svg('<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>'),
   bookmark: svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>'),
   bookmarkFill: svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" fill="currentColor"/>'),
+  alertTriangle: svg('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>'),
+  sortAsc: svg('<path d="m3 8 4-4 4 4M7 4v16M11 12h4M11 16h7M11 20h10"/>'),
+  sortDesc: svg('<path d="m3 16 4 4 4-4M7 20V4M11 4h10M11 8h7M11 12h4"/>'),
+  download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>'),
   shuffle: svg('<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>'),
+  grip: svg('<circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/>', true),
+  listPlus: svg('<path d="M3 6h12M3 12h12M3 18h7M18 14v6M15 17h6"/>'),
 };

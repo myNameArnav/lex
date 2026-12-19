@@ -34,7 +34,7 @@ func (s *Server) issueToken(w http.ResponseWriter, r *http.Request, u *store.Use
 		Name: "lex_token", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: s.isHTTPS(r), Expires: time.Now().Add(365 * 24 * time.Hour),
 	})
-	writeJSON(w, map[string]any{"user": u, "token": tok, "caps": s.caps(u)})
+	writeJSON(w, map[string]any{"user": u, "token": tok, "caps": s.caps(u), "prefs": userPrefs(u)})
 }
 
 // caps tells the UI which optional features are usable, so it can hide
@@ -224,12 +224,16 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+func userPrefs(u *store.User) json.RawMessage {
+	if u.Prefs == "" {
+		return json.RawMessage("{}")
+	}
+	return json.RawMessage(u.Prefs)
+}
+
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
-	var prefs json.RawMessage = []byte(u.Prefs)
-	if len(prefs) == 0 {
-		prefs = []byte("{}")
-	}
+	prefs := userPrefs(u)
 	writeJSON(w, map[string]any{"user": u, "prefs": prefs, "serverName": s.St.Config().ServerName, "version": s.Version, "caps": s.caps(u)})
 }
 
@@ -316,6 +320,13 @@ func clientName(ua string) string {
 		browser = "Safari"
 	case strings.Contains(ua, "curl/"):
 		browser = "curl"
+	case strings.Contains(ua, "mpv"):
+		// "libmpv" (mpv-android) or "mpv <version>".
+		browser = "mpv"
+	case strings.Contains(ua, "VLC/"):
+		browser = "VLC" // VLC/3.0.x LibVLC/3.0.x
+	case strings.Contains(ua, "Lavf/"):
+		browser = "Media player" // other FFmpeg-based players
 	}
 	osName := ""
 	switch {
@@ -341,4 +352,32 @@ func clientName(ua string) string {
 		return browser
 	}
 	return browser + " on " + osName
+}
+
+// patchPrefs changes just the keys edited on this device. The account
+// can have changed in another tab since the settings page was opened.
+func (s *Server) patchPrefs(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		UserID  int64           `json:"userId"`
+		Changes json.RawMessage `json:"changes"`
+	}
+	if err := readJSON(r, &req); err != nil || len(req.Changes) == 0 || req.Changes[0] != '{' || len(req.Changes) > 64<<10 {
+		writeErr(w, 400, "bad prefs")
+		return
+	}
+	id := userOf(r).ID
+	if req.UserID != id {
+		writeErr(w, 409, "account changed")
+		return
+	}
+	ok, err := s.St.PatchPrefs(id, string(req.Changes))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, 400, "prefs too large")
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }

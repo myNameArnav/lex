@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { seasonMenuItems, seasonConfirm } from '../static/js/season.js';
+import { seasonMenuItems, seasonConfirm, markAllConfirm } from '../static/js/season.js';
 
 const labels = (items) => items.map((i) => i.label || i.note);
 
 function menu(s) {
   const calls = [];
-  const items = seasonMenuItems(s, { mark: (p) => calls.push(['mark', p]), shuffle: () => calls.push(['shuffle']) });
+  const items = seasonMenuItems(s, { summary: () => calls.push(['summary']), mark: (p) => calls.push(['mark', p]), shuffle: () => calls.push(['shuffle']) });
   return { items, calls };
 }
+
+test('season summaries are optional and available even before episodes arrive', () => {
+  const { items, calls } = menu({ overview: 'A new start.', childCount: 2 });
+  assert.deepEqual(labels(items), ['Season summary (may contain spoilers)', 'Mark season unwatched', 'Shuffle season']);
+  items[0].onClick();
+  assert.deepEqual(calls, [['summary']]);
+  assert.deepEqual(labels(menu({ overview: 'Coming soon.' }).items), ['Season summary (may contain spoilers)', 'No episodes in this season yet']);
+  assert.deepEqual(labels(menu({ overview: '  ' }).items), ['No episodes in this season yet']);
+});
 
 test('an unwatched season offers mark watched and shuffle', () => {
   const { items, calls } = menu({ title: 'Season 1', childCount: 8, unplayedCount: 8 });
@@ -44,4 +53,11 @@ test('the confirmation matches the show-level wording', () => {
   assert.equal(un.message, 'Mark all 1 episode of “Show” Season 1 as unwatched? This clears resume points and watch history.');
   assert.equal(un.danger, true);
   assert.equal(un.title, 'Mark season unwatched?');
+});
+
+test('a one-episode show is counted in the singular', () => {
+  assert.deepEqual(markAllConfirm(1, '“Show”', true, 'show'), {
+    message: 'Mark all 1 episode of “Show” as watched? This clears resume points.',
+    okLabel: 'Mark watched', danger: false, title: 'Mark show watched?',
+  });
 });

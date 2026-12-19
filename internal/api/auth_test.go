@@ -105,3 +105,24 @@ func TestClientName(t *testing.T) {
 		}
 	}
 }
+
+func TestPatchAccountPrefs(t *testing.T) {
+	f := newAccessFixture(t)
+	patch := func(token, changes string, want int) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"userId": f.kidID, "changes": json.RawMessage(changes)})
+		if code, resp := f.do(t, token, "PATCH", "/api/me/prefs", string(body)); code != want {
+			t.Fatalf("PATCH: %d %s, want %d", code, resp, want)
+		}
+	}
+	patch(f.kid, `{"audioLang":"jpn","skipBack":15}`, 200)
+	patch(f.kid, `{"autoplayNext":false,"skipBack":null}`, 200)
+	patch(f.admin, `{"audioLang":"eng"}`, 409)
+	patch(f.kid, `[]`, 400)
+	patch(f.kid, `{"x":"`+strings.Repeat("x", 65520)+`"}`, 400)
+	var me struct{ Prefs map[string]any }
+	f.getJSON(t, f.kid, "/api/me", &me)
+	if len(me.Prefs) != 2 || me.Prefs["audioLang"] != "jpn" || me.Prefs["autoplayNext"] != false {
+		t.Errorf("unexpected prefs: %+v", me.Prefs)
+	}
+}

@@ -1,9 +1,13 @@
 package intro
 
 import (
+	"context"
 	"math/rand"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"lex/internal/quiet"
 	"lex/internal/store"
 )
 
@@ -167,5 +171,90 @@ func TestPass(t *testing.T) {
 		if c[0] == 2 {
 			t.Fatalf("episode 2 compared again: %v", compared)
 		}
+	}
+}
+
+// While something plays, only files read from the SSD cache are
+// fingerprinted; others wait for playback to end.
+func TestPlaybackGate(t *testing.T) {
+	defer func(d time.Duration) { pollEvery = d }(pollEvery)
+	pollEvery = 10 * time.Millisecond
+	var busy atomic.Bool
+	busy.Store(true)
+	d := &Detector{Source: store.Source{Busy: busy.Load, Resolve: func(f *store.File) string {
+		if f.ID == 2 {
+			return "/ssd/2.mkv"
+		}
+		return f.Path
+	}}}
+	hdd, ssd := &store.File{ID: 1, Path: "/hdd/1.mkv"}, &store.File{ID: 2, Path: "/hdd/2.mkv"}
+	if d.CanRun(hdd) || !d.CanRun(ssd) {
+		t.Fatalf("busy: CanRun(hdd)=%v CanRun(ssd)=%v", d.CanRun(hdd), d.CanRun(ssd))
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		busy.Store(false)
+	}()
+	if !d.waitTurn(context.Background(), hdd) {
+		t.Fatal("waitTurn gave up")
+	}
+	if busy.Load() {
+		t.Fatal("waitTurn returned while playback was on")
+	}
+	if d.Status().Paused {
+		t.Fatal("still paused after playback ended")
+	}
+	busy.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if d.waitTurn(ctx, hdd) {
+		t.Fatal("waitTurn ran during playback")
+	}
+}
+
+// Outside quiet hours a run waits; "Detect now" skips quiet hours but still
+// makes way for playback.
+func TestQuietGate(t *testing.T) {
+	now := time.Now().UTC()
+	clock := func(h int) string { return now.Add(time.Duration(h) * time.Hour).Format("15:04") }
+	// A window starting in two hours: closed now.
+	s := quiet.Settings{Enabled: true, Start: clock(2), End: clock(3), Timezone: "UTC"}
+	var busy atomic.Bool
+	busy.Store(true)
+	d := &Detector{Source: store.Source{Busy: busy.Load}, kick: make(chan struct{}, 1),
+		Gate: &quiet.Gate{Settings: func() quiet.Settings { return s }, Busy: busy.Load}}
+	if d.quietOK() {
+		t.Fatal("outside quiet hours: run should wait")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if d.wait(ctx) {
+		t.Fatal("wait returned outside quiet hours")
+	}
+	done := make(chan bool)
+	go func() { done <- d.wait(context.Background()) }()
+	time.Sleep(10 * time.Millisecond)
+	if !d.Status().Waiting {
+		t.Fatal("status should say waiting for quiet hours")
+	}
+	// Detect now: the waiting run goes at once...
+	d.mu.Lock()
+	d.now = true
+	d.mu.Unlock()
+	d.kick <- struct{}{}
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("wait gave up")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Detect now didn't wake the run")
+	}
+	if d.Status().Waiting {
+		t.Fatal("still waiting after Detect now")
+	}
+	// ...but a file on the hard drive still waits for playback to end.
+	if d.CanRun(&store.File{ID: 1, Path: "/hdd/1.mkv"}) {
+		t.Fatal("Detect now must not skip the playback yield")
 	}
 }

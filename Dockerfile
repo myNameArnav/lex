@@ -8,20 +8,23 @@
 # synthesis, SDL, x265, ...), which made the image over 500 MB; Lex needs only
 # FFmpeg's built-in components plus x264, dav1d, zimg, chromaprint, libdrm and
 # GnuTLS (https, for Live TV channels from the internet).
-# On arm64 the source carries the Raspberry Pi archive's patch, which adds the
+# On arm64 the source carries Raspberry Pi patches, which add the
 # Pi's hardware HEVC decoder (-hwaccel drm). Build with --build-arg
 # RPI_FFMPEG=no for plain upstream FFmpeg on other arm64 boards.
 
-FROM --platform=$BUILDPLATFORM golang:1.26.11-trixie AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie AS build
 # COMMIT labels the build (the .git directory isn't part of the build context);
 # the version number itself comes from internal/version/VERSION.
-ARG TARGETOS TARGETARCH COMMIT=
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+RUN apt-get update && apt-get install -y --no-install-recommends brotli
+COPY scripts/precompress.sh scripts/precompress.sh
+COPY web ./web
+RUN bash scripts/precompress.sh
 COPY cmd ./cmd
 COPY internal ./internal
-COPY web ./web
+ARG TARGETOS TARGETARCH COMMIT=
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X lex/internal/version.Commit=$COMMIT" -o /out/lex ./cmd/lex
 
@@ -31,14 +34,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 FROM --platform=$BUILDPLATFORM debian:trixie AS ffmpeg
 ARG TARGETARCH
 ARG RPI_FFMPEG=yes
-# Source of the Raspberry Pi archive's ffmpeg package (upstream release plus
-# one patch). To update: take the newest ffmpeg_*+rpt*.dsc from
-# https://archive.raspberrypi.com/debian/pool/main/f/ffmpeg/ and copy its
-# version and the sha256 sums of its two tarballs here.
-ARG FFMPEG_VERSION=7.1.5
-ARG FFMPEG_RPI_REVISION=0+deb13u1+rpt2
-ARG FFMPEG_SHA256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
-ARG FFMPEG_RPI_SHA256=2d443066737e8a7b6163bee6cba30519532e7ccffa9358bd4e455c49d9ebf01e
+ARG FFMPEG_VERSION=9.1
+ARG FFMPEG_SHA256=0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd
+COPY docker/ffmpeg-rpi.sh /tmp/
 RUN set -eux; \
     build_arch="$(dpkg --print-architecture)"; \
     case "$TARGETARCH" in \
@@ -58,21 +56,20 @@ RUN set -eux; \
     devs="libx264-dev libdav1d-dev libzimg-dev libchromaprint-dev libdrm-dev libgnutls28-dev zlib1g-dev libbz2-dev liblzma-dev"; \
     if [ "$rpi" = "yes" ]; then devs="$devs libudev-dev"; fi; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl xz-utils make patch pkgconf $toolchain; \
+    apt-get install -y --no-install-recommends ca-certificates curl make patch diffutils pkgconf $toolchain; \
     if [ "$TARGETARCH" = "amd64" ]; then apt-get install -y --no-install-recommends nasm; fi; \
     apt-get install -y --no-install-recommends $(for p in $devs; do echo "$p:$TARGETARCH"; done); \
     mkdir /src; cd /src; \
-    curl -fsSLo ffmpeg.tar.xz "https://archive.raspberrypi.com/debian/pool/main/f/ffmpeg/ffmpeg_${FFMPEG_VERSION}.orig.tar.xz"; \
-    echo "$FFMPEG_SHA256  ffmpeg.tar.xz" | sha256sum -c -; \
-    tar -xJf ffmpeg.tar.xz --strip-components=1; \
+    curl --retry 3 --retry-all-errors -fsSLo ffmpeg.tar.gz "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n${FFMPEG_VERSION}"; \
+    echo "$FFMPEG_SHA256  ffmpeg.tar.gz" | sha256sum -c -; \
+    tar -xzf ffmpeg.tar.gz --strip-components=1; \
     rpi_flags=""; \
     if [ "$rpi" = "yes" ]; then \
-      curl -fsSLo debian.tar.xz "https://archive.raspberrypi.com/debian/pool/main/f/ffmpeg/ffmpeg_${FFMPEG_VERSION}-${FFMPEG_RPI_REVISION}.debian.tar.xz"; \
-      echo "$FFMPEG_RPI_SHA256  debian.tar.xz" | sha256sum -c -; \
-      tar -xJf debian.tar.xz; \
-      while read -r p; do patch -p1 < "debian/patches/$p"; done < debian/patches/series; \
+      sh /tmp/ffmpeg-rpi.sh; \
       rpi_flags="--enable-v4l2-request --enable-libudev --enable-sand"; \
     fi; \
+    # Keep the exact source tree, including any Pi changes, for release downloads.
+    tar cf /ffmpeg-source.tar -C /src .; \
     # Everything built into FFmpeg (decoders, demuxers, filters, ...) stays;
     # only external libraries are opt-in. lavfi is the one input device Lex
     # uses (test sources); the rest of libavdevice is left out.
@@ -90,7 +87,7 @@ RUN set -eux; \
     make install DESTDIR=/out; \
     rm -rf /out/usr/local/include /out/usr/local/share /out/usr/local/lib/pkgconfig
 
-FROM debian:trixie-slim
+FROM debian:trixie-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/myNameArnav/lex" \
       org.opencontainers.image.title="Lex" \
       org.opencontainers.image.description="Lightweight self-hosted media server for small Linux hosts such as the Raspberry Pi" \
@@ -123,6 +120,29 @@ RUN ldconfig && ffmpeg -hide_banner -version >/dev/null && ffprobe -hide_banner 
     && ffmpeg -hide_banner -protocols 2>/dev/null | grep -qx '  crypto' \
     && ffmpeg -hide_banner -bsfs 2>/dev/null | grep -qx 'aac_adtstoasc' \
     && ffmpeg -hide_banner -demuxers 2>/dev/null | grep -q ' hls '
+# A generic DRM device alone does not mean the HEVC decoder supports it.
+RUN if [ "$TARGETARCH" = "arm64" ] && [ "$RPI_FFMPEG" = "yes" ]; then \
+      ffmpeg -hide_banner -h decoder=hevc 2>&1 | grep -q 'Supported hardware devices:.*drm' && \
+      ffmpeg -hide_banner -encoders 2>/dev/null | grep -q ' h264_v4l2m2m '; \
+    fi
+# Export native downloads separately. Keep packaging tools out of the image.
+FROM runtime AS package
+COPY --from=ffmpeg /ffmpeg-source.tar /sources/
+COPY docker/package-linux.sh /sources/docker/
+RUN mkdir -p /bundle/lex && bash /sources/docker/package-linux.sh
+COPY Dockerfile /sources/
+COPY scripts/linux-releases.sh /sources/scripts/
+COPY docker/ffmpeg-rpi.sh /sources/docker/
+COPY LICENSE THIRD_PARTY_NOTICES.md deploy/lex.service /bundle/lex/
+
+FROM scratch AS download
+COPY --from=package /bundle/lex /lex
+COPY --from=build /out/lex /lex/lex
+COPY --from=package /sources /sources
+
+# Run the same executable as the native download, with the runtime stage’s
+# FFmpeg and libraries already on the system paths.
+FROM runtime
 COPY --from=build /out/lex /usr/local/bin/lex
 ENV LEX_ADDR=:8420 LEX_DATA=/data GOMEMLIMIT=96MiB GOGC=50
 USER lex

@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"lex/internal/proc"
+	"lex/internal/library"
 	"lex/internal/store"
 	"lex/internal/tv"
 )
@@ -40,6 +40,11 @@ func liveItem(title, sub, desc string) *store.Item {
 		it.OriginalTitle = sub
 	}
 	return it
+}
+
+// guideView is a live channel's guide program as the guide shows it.
+func guideView(p tv.GuideProgram) programView {
+	return programView{Item: liveItem(p.Title, p.Subtitle, p.Description), Start: p.Start.UnixMilli(), End: p.End.UnixMilli()}
 }
 
 // streamPrograms are a live channel's programs in [from, to): its guide's,
@@ -64,7 +69,7 @@ func (s *Server) streamPrograms(ch tv.Channel, from, to time.Time, limit int) []
 			return out
 		}
 		if p.End.After(at) {
-			if !add(programView{Item: liveItem(p.Title, p.Subtitle, p.Description), Start: p.Start.UnixMilli(), End: p.End.UnixMilli()}) {
+			if !add(guideView(p)) {
 				return out
 			}
 			at = p.End
@@ -81,18 +86,15 @@ func (s *Server) streamPrograms(ch tv.Channel, from, to time.Time, limit int) []
 func (s *Server) tuneStream(w http.ResponseWriter, ch tv.Channel, now time.Time) {
 	out := map[string]any{"channel": ch, "serverTime": now.UnixMilli(), "stream": map[string]any{
 		"url":  "/api/tv/" + ch.ID + "/stream",
-		"logo": ch.Stream.Logo,
+		"logo": logoSrc(ch.Stream.Logo),
 	}}
 	// Now is the guide's program airing now (none in a gap of the guide);
 	// next is the one after.
-	pv := func(p tv.GuideProgram) programView {
-		return programView{Item: liveItem(p.Title, p.Subtitle, p.Description), Start: p.Start.UnixMilli(), End: p.End.UnixMilli()}
-	}
 	for _, p := range s.TV.StreamPrograms(ch, now, now.Add(12*time.Hour)) {
 		if !p.Start.After(now) && out["now"] == nil {
-			out["now"] = pv(p)
+			out["now"] = guideView(p)
 		} else if p.Start.After(now) {
-			out["next"] = pv(p)
+			out["next"] = guideView(p)
 			break
 		}
 	}
@@ -109,6 +111,8 @@ type streamProbe struct {
 	Height  int    `json:"height"`
 	// For the stats panel.
 	VideoProfile string  `json:"-"`
+	HDR          string  `json:"-"`
+	DVProfile    int     `json:"-"`
 	AudioProfile string  `json:"-"`
 	FPS          float64 `json:"-"`
 	Interlaced   bool    `json:"-"`
@@ -116,6 +120,7 @@ type streamProbe struct {
 	Channels     int     `json:"-"`
 	Bitrate      int     `json:"-"` // the HLS variant's, bit/s; 0 unknown
 	at           time.Time
+	cached       bool // came from probeCache
 }
 
 var (
@@ -142,33 +147,52 @@ func inputArgs(st store.TVStream) []string {
 	return append(args, "-i", st.URL)
 }
 
-// probeStream reads st's variants and codecs; kept for ten minutes.
+// probeTTL is how long a stream's probe is reused. Probing costs about a
+// second before every tune, and a channel's variants and codecs rarely
+// change; when they do, the tune fails and is retried with a fresh probe
+// (tvStream).
+const probeTTL = 6 * time.Hour
+
+func probeKey(st store.TVStream) string {
+	return fmt.Sprint(st.URL, st.UserAgent, st.Referrer, st.Headers)
+}
+
+// forgetProbe drops st's cached probe.
+func forgetProbe(st store.TVStream) {
+	probeMu.Lock()
+	delete(probeCache, probeKey(st))
+	probeMu.Unlock()
+}
+
+// probeStream reads st's variants and codecs; kept for probeTTL.
 func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProbe, error) {
-	key := fmt.Sprint(st.URL, st.UserAgent, st.Referrer, st.Headers)
+	key := probeKey(st)
 	probeMu.Lock()
 	p, ok := probeCache[key]
 	probeMu.Unlock()
-	if ok && time.Since(p.at) < 10*time.Minute {
+	if ok && time.Since(p.at) < probeTTL {
+		p.cached = true
 		return p, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	args := append([]string{"-v", "error", "-show_entries", "program=program_id:program_tags=variant_bitrate:stream=index,codec_type,codec_name,profile,width,height,r_frame_rate,field_order,sample_rate,channels", "-of", "json"}, inputArgs(st)...)
+	const entries = "program=program_id:program_tags=variant_bitrate:" +
+		"stream=index,codec_type,codec_name,profile,width,height,r_frame_rate,field_order,sample_rate,channels,codec_tag_string,color_transfer:" +
+		"stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
+	args := append([]string{"-v", "error", "-show_entries", entries, "-of", "json"}, inputArgs(st)...)
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, s.FF.Probe, args...)
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		msg := strings.TrimSpace(lastLine(stderr.String()))
+		msg := ffmpegMsg(lastLine(stderr.String()), err)
 		if ctx.Err() != nil {
 			msg = "the stream didn't answer in time"
-		}
-		if msg == "" {
-			msg = err.Error()
 		}
 		return streamProbe{}, errors.New(msg)
 	}
 	type pstream struct {
+		library.HDRMetadata
 		CodecType  string `json:"codec_type"`
 		CodecName  string `json:"codec_name"`
 		Profile    string `json:"profile"`
@@ -226,6 +250,7 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 		switch {
 		case ps.CodecType == "video" && p.Video == "":
 			p.Video, p.Width, p.Height, p.VideoProfile = ps.CodecName, ps.Width, ps.Height, ps.Profile
+			p.HDR, p.DVProfile, _ = ps.HDRInfo()
 			p.Interlaced = ps.FieldOrder != "" && ps.FieldOrder != "progressive" && ps.FieldOrder != "unknown"
 			if a, b, ok := strings.Cut(ps.FrameRate, "/"); ok {
 				n, _ := strconv.ParseFloat(a, 64)
@@ -245,7 +270,7 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 	p.at = time.Now()
 	probeMu.Lock()
 	for k, v := range probeCache {
-		if time.Since(v.at) >= 10*time.Minute {
+		if time.Since(v.at) >= probeTTL {
 			delete(probeCache, k)
 		}
 	}
@@ -259,24 +284,48 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
-// liveStreams counts the streams being fetched, at most maxLiveStreams.
-var liveStreams = struct {
-	sync.Mutex
-	n int
-}{}
+// ffmpegMsg says why ffmpeg failed: what it wrote to stderr, else err
+// ("" for neither).
+func ffmpegMsg(stderr string, err error) string {
+	if msg := strings.TrimSpace(stderr); msg != "" || err == nil {
+		return msg
+	}
+	return err.Error()
+}
 
+// streamChannel is the live channel {id}, answering 404 for none.
+func (s *Server) streamChannel(w http.ResponseWriter, r *http.Request) (tv.Channel, bool) {
+	ch, ok, err := s.TV.Channel(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return tv.Channel{}, false
+	}
+	if !ok || ch.Stream == nil {
+		writeErr(w, 404, "no such live channel")
+		return tv.Channel{}, false
+	}
+	return ch, true
+}
+
+// maxLiveStreams is how many channels may be fetched at once; everyone
+// watching one shares its fetch (restream).
 const maxLiveStreams = 8
 
 // tvStream sends a live channel to the browser as fragmented MP4, for as
 // long as it's watched. Video needing an encode takes a transcode slot.
 func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
-	ch, ok, err := s.TV.Channel(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
+	if s.tvStreamOnce(w, r, false) {
+		// The stream failed to open with a cached probe: the channel may
+		// have changed (variants, codecs). Once more, probing afresh.
+		s.tvStreamOnce(w, r, true)
 	}
-	if !ok || ch.Stream == nil {
-		writeErr(w, 404, "no such live channel")
+}
+
+// tvStreamOnce is one try of tvStream. It reports retry when ffmpeg sent
+// nothing using a cached probe (and nothing has been written to w).
+func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool) (retry bool) {
+	ch, ok := s.streamChannel(w, r)
+	if !ok {
 		return
 	}
 	st := *ch.Stream
@@ -285,80 +334,29 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, "Couldn’t open the stream: "+err.Error())
 		return
 	}
-	cfg := s.St.Config()
-	copyVideo := p.Video == "" || p.Video == "h264"
-	slot := ""
-	if !copyVideo {
-		slot = "live-" + store.RandomToken(6)
-		if s.Sess != nil && s.Sess.Slots != nil {
-			if !s.Sess.Slots.Acquire(slot, cfg.MaxTranscodes) {
-				writeErr(w, 503, "The server is already converting as many videos as it’s allowed to")
-				return
-			}
-			defer s.Sess.Slots.Release(slot)
-		}
-	}
-	liveStreams.Lock()
-	if liveStreams.n >= maxLiveStreams {
-		liveStreams.Unlock()
-		writeErr(w, 503, "Too many live channels are playing")
+	rs, v, started, err := s.joinRestream(ch.ID, st, p)
+	switch {
+	case errors.Is(err, errTooManyLive), errors.Is(err, errNoSlot):
+		writeErr(w, 503, err.Error())
+		return
+	case err != nil:
+		writeErr(w, 500, err.Error())
 		return
 	}
-	liveStreams.n++
-	liveStreams.Unlock()
-	defer func() { liveStreams.Lock(); liveStreams.n--; liveStreams.Unlock() }()
-
-	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, inputArgs(st)...)
-	sel := "0:"
-	if p.Program >= 0 {
-		sel = fmt.Sprintf("0:p:%d:", p.Program)
-	}
-	if p.Video != "" {
-		args = append(args, "-map", sel+"v:0")
-	}
-	if p.Audio != "" {
-		args = append(args, "-map", sel+"a:0")
-	}
-	args = append(args, "-sn", "-dn")
-	if copyVideo {
-		// Joining a live stream starts at a keyframe, but with open GOPs
-		// the B-frames after it may show before it and lean on the GOP
-		// before, which was never sent. Chrome skips them; macOS's decoder
-		// (Firefox, Safari) fails the whole stream. Drop them: only at the
-		// start, so a provider whose timestamps jump back later loses nothing.
-		args = append(args, "-c:v", "copy", "-bsf:v", "noise=drop='lt(pts,startpts)*lt(n,30)'")
-	} else {
-		h := p.Height
-		if cfg.MaxTranscodeHeight > 0 && (h <= 0 || h > cfg.MaxTranscodeHeight) {
-			h = cfg.MaxTranscodeHeight
-		}
-		if h > 0 {
-			args = append(args, "-vf", fmt.Sprintf("scale=-2:'min(%d,ih)',format=yuv420p", h))
-		}
-		if cfg.VideoEncoder == "h264_v4l2m2m" && s.FF.V4L2Device {
-			args = append(args, "-c:v", "h264_v4l2m2m", "-b:v", "4000k", "-g", "50", "-bf", "0", "-num_capture_buffers", "32")
-		} else {
-			args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "5000k", "-bufsize", "10000k", "-g", "50", "-sc_threshold", "0")
-		}
-	}
-	if p.Audio != "" {
-		if p.Audio == "aac" {
-			// MPEG-TS carries AAC with ADTS headers, which MP4 can't hold.
-			args = append(args, "-c:a", "copy", "-bsf:a", "aac_adtstoasc")
-		} else {
-			args = append(args, "-c:a", "aac", "-ac", "2", "-b:a", "160k")
-		}
-	}
-	// delay_moov: the header waits for the first packets, so it carries
-	// the AAC config that aac_adtstoasc only learns from them. Without it
-	// the header has none: Chrome guesses, Firefox plays no sound.
-	args = append(args, "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof+delay_moov", "-frag_duration", "2000000", "pipe:1")
-
+	// Leaving closes v.ch, which ends the copy into ffmpeg below.
+	defer rs.leave(v)
+	// This player's copy: the restream's MPEG-TS in, MP4 out. It starts
+	// while a new channel connects: ffmpeg takes a moment to start too.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.FF.Path, args...)
+	cmd := exec.CommandContext(ctx, s.FF.Path, viewerArgs(p)...)
 	var stderr lockedBuffer
 	cmd.Stderr = &stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -368,16 +366,49 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if cfg.FFmpegNice > 0 {
-		proc.Nice(cmd.Process.Pid, cfg.FFmpegNice)
+	go func() {
+		// Until the restream ends, this viewer leaves, or ffmpeg stops
+		// reading; then ffmpeg gets end of input.
+		defer in.Close()
+		defer rs.leave(v)
+		for b := range v.ch {
+			_, err := in.Write(b)
+			rs.took(v, len(b))
+			if err != nil {
+				return
+			}
+		}
+	}()
+	// A channel starting up: wait for its first output, or why it failed.
+	select {
+	case <-rs.ready:
+	case <-r.Context().Done():
+	}
+	if rs.err != nil || r.Context().Err() != nil {
+		cancel()
+		_ = cmd.Wait()
+		if rs.err == nil {
+			return // the player left
+		}
+		if started && p.cached {
+			forgetProbe(st)
+			if !last && r.Context().Err() == nil {
+				return true
+			}
+		}
+		writeErr(w, 502, "The stream stopped: "+rs.err.Error())
+		return
 	}
 	method := "video copied"
-	if !copyVideo {
+	if rs.convert {
 		method = "video converted from " + p.Video
+	}
+	if n := rs.count(); n > 1 {
+		method += fmt.Sprintf(", shared with %d others", n-1)
 	}
 	s.Log.Infof("Live TV: %s watching %s (%s)", userOf(r).Name, st.Name, method)
 	start := time.Now()
-	ls := &liveSend{user: userOf(r).ID, channel: ch.ID, start: start, probe: p, convert: !copyVideo, stderr: &stderr}
+	ls := &liveSend{user: userOf(r).ID, channel: ch.ID, start: start, probe: p, convert: rs.convert, stderr: &stderr, ingest: &rs.stderr}
 	key := liveKey(ls.user, ch.ID, r.URL.Query().Get("t"))
 	liveSends.Lock()
 	liveSends.m[key] = ls
@@ -398,9 +429,9 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 	if n == 0 {
 		cancel()
 		_ = cmd.Wait()
-		msg := strings.TrimSpace(lastLine(stderr.String()))
-		if msg == "" && rerr != nil {
-			msg = rerr.Error()
+		msg := ffmpegMsg(lastLine(stderr.String()), nil)
+		if msg == "" {
+			msg = ffmpegMsg(lastLine(rs.stderr.String()), rerr)
 		}
 		writeErr(w, 502, "The stream stopped: "+msg)
 		return
@@ -426,8 +457,9 @@ func (s *Server) tvStream(w http.ResponseWriter, r *http.Request) {
 	cancel()
 	_ = cmd.Wait()
 	if msg := strings.TrimSpace(lastLine(stderr.String())); msg != "" && !stopped {
-		s.Log.Warnf("Live TV: %s ended: %s", st.Name, msg)
+		s.Log.Warnf("Live TV: %s ended for %s: %s", st.Name, userOf(r).Name, msg)
 	}
+	return false
 }
 
 // liveSend is a live channel being sent to a player, for its stats.
@@ -438,7 +470,8 @@ type liveSend struct {
 	probe   streamProbe
 	convert bool
 	bytes   atomic.Int64
-	stderr  *lockedBuffer
+	stderr  *lockedBuffer // this player's remux
+	ingest  *lockedBuffer // the channel's fetch, shared
 }
 
 // liveSends are the streams being sent, by liveKey: the player's request
@@ -479,13 +512,8 @@ func (l *lockedBuffer) String() string {
 // does with it, and how much it has sent. Without a stream being sent, the
 // probe alone.
 func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
-	ch, ok, err := s.TV.Channel(r.PathValue("id"))
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if !ok || ch.Stream == nil {
-		writeErr(w, 404, "no such live channel")
+	ch, ok := s.streamChannel(w, r)
+	if !ok {
 		return
 	}
 	out := map[string]any{"host": streamHost(ch.Stream.URL), "playing": false}
@@ -499,10 +527,13 @@ func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
 		out["bytes"] = ls.bytes.Load()
 		out["seconds"] = time.Since(ls.start).Seconds()
 		out["convert"] = ls.convert
-		if msg := strings.TrimSpace(lastLine(ls.stderr.String())); msg != "" {
+		if msg := strings.TrimSpace(lastLine(ls.ingest.String())); msg != "" {
+			out["warning"] = msg
+		} else if msg := strings.TrimSpace(lastLine(ls.stderr.String())); msg != "" {
 			out["warning"] = msg
 		}
 	} else {
+		var err error
 		if p, err = s.probeStream(r.Context(), *ch.Stream); err != nil {
 			writeErr(w, 502, "Couldn’t open the stream: "+err.Error())
 			return
@@ -511,6 +542,7 @@ func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	out["video"], out["audio"], out["width"], out["height"] = p.Video, p.Audio, p.Width, p.Height
 	out["videoProfile"], out["audioProfile"], out["fps"], out["interlaced"] = p.VideoProfile, p.AudioProfile, p.FPS, p.Interlaced
+	out["hdr"], out["dvProfile"] = p.HDR, p.DVProfile
 	out["sampleRate"], out["channels"], out["bitrate"] = p.SampleRate, p.Channels, p.Bitrate
 	writeJSON(w, out)
 }
@@ -537,6 +569,9 @@ func (s *Server) tvStreamProbe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Enter the stream’s http(s) address")
 		return
 	}
+	// A check is always fresh: an hours-old probe says nothing about
+	// whether the stream opens now.
+	forgetProbe(st)
 	p, err := s.probeStream(r.Context(), st)
 	if err != nil {
 		writeErr(w, 502, "Couldn’t open the stream: "+err.Error())
@@ -550,10 +585,10 @@ func (s *Server) tvStreamProbe(w http.ResponseWriter, r *http.Request) {
 
 func checkStream(st store.TVStream) error {
 	if st.Name == "" {
-		return errBadChannel("Give the channel a name")
+		return userErr("Give the channel a name")
 	}
 	if !store.WebURL(st.URL) {
-		return errBadChannel("Enter the stream’s http(s) address")
+		return userErr("Enter the stream’s http(s) address")
 	}
 	return nil
 }
@@ -587,15 +622,11 @@ func (s *Server) tvStreamsAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	var saved string
 	_, err = s.St.UpdateConfig(func(c *store.Config) error {
-		order := []string{}
-		for _, o := range chs {
-			order = append(order, o.ID)
-		}
+		order := lineupIDs(chs)
 		for _, st := range in {
-			st.ID = store.RandomToken(4)
-			for slices.ContainsFunc(c.TVStreams, func(o store.TVStream) bool { return o.ID == st.ID }) {
-				st.ID = store.RandomToken(4)
-			}
+			st.ID = uniqueID(func(id string) bool {
+				return slices.ContainsFunc(c.TVStreams, func(o store.TVStream) bool { return o.ID == id })
+			})
 			if saved == "" {
 				saved = "stream-" + st.ID
 			}
@@ -729,6 +760,9 @@ func (s *Server) tvUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	// The server's 30 s ReadTimeout is for ordinary requests; a guide of
+	// up to 256 MB over a slow uplink takes longer.
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
 	name := store.RandomToken(8) + "." + ext
 	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -811,7 +845,7 @@ func (s *Server) tvSourceChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	group := r.URL.Query().Get("group")
 	groupSet := map[string]bool{}
-	out := []tv.PlaylistEntry{}
+	out := []playlistEntryView{}
 	matched := 0
 	for _, e := range entries {
 		for _, g := range strings.Split(e.Group, ";") {
@@ -828,7 +862,7 @@ func (s *Server) tvSourceChannels(w http.ResponseWriter, r *http.Request) {
 		}
 		matched++
 		if len(out) < limit {
-			out = append(out, e)
+			out = append(out, playlistEntryView{e, logoSrc(e.Logo)})
 		}
 	}
 	groups := make([]string, 0, len(groupSet))
@@ -837,6 +871,13 @@ func (s *Server) tvSourceChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(groups)
 	writeJSON(w, map[string]any{"total": len(entries), "matched": matched, "channels": out, "groups": groups})
+}
+
+// playlistEntryView is a playlist's channel with the same-origin URL of its
+// logo (logo itself stays the playlist's, to save with the channel).
+type playlistEntryView struct {
+	tv.PlaylistEntry
+	LogoSrc string `json:"logoSrc,omitempty"`
 }
 
 func allIn(words []string, s string) bool {

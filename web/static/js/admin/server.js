@@ -1,9 +1,9 @@
 // Server settings pages: General, Network, Transcoding, Metadata, Previews & intros, Sonarr & Radarr.
 
-import { h, toast, confirmDialog, run } from '../ui.js';
+import { h, toast, confirmDialog, run, debounce, latest } from '../ui.js';
 import { api } from '../api.js';
 import { unmatchedModal } from './dashboard.js';
-import { heading, field, select, configForm } from './forms.js';
+import { heading, field, select, configForm, toggleRow } from './forms.js';
 
 // The webhook URL carries a secret token: offer a copy button, falling back
 // to selecting the text where the clipboard API is unavailable (plain http).
@@ -37,23 +37,23 @@ function arrRow(name, draft, urlKey, keyKey, missing) {
     btn.textContent = 'Reconnect';
     show(['Connected', h('span', { class: 'muted' }, ` · ${st.app || name} calls ${st.url}`)], 'good');
   };
-  let seq = 0;
+  const next = latest();
   const check = async () => {
-    const n = ++seq;
+    const signal = next();
     if (!ready()) { btn.disabled = true; btn.textContent = 'Connect'; show(missing); return; }
     btn.disabled = false;
     show('Checking…');
     try {
-      const st = await api(`/api/admin/arr/${app}/status`, { method: 'POST', body: body() });
-      if (n !== seq) return;
+      const st = await api(`/api/admin/arr/${app}/status`, { method: 'POST', body: body(), signal });
+      if (signal.aborted) return;
       if (st.connected) connected(st);
       else { btn.textContent = 'Connect'; show('Not connected'); }
     } catch (e) {
-      if (n === seq) show(`Can’t check ${name}: ${e.message}`, 'bad');
+      if (!signal.aborted) show(`Can’t check ${name}: ${e.message}`, 'bad');
     }
   };
   btn.onclick = () => run(btn, async () => {
-    ++seq;
+    next();
     show(`Connecting… ${name} is testing each address lex has`);
     try {
       const st = await api(`/api/admin/arr/${app}/connect`, { method: 'POST', body: body() });
@@ -87,7 +87,7 @@ export function arrPage() {
   return configForm(({ text, info, draft }) => {
     const radarr = arrRow('Radarr', draft, 'radarrUrl', 'radarrKey', 'Enter Radarr’s address and API key above');
     const sonarr = arrRow('Sonarr', draft, 'sonarrUrl', 'sonarrKey', 'Enter Sonarr’s address and API key above');
-    const later = (row) => { let t = 0; return () => { clearTimeout(t); t = setTimeout(row.recheck, 600); }; };
+    const later = (row) => debounce(() => row.recheck(), 600);
     return [h('div', { class: 'form-section', dataset: { searchSection: 'Sonarr & Radarr' } }, heading('Sonarr & Radarr', 'Connect them so lex rescans the moment they import, upgrade, rename or delete something, instead of waiting for the next scheduled scan. Radarr is also used as a keyless TMDB source for movies (matched by folder name).'),
       h('div', { class: 'form-grid', oninput: later(radarr) },
         field('Radarr URL', text('radarrUrl', { placeholder: 'http://127.0.0.1:7878' })),
@@ -126,7 +126,7 @@ export function transcodingSection() {
   let first = null;
   // With every method off nothing can play.
   const check = (d) => (!d.enableDirectPlay && !d.enableRemux && !d.enableTranscode ? ['Keep at least one playback method on', first] : null);
-  return configForm(({ draft, num, text, tg, bind, info }) => {
+  return configForm(({ draft, num, tg, info }) => {
     const encs = info.ffmpeg.encoders || [];
     const encOpts = [['libx264', `libx264 (software)${encs.includes('libx264') ? '' : ' (not available)'}`], ['h264_v4l2m2m', `h264_v4l2m2m (Raspberry Pi hardware)${encs.includes('h264_v4l2m2m') ? (info.ffmpeg.v4l2Device ? '' : ', no /dev/video11') : ', not in this ffmpeg'}`]];
     const direct = tg('enableDirectPlay', 'Direct Play', 'Send the original file untouched (range requests). Zero CPU.');
@@ -174,7 +174,7 @@ export async function metadataSection() {
       tg('enableTvmaze', 'Use TVmaze for shows (no key)')),
     h('div', { class: 'form-section' }, h('h2', null, 'Local'),
       tg('useLocalMetadata', 'Use local artwork & hints', 'poster.jpg / fanart.jpg / *-thumb.jpg, .plexmatch and .nfo ids.'),
-      tg('generateThumbs', 'Generate missing episode thumbnails', 'Grabs one frame with ffmpeg when no still is available (cached).')),
+      tg('generateThumbs', 'Generate missing thumbnails and artwork', 'Grabs one frame with ffmpeg for episodes without a still, and for titles without a poster or backdrop (cached).')),
     h('div', { class: 'form-section' }, heading('Subtitle downloads', 'Search and download subtitles from the player (Subtitles › Search online). Needs a free API key: create an account at opensubtitles.com, then Profile › API consumers › New consumer. Username and password are optional but raise the daily download limit.'),
       field('OpenSubtitles API key', text('openSubtitlesKey', { type: 'password', autocomplete: 'off' })),
       h('div', { class: 'form-grid' },
@@ -194,12 +194,44 @@ export async function metadataSection() {
   return h('div', { class: 'form' }, form, actions);
 }
 
+// The browser's time zone, offered when quiet hours are switched on: the
+// server often runs in UTC, which isn't what the admin means by "1 AM".
+const browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
+const zoneList = () => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } };
+// The server has the last word (its own zone database), but most typos are
+// caught here, next to the field.
+const knownZone = (z) => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
+const quietCheck = (d, form) => {
+  if (!d.quietStart || !d.quietEnd) return ['Enter both quiet-hours times.', form.querySelector('input[type=time]:invalid')];
+  const tz = (d.quietTimezone || '').trim();
+  if (tz && !knownZone(tz)) return [`Unknown time zone "${tz}". Pick one from the list, like Europe/Berlin.`, form.querySelector('input[list=quiet-tz-list]')];
+  return null;
+};
+
+// Quiet hours: when the heavy background work below may run.
+function quietSection({ draft, text, tg }) {
+  const tz = text('quietTimezone', { list: 'quiet-tz-list', placeholder: browserZone() || 'Server time zone', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const on = toggleRow('Only during quiet hours', 'Seek previews and intro & credits detection wait for these hours. At any hour they still make way for playback. "Detect intros & credits now" skips the wait for quiet hours, not for playback.', !!draft.quietHours, (v) => {
+    draft.quietHours = v;
+    if (v && !draft.quietTimezone && browserZone()) { draft.quietTimezone = browserZone(); tz.value = draft.quietTimezone; }
+  });
+  return h('div', { class: 'form-section' }, heading('Quiet hours', 'Run heavy background work when nobody is likely to be watching. A window that ends earlier than it starts runs past midnight.'),
+    on,
+    h('div', { class: 'form-grid' },
+      field('From', text('quietStart', { type: 'time', required: true })),
+      field('Until', text('quietEnd', { type: 'time', required: true })),
+      field('Time zone', tz, 'Empty uses the server\'s time zone.')),
+    h('datalist', { id: 'quiet-tz-list' }, zoneList().map((z) => h('option', { value: z }))),
+    tg('quietWhenIdle', 'Also run when nobody is watching', 'Outside quiet hours, work also runs while nothing is playing, and stops as soon as someone starts.'));
+}
+
 // Seek previews and intro/credits detection: background work on the media
 // files themselves. Detect now runs at once, with the saved settings.
 export async function analysisSection() {
   const tasks = await api('/api/admin/tasks').catch(() => null);
   const introOK = tasks?.intro?.available !== false;
-  const form = await configForm(({ tg, num }) => [
+  const form = await configForm(({ draft, text, tg, num }) => [
+    quietSection({ draft, text, tg }),
     h('div', { class: 'form-section' }, heading('Seek previews', 'Thumbnails shown while hovering or dragging the seek bar. Generated in the background from keyframes only, at the lowest priority, and paused during playback (except for files in the SSD cache). About 1–3 MB per movie.'),
       tg('trickplayEnabled', 'Generate seek previews'),
       h('div', { class: 'form-grid' },
@@ -218,6 +250,6 @@ export async function analysisSection() {
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn', type: 'button', disabled: !introOK, 'aria-describedby': introOK ? null : 'intro-unavail', onclick: (e) => run(e.currentTarget, () => api('/api/admin/intro/scan', { method: 'POST' }), 'Intro & credits detection started') }, 'Detect intros & credits now')),
       introOK ? h('p', { class: 'help', style: { margin: 0 } }, 'Detect now uses the saved settings: save your changes first.') : h('div', { class: 'help', id: 'intro-unavail' }, 'Intro & credits detection is unavailable: this ffmpeg has no chromaprint support.')),
-  ]);
+  ], { check: (d) => quietCheck(d, form) });
   return form;
 }

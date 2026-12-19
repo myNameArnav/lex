@@ -10,6 +10,7 @@ import (
 )
 
 type Line struct {
+	Seq   uint64 `json:"seq"` // 1 for the first line logged, then counting up
 	Time  int64  `json:"t"`
 	Level string `json:"level"`
 	Msg   string `json:"msg"`
@@ -20,6 +21,7 @@ type Logger struct {
 	buf   []Line
 	next  int
 	full  bool
+	seq   uint64 // of the last line logged
 	debug bool
 }
 
@@ -32,7 +34,8 @@ func (l *Logger) add(level, format string, args ...any) {
 	ts := time.Now()
 	fmt.Fprintf(os.Stderr, "%s %-5s %s\n", ts.Format("2006-01-02 15:04:05"), level, msg)
 	l.mu.Lock()
-	l.buf[l.next] = Line{Time: ts.UnixMilli(), Level: level, Msg: msg}
+	l.seq++
+	l.buf[l.next] = Line{Seq: l.seq, Time: ts.UnixMilli(), Level: level, Msg: msg}
 	l.next = (l.next + 1) % len(l.buf)
 	if l.next == 0 {
 		l.full = true
@@ -59,4 +62,19 @@ func (l *Logger) Lines() []Line {
 	}
 	out = append(out, l.buf[:l.next]...)
 	return out
+}
+
+// Since returns the buffered lines logged after line seq, oldest first.
+// When seq is ahead of the newest line (this process started over since),
+// it returns them all.
+func (l *Logger) Since(seq uint64) []Line {
+	all := l.Lines()
+	if len(all) == 0 || seq > all[len(all)-1].Seq {
+		return all
+	}
+	i := len(all)
+	for i > 0 && all[i-1].Seq > seq {
+		i--
+	}
+	return all[i:]
 }

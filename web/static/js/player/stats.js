@@ -1,3 +1,4 @@
+import { startupLabel, startupRows } from './startup.js';
 // Stats for nerds: the panel's model (statsModel), drawing it and the
 // buffer graph, copying it, and turning it on and off.
 //
@@ -7,9 +8,84 @@
 
 import { fxLabel } from '../audio-fx.js';
 import { prefs } from '../prefs.js';
-import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock } from '../ui.js';
-import { secs, plural, copied } from './format.js';
+import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock, plural } from '../ui.js';
+import { secs, copied } from './format.js';
 import { diskLevel } from '../buffering.js';
+
+// The pure pieces statsModel and streamStatsModel share.
+
+// sectionList collects the panel's sections: sec(title) starts one,
+// sum(text) sets its one-line summary, r(...) adds a row to it.
+function sectionList() {
+  const list = [];
+  let rows;
+  return {
+    list,
+    sec: (title) => { rows = []; list.push({ title, rows, sum: '' }); },
+    sum: (text) => { list[list.length - 1].sum = text; },
+    r: (k, v, sub = '', lvl = '', full = '') => rows.push({ k, v, sub, lvl, full }),
+  };
+}
+
+// health: the share of frames dropped and its level (once there are enough
+// to judge), the worst of that and lvls, the status word and the header line.
+function health(cs, lvls) {
+  const dropPct = cs.totalFrames ? (cs.droppedFrames / cs.totalFrames) * 100 : 0;
+  const dropLvl = cs.totalFrames < 100 ? '' : dropPct > 5 ? 'bad' : dropPct > 1 ? 'warn' : '';
+  const all = [...lvls, dropLvl];
+  const lvl = all.includes('bad') ? 'bad' : all.includes('warn') ? 'warn' : '';
+  const status = cs.buffering ? 'Buffering' : lvl === 'bad' ? 'Error' : lvl === 'warn' ? 'Degraded' : 'Healthy';
+  return { dropPct, dropLvl, lvl, status, summary: `${status} · ${secs(cs.bufferAhead)} ahead · ${plural(cs.bufferEvents, 'stall')} · ${cs.droppedFrames} dropped` };
+}
+
+const stallsLvl = (cs) => (cs.buffering ? 'bad' : cs.bufferEvents ? 'warn' : '');
+const stallsRow = (r, cs) => r('Stalls', String(cs.bufferEvents), `${cs.bufferSeconds.toFixed(1)}s total${cs.buffering ? ' · buffering now' : ''}`, stallsLvl(cs));
+
+// The Video section's Decoded (once there is a picture) and Dropped rows.
+function frameRows(r, v, cs, { dropPct, dropLvl }) {
+  if (v.videoWidth) {
+    // object-fit: contain, so the picture is scaled by the tighter axis.
+    const scale = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight) * window.devicePixelRatio;
+    r('Decoded', `${v.videoWidth}x${v.videoHeight}`, `${Math.round(v.videoWidth * scale)}x${Math.round(v.videoHeight * scale)} on screen (${scale.toFixed(1)}x)`);
+  }
+  r('Dropped', plural(cs.droppedFrames, 'frame'), `${cs.totalFrames} decoded · ${dropPct.toFixed(2)}%`, dropLvl);
+}
+
+
+// MediaQueryList stays current when the window changes screens. Prefer the
+// video plane where available. A browser with neither query tells us nothing.
+let ranges;
+function displayHDR() {
+  if (!window.matchMedia) return null;
+  ranges ??= ['video-dynamic-range', 'dynamic-range'].map(feature => ({
+    high: window.matchMedia(`(${feature}: high)`),
+    standard: window.matchMedia(`(${feature}: standard)`),
+  }));
+  for (const { high, standard } of ranges) {
+    if (high.matches) return true;
+    if (standard.matches) return false;
+  }
+  return null;
+}
+
+function hdrSection({ sec, sum, r }, hdr, dvProfile) {
+  const capable = displayHDR();
+  if (!hdr && !capable) return;
+  const source = hdr || 'SDR';
+  const display = capable === null ? 'Unknown' : capable ? 'HDR capable' : 'SDR reported';
+  sec('HDR');
+  sum(`${source} source · ${capable === null ? 'Display unknown' : display}`);
+  const format = source === 'DV' ? 'Dolby Vision' : source.replace('DV+', 'Dolby Vision + ');
+  r('Source', format, dvProfile ? `Dolby Vision profile ${dvProfile}` : '');
+  r('Display', display, capable === null ? 'Browser doesn’t report HDR support.' : 'Browser reports capability only. Active HDR can’t be verified.');
+}
+
+// The Stalls and Dropped tiles, and the dropped-frames issue.
+const commonTiles = (cs, { dropPct, dropLvl }) => [
+  { k: 'Stalls', v: String(cs.bufferEvents), sub: `${cs.bufferSeconds.toFixed(1)}s total`, lvl: stallsLvl(cs) },
+  { k: 'Dropped', v: `${dropPct.toFixed(dropPct && dropPct < 1 ? 2 : 0)}%`, sub: plural(cs.droppedFrames, 'frame'), lvl: dropLvl },
+];
+const dropIssue = ({ dropPct, dropLvl }) => ({ lvl: dropLvl, text: `This device drops ${dropPct.toFixed(1)}% of frames: it is struggling to decode or draw the video.` });
 
 export const stats = {
   toggleStats() {
@@ -137,17 +213,12 @@ export const stats = {
     const es = this.engine ? this.engine.stats() : null;
     const j = this.lastJob;
     const t = v.currentTime, d = this.duration(), method = METHOD_LABEL[p.method];
-    const sections = [];
-    let rows;
-    const sec = (title) => { rows = []; sections.push({ title, rows, sum: '' }); };
-    const sum = (text) => { sections[sections.length - 1].sum = text; };
-    const r = (k, val, sub = '', lvl = '', full = '') => rows.push({ k, v: val, sub, lvl, full });
+    const panel = sectionList();
+    const { list: sections, sec, sum, r } = panel;
 
     // Health. A short buffer is fine once the rest of the file is in it.
     const needMore = d - t - cs.bufferAhead > 1;
     const bufLvl = cs.buffering ? 'bad' : needMore && cs.bufferAhead < (es ? Math.min(30, es.target / 2) : 10) ? 'warn' : '';
-    const dropPct = cs.totalFrames ? (cs.droppedFrames / cs.totalFrames) * 100 : 0;
-    const dropLvl = cs.totalFrames < 100 ? '' : dropPct > 5 ? 'bad' : dropPct > 1 ? 'warn' : '';
     // ffmpeg reports progress only once a second and not at all while the
     // client's full buffer blocks it; what the browser holds was produced too.
     const done = j ? Math.max(j.outTime || 0, es ? es.ranges.reduce((m, [s, e]) => (s <= t + 1 ? Math.max(m, e) : m), 0) : 0) : 0;
@@ -158,10 +229,7 @@ export const stats = {
     const diskLvl = fileRoute ? diskLevel({ diskWait: this.diskWait, needKbps: p.bitrate, bandwidth: this.arrivalRate(),
       rate: v.playbackRate || 1, struggling: cs.buffering || !!bufLvl }) : '';
     const hostLvl = this.host.length ? 'warn' : '';
-    const lvls = [bufLvl, dropLvl, jobLvl, diskLvl, hostLvl];
-    const lvl = lvls.includes('bad') ? 'bad' : lvls.includes('warn') ? 'warn' : '';
-    const status = cs.buffering ? 'Buffering' : lvl === 'bad' ? 'Error' : lvl === 'warn' ? 'Degraded' : 'Healthy';
-    const summary = `${status} · ${secs(cs.bufferAhead)} ahead · ${plural(cs.bufferEvents, 'stall')} · ${cs.droppedFrames} dropped`;
+    const hl = health(cs, [bufLvl, jobLvl, diskLvl, hostLvl]), { lvl, status, summary, dropLvl } = hl;
 
     sec('Playback');
     sum(`${method} · ${fmtTime(t)} / ${fmtTime(d)}`);
@@ -173,6 +241,13 @@ export const stats = {
     }
     r('Container', `${(f.name || '').split('.').pop()} → ${p.hls ? 'HLS' : p.method === 'direct' ? 'original file' : 'fragmented MP4'}`,
       p.hls ? p.mime : p.method === 'direct' ? 'range requests' : p.clientRemux ? 'remuxed in the browser · MSE' : 'MSE');
+
+    const startup = this.startup?.result;
+    if (startup) {
+      sec('Startup');
+      sum(startupLabel(startup));
+      for (const [name, value, delta] of startupRows(startup)) r(name, value, delta);
+    }
 
     sec('Buffer & network');
     if (es) {
@@ -194,7 +269,7 @@ export const stats = {
     r('Server rate', fmtBitrate(this.serverRate * 8));
     const cause = cs.bufferEvents || cs.buffering ? this.bufferCause() : null;
     if (cause) r('Likely cause', ({ network: 'data arrives too slowly', disk: 'server disk too slow', cpu: 'server CPU maxed out', memory: 'server short of memory', throttled: 'server throttled' })[cause.kind] || 'server converts too slowly', cause.hint, 'warn', `${cause.text} ${cause.hint}`.trim());
-    r('Stalls', String(cs.bufferEvents), `${cs.bufferSeconds.toFixed(1)}s total${cs.buffering ? ' · buffering now' : ''}`, cs.buffering ? 'bad' : cs.bufferEvents ? 'warn' : '');
+    stallsRow(r, cs);
     r('Read from', this.cached ? 'SSD cache' : 'library disk');
     if (fileRoute) r('Disk wait', `${Math.round(this.diskWait * 100)}%`, `of serving time spent reading the file${!diskLvl && this.diskWait >= 0.3 ? ' · reads keep up' : ''}`, diskLvl);
     const ld = this.load;
@@ -207,15 +282,11 @@ export const stats = {
     sec('Video');
     if (vs) sum(`${vs.codec.toUpperCase()} ${vs.height}p → ${p.videoOut && / \(copy\)$/.test(p.videoOut) ? 'copied' : (p.videoOut || '?')}`);
     if (vs) r('Source', `${vs.codec.toUpperCase()} ${vs.profile || ''} ${vs.width}x${vs.height}`.replace(/\s+/g, ' '),
-      `${vs.frameRate ? vs.frameRate.toFixed(3).replace(/\.?0+$/, '') + 'fps · ' : ''}${vs.bitDepth || 8}-bit ${vs.hdr || 'SDR'}`);
+      `${vs.frameRate ? vs.frameRate.toFixed(3).replace(/\.?0+$/, '') + ' fps · ' : ''}${vs.bitDepth || 8}-bit ${vs.hdr || 'SDR'}`);
     r('Output', copied(p.videoOut));
     if (p.method !== 'direct' && p.mime) r('MIME', p.mime, '', '', p.mime);
-    if (v.videoWidth) {
-      // object-fit: contain, so the picture is scaled by the tighter axis.
-      const scale = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight) * window.devicePixelRatio;
-      r('Decoded', `${v.videoWidth}x${v.videoHeight}`, `${Math.round(v.videoWidth * scale)}x${Math.round(v.videoHeight * scale)} on screen (${scale.toFixed(1)}x)`);
-    }
-    r('Dropped', plural(cs.droppedFrames, 'frame'), `${cs.totalFrames} decoded · ${dropPct.toFixed(2)}%`, dropLvl);
+    frameRows(r, v, cs, hl);
+    if (vs || f.hdr || f.vcodec) hdrSection(panel, vs?.hdr || f.hdr, vs?.dvProfile);
 
     sec('Audio');
     if (as) sum(`${as.codec.toUpperCase()} ${channelName(as.channels)} → ${p.audioOut && / \(copy\)$/.test(p.audioOut) ? 'copied' : (p.audioOut || 'none')}`);
@@ -239,8 +310,7 @@ export const stats = {
       { k: 'Buffer', v: secs(cs.bufferAhead), sub: es ? `of ${secs(es.target)}` : 'ahead', lvl: bufLvl },
       es ? { k: 'Download', v: es.throttled ? 'paused' : es.fetching ? fmtBitrate(es.bandwidth) : 'idle', sub: es.throttled ? 'buffer full' : fmtBytes(es.bytes) }
         : { k: 'Server rate', v: fmtBitrate(this.serverRate * 8), sub: 'to this player' },
-      { k: 'Stalls', v: String(cs.bufferEvents), sub: `${cs.bufferSeconds.toFixed(1)}s total`, lvl: cs.buffering ? 'bad' : cs.bufferEvents ? 'warn' : '' },
-      { k: 'Dropped', v: `${dropPct.toFixed(dropPct && dropPct < 1 ? 2 : 0)}%`, sub: plural(cs.droppedFrames, 'frame'), lvl: dropLvl },
+      ...commonTiles(cs, hl),
     ];
     // Whatever is wrong, in words, so nobody has to scan the rows for color.
     const issues = [];
@@ -248,7 +318,7 @@ export const stats = {
     if (cause) issues.push({ lvl: cs.buffering ? 'bad' : 'warn', text: `${cs.buffering ? 'Buffering' : 'Stalled'}: ${cause.text}${cause.hint ? ` ${cause.hint}` : ''}` });
     else if (cs.buffering) issues.push({ lvl: 'bad', text: 'Buffering: waiting for data.' });
     else if (bufLvl) issues.push({ lvl: bufLvl, text: 'The buffer is running low.' });
-    if (dropLvl) issues.push({ lvl: dropLvl, text: `This device drops ${dropPct.toFixed(1)}% of frames: it is struggling to decode or draw the video.` });
+    if (dropLvl) issues.push(dropIssue(hl));
     if (jobLvl === 'bad') issues.push({ lvl: 'bad', text: `The server's conversion failed: ${j.error}` });
     else if (jobLvl) issues.push({ lvl: 'warn', text: `The server converts slower than playback (${(j.speed || 0).toFixed(1)}x).` });
     for (const x of this.host) issues.push({ lvl: 'warn', text: x.text });
@@ -262,21 +332,13 @@ export const stats = {
   // server's answers come from pollStreamInfo.
   streamStatsModel(cs) {
     const live = this.live, v = this.video, si = this.streamInfo || {};
-    const sections = [];
-    let rows;
-    const sec = (title) => { rows = []; sections.push({ title, rows, sum: '' }); };
-    const sum = (text) => { sections[sections.length - 1].sum = text; };
-    const r = (k, val, sub = '', lvl = '', full = '') => rows.push({ k, v: val, sub, lvl, full });
+    const panel = sectionList();
+    const { list: sections, sec, sum, r } = panel;
     const name = (c) => ({ h264: 'H.264', hevc: 'HEVC', mpeg2video: 'MPEG-2', aac: 'AAC', mp2: 'MP2', ac3: 'AC-3', eac3: 'E-AC-3', mp3: 'MP3' })[c] || (c || '').toUpperCase();
 
     // A live buffer is a few seconds by nature: only nearly empty is a warning.
     const bufLvl = cs.buffering ? 'bad' : this.started && cs.bufferAhead < 1 ? 'warn' : '';
-    const dropPct = cs.totalFrames ? (cs.droppedFrames / cs.totalFrames) * 100 : 0;
-    const dropLvl = cs.totalFrames < 100 ? '' : dropPct > 5 ? 'bad' : dropPct > 1 ? 'warn' : '';
-    const lvls = [bufLvl, dropLvl];
-    const lvl = lvls.includes('bad') ? 'bad' : lvls.includes('warn') ? 'warn' : '';
-    const status = cs.buffering ? 'Buffering' : lvl === 'bad' ? 'Error' : lvl === 'warn' ? 'Degraded' : 'Healthy';
-    const summary = `${status} · ${secs(cs.bufferAhead)} ahead · ${plural(cs.bufferEvents, 'stall')} · ${cs.droppedFrames} dropped`;
+    const hl = health(cs, [bufLvl]), { lvl, status, summary, dropLvl } = hl;
     const playingFor = si.playing ? fmtTime(si.seconds) : '';
 
     sec('Channel');
@@ -286,6 +348,7 @@ export const stats = {
     if (si.host) r('From', si.host, 'through the server', '', si.host);
     r('Container', 'live stream → fragmented MP4', 'progressive, no seeking');
     if (playingFor) r('Playing for', playingFor);
+    if (v.playbackRate && v.playbackRate !== 1) r('Playback speed', v.playbackRate + '×');
 
     sec('Buffer & network');
     sum(`${secs(cs.bufferAhead)} ahead${si.rate ? ` · ${fmtBitrate(si.rate)}` : ''}`);
@@ -295,20 +358,17 @@ export const stats = {
     // the browser's buffer is full.
     if (si.playing) r('Server rate', si.rate ? fmtBitrate(si.rate) : 'idle', si.rate ? 'to this player, last few seconds' : 'the browser has enough for now');
     if (si.bytes != null) r('Sent', fmtBytes(si.bytes), si.seconds ? `average ${fmtBitrate((si.bytes * 8) / si.seconds)}` : '');
-    r('Stalls', String(cs.bufferEvents), `${cs.bufferSeconds.toFixed(1)}s total${cs.buffering ? ' · buffering now' : ''}`, cs.buffering ? 'bad' : cs.bufferEvents ? 'warn' : '');
+    stallsRow(r, cs);
 
     sec('Video');
     if (si.video) {
       sum(`${name(si.video)} ${si.height ? `${si.height}${si.interlaced ? 'i' : 'p'}` : ''} → ${si.convert ? 'converted' : 'copied'}`.replace(/\s+/g, ' '));
       r('Source', `${name(si.video)} ${si.videoProfile || ''} ${si.width && si.height ? `${si.width}x${si.height}` : ''}`.replace(/\s+/g, ' ').trim(),
-        [si.fps ? `${si.fps.toFixed(3).replace(/\.?0+$/, '')}fps` : '', si.interlaced ? 'interlaced' : ''].filter(Boolean).join(' · '));
+        [si.fps ? `${si.fps.toFixed(3).replace(/\.?0+$/, '')} fps` : '', si.interlaced ? 'interlaced' : ''].filter(Boolean).join(' · '));
       r('Output', si.convert ? 'H.264, converted on the server' : 'copied', si.convert ? 'takes server CPU' : '');
     } else if (si.audio) r('Source', 'none', 'audio only');
-    if (v.videoWidth) {
-      const scale = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight) * window.devicePixelRatio;
-      r('Decoded', `${v.videoWidth}x${v.videoHeight}`, `${Math.round(v.videoWidth * scale)}x${Math.round(v.videoHeight * scale)} on screen (${scale.toFixed(1)}x)`);
-    }
-    r('Dropped', plural(cs.droppedFrames, 'frame'), `${cs.totalFrames} decoded · ${dropPct.toFixed(2)}%`, dropLvl);
+    frameRows(r, v, cs, hl);
+    if (si.video) hdrSection(panel, si.hdr, si.dvProfile);
 
     sec('Audio');
     if (si.audio) {
@@ -329,13 +389,12 @@ export const stats = {
     const tiles = [
       { k: 'Buffer', v: secs(cs.bufferAhead), sub: 'ahead', lvl: bufLvl },
       { k: 'Server rate', v: si.rate ? fmtBitrate(si.rate) : si.playing ? 'idle' : '…', sub: si.bytes != null ? fmtBytes(si.bytes) : 'to this player' },
-      { k: 'Stalls', v: String(cs.bufferEvents), sub: `${cs.bufferSeconds.toFixed(1)}s total`, lvl: cs.buffering ? 'bad' : cs.bufferEvents ? 'warn' : '' },
-      { k: 'Dropped', v: `${dropPct.toFixed(dropPct && dropPct < 1 ? 2 : 0)}%`, sub: plural(cs.droppedFrames, 'frame'), lvl: dropLvl },
+      ...commonTiles(cs, hl),
     ];
     const issues = [];
     if (cs.buffering) issues.push({ lvl: 'bad', text: 'Buffering: waiting for the channel’s next pieces.' });
     else if (bufLvl) issues.push({ lvl: 'warn', text: 'The buffer is nearly empty: the channel arrives barely in time.' });
-    if (dropLvl) issues.push({ lvl: dropLvl, text: `This device drops ${dropPct.toFixed(1)}% of frames: it is struggling to decode or draw the video.` });
+    if (dropLvl) issues.push(dropIssue(hl));
     const method = `Live stream · ${si.convert ? 'video converted' : si.video ? 'video copied' : 'through the server'}`;
     return { lvl, status, summary, sections, es: null, tiles, issues, method, why: '' };
   },
@@ -372,7 +431,7 @@ export const stats = {
           prefs.set('statsOpen', [...now]);
           this.renderStats(this.clientStats());
         } }, h('span', { class: 'chev', html: icons.chevR }), h('span', { class: 't' }, sec.title), h('span', { class: 's' }));
-        el = { box: h('div', { class: 'ps-sec' }, btn, h('div', { id, class: 'ps-sec-b' })), btn };
+        el = { box: h('div', { class: sec.title === 'Startup' ? 'ps-sec ps-startup' : 'ps-sec' }, btn, h('div', { id, class: 'ps-sec-b' })), btn };
         this.statsSecs.set(sec.title, el);
       }
       const isOpen = open.has(sec.title);
@@ -435,6 +494,7 @@ export const stats = {
     const lines = [`lex playback stats · ${[...this.titleEl.children].map((c) => c.textContent).join(' · ')} · ${new Date().toISOString()}`, m.summary];
     for (const s of m.sections) {
       lines.push('', `[${s.title}]`);
+      if (s.title === 'Startup') lines.push(s.sum);
       for (const row of s.rows) lines.push(`${row.k}: ${row.full || row.v}${row.sub ? ` · ${row.sub}` : ''}`);
     }
     const text = lines.join('\n');

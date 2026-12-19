@@ -1,4 +1,4 @@
-// The player's two menus: Subtitles & audio, and Settings (quality,
+// The player's menus: Subtitles, Audio, and Settings (quality,
 // playback method, speed, chapters, versions, toggles), with their
 // sub-pages and arrow-key navigation.
 //
@@ -8,8 +8,8 @@
 
 import { state } from '../app.js';
 import { QUALITIES, prefs, qualityOptions } from '../prefs.js';
-import { SUB_STYLE_DEFAULTS, SUB_COLORS, SUB_SIZES, SUB_POSITIONS, subLabel, SUB_FONTS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES } from '../substyle.js';
-import { h, clear, icons, streamLabel, trackName, channelName, METHOD_LABEL, fmtBitrate, fmtTime, fmtBytes } from '../ui.js';
+import { SUB_STYLE_DEFAULTS, SUB_COLORS, SUB_SIZES, SUB_POSITIONS, SUB_POS, subPosPct, subPosLabel, snapSubPos, subLabel, SUB_FONTS, SUB_OPACITIES, SUB_BG_OPACITIES, SUB_EDGES } from '../substyle.js';
+import { h, clear, icons, motionOK, streamLabel, trackName, channelName, METHOD_LABEL, fmtBitrate, fmtTime, fmtBytes } from '../ui.js';
 import { versionLabel, rememberFile } from '../versions.js';
 import { SPEEDS } from './format.js';
 import { canRemoveSub } from './tracks.js';
@@ -22,7 +22,15 @@ export const menus = {
   closeMenu(restore = true) {
     if (!this.menu) return;
     const hadFocus = this.menu.contains(document.activeElement);
-    this.menu.remove();
+    // A short fade out (app.css: .p-menu.closing), none with reduced motion.
+    const el = this.menu;
+    if (motionOK() && el.isConnected) {
+      el.classList.add('closing');
+      el.inert = true;
+      const done = () => el.remove();
+      el.addEventListener('animationend', done, { once: true });
+      setTimeout(done, 200);
+    } else el.remove();
     this.menu = null; this.menuName = null; this.menuPage = null;
     const opener = this.menuOpener;
     this.menuOpener = null;
@@ -35,14 +43,17 @@ export const menus = {
     this.closeMenu(false);
     this.menuName = name;
     this.menuPage = null;
-    this.menuOpener = name === 'tracks' ? this.ccBtn : name === 'channels' ? this.chanBtn : this.gearBtn;
+    this.menuOpener = { tracks: this.ccBtn, audio: this.audioBtn, channels: this.chanBtn }[name] || this.gearBtn;
     this.menuOpener.setAttribute('aria-expanded', 'true');
-    this.menu = h('div', { class: 'p-menu', role: 'dialog', 'aria-label': name === 'tracks' ? 'Subtitles and audio' : name === 'channels' ? 'Channels' : 'Settings', onclick: (e) => e.stopPropagation() });
+    this.menu = h('div', { class: 'p-menu', role: 'dialog', 'aria-label': { tracks: 'Subtitles', audio: 'Audio', channels: 'Channels' }[name] || 'Settings', onclick: (e) => e.stopPropagation() });
     this.root.appendChild(this.menu);
+    // Use layout offsets so the opening scale doesn't skew the origin.
+    const trigger = this.menuOpener.getBoundingClientRect();
+    const x = trigger.left + trigger.width / 2 - this.root.getBoundingClientRect().left - this.menu.offsetLeft;
+    this.menu.style.transformOrigin = Math.max(0, Math.min(x, this.menu.offsetWidth)) + 'px 100%';
     this.renderMenu();
-    // Subtitles are what people change most: start on the chosen one; on
-    // the channel list, the channel playing.
-    (name !== 'settings' && this.menu.querySelector('.pm-col:last-child .pm-opt.on, .pm-chan.on') || this.menu.querySelector('.pm-row, .pm-opt'))?.focus();
+    // Start on the chosen track, or on the channel list, the channel playing.
+    (name !== 'settings' && this.menu.querySelector('.pm-list .pm-opt.on, .pm-chan.on') || this.menu.querySelector('.pm-row, .pm-opt'))?.focus();
     if (name === 'channels') this.loadChannelGuide();
     this.showUI(true);
   },
@@ -84,7 +95,7 @@ export const menus = {
     const active = m.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
     const key = active?.dataset.key;
     clear(m);
-    m.classList.remove('pm-wide');
+    m.classList.remove('pm-wide', 'peek');
     this.fillMenu(m);
     let target = null;
     if (opts && 'from' in opts) target = this.menuPage ? m.querySelector('.pm-back') : m.querySelector(`[data-key="${opts.from}"]`) || m.querySelector('.pm-row');
@@ -132,6 +143,40 @@ export const menus = {
           h('button', { class: 'pm-step pm-zero', 'data-key': 'step-zero', title: 'Reset', 'aria-label': `Reset subtitle timing (now ${fmt})`, onclick: () => this.setSubOffset(0) }, fmt),
           step(0.1), step(0.5)));
     };
+    // A native range slider (arrow keys and screen readers work as usual) with
+    // its value in words; set runs on every move, snap adjusts a pointer drag.
+    // While adjusting a slider, the rest of the menu fades on small screens so the
+    // subtitles behind it show.
+    /** @param {string} label @param {{ min: number, max: number, value: number, text: (v: number) => string, set: (v: number) => void, snap?: (v: number) => number, ticks: number[] }} o */
+    const slider = (label, { min, max, value, text, set, snap, ticks }) => {
+      const out = h('span', { class: 'pm-val' }, text(value));
+      let dragging = false;
+      const input = h('input', { type: 'range', class: 'pm-range', min, max, step: 1, value, 'data-key': `range-${label}`, 'aria-label': `Subtitle ${label.toLowerCase()}`, 'aria-valuetext': text(value) });
+      const row = h('div', { class: 'pm-row pm-stepper pm-timing pm-slider' }, h('span', { class: 'pm-label' }, label, out), input,
+        h('div', { class: 'pm-ticks', 'aria-hidden': 'true' }, ticks.map((t) => h('i', { style: { left: `${((t - min) / (max - min)) * 100}%` } }))));
+      let timer = 0;
+      const peek = () => { clearTimeout(timer); m.classList.add('peek'); row.classList.add('live'); };
+      const end = () => {
+        clearTimeout(timer);
+        dragging = false;
+        if (row.parentElement === m) m.classList.remove('peek');
+        row.classList.remove('live');
+      };
+      input.addEventListener('pointerdown', () => { dragging = true; peek(); });
+      for (const ev of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(ev, end);
+      input.addEventListener('input', () => {
+        // Native keyboard and assistive input have no pointerup. Match the
+        // sample caption's lifetime and restart it on each adjustment.
+        if (!dragging) { peek(); timer = setTimeout(end, 1500); }
+        const v = dragging && snap ? snap(+input.value) : +input.value;
+        input.value = String(v);
+        out.textContent = text(v);
+        input.setAttribute('aria-valuetext', text(v));
+        set(v);
+        this.previewSubs();
+      });
+      return row;
+    };
     const subs = this.file.subtitles || [];
     // Below 900px the menu spans the subtitles: close it so the change shows.
     const styled = (back = null) => (matchMedia('(max-width: 900px)').matches ? this.closeMenu() : this.openPage(back));
@@ -145,6 +190,8 @@ export const menus = {
     const colors = SUB_COLORS.map(([k, l]) => [k, l]);
 
     if (this.menuName === 'tracks') {
+      const cur = this.subById(this.subtitle);
+      const imageSub = cur && !cur.textSub;
       switch (this.menuPage) {
         case 'subs':
           return page('Subtitles', [
@@ -154,29 +201,24 @@ export const menus = {
             state.caps?.subtitleSearch !== false || subs.some((s) => s.downloaded && canRemoveSub(s))
               ? { label: 'Search online…', sub: 'OpenSubtitles.com', action: true, on: () => { this.closeMenu(); this.searchSubtitles(); } } : null,
           ].filter(Boolean));
-        case 'audio':
-          return page('Audio', auds.map((a) => ({ label: streamLabel(a), active: this.audio === a.index, on: () => { if (a.index !== this.audio) this.chooseAudio(a.index); this.closeMenu(); } })));
         case 'subopts': {
           // Everything about how subtitles look and line up, on one page.
           head('Subtitle settings');
-          const cur = this.subById(this.subtitle);
           if (cur && (cur.textSub || this.pgs)) m.append(timing());
           const sizes = SUB_SIZES.map(([k]) => k), si = Math.max(0, sizes.indexOf(prefs.get('subSize')));
-          const setSize = (i) => { prefs.set('subSize', sizes[i]); this.applySubStyle(); this.renderMenu(); };
-          m.append(h('div', { class: 'pm-row pm-stepper', role: 'group', 'aria-label': 'Subtitle size' },
-            h('span', { class: 'pm-label' }, 'Size'),
-            h('div', { class: 'pm-seg pm-seg-step' },
-              h('button', { class: 'pm-step', 'data-key': 'size-down', 'aria-label': 'Smaller subtitles', disabled: si === 0, onclick: () => setSize(si - 1), html: icons.minus }),
-              h('span', { class: 'pm-seg-val', 'aria-live': 'polite' }, SUB_SIZES[si][1]),
-              h('button', { class: 'pm-step', 'data-key': 'size-up', 'aria-label': 'Larger subtitles', disabled: si === sizes.length - 1, onclick: () => setSize(si + 1), html: icons.plus }))));
-          m.append(h('div', { class: 'pm-row pm-stepper', role: 'group', 'aria-label': 'Subtitle position' },
-            h('span', { class: 'pm-label' }, 'Position'),
-            h('div', { class: 'pm-seg', role: 'radiogroup', 'aria-label': 'Subtitle position' }, SUB_POSITIONS.map(([k, l]) => h('button', {
-              class: `pm-step${prefs.get('subPos') === k ? ' on' : ''}`, role: 'radio', 'aria-checked': String(prefs.get('subPos') === k), 'data-key': `pos-${k}`,
-              onclick: () => { prefs.set('subPos', k); this.applySubStyle(); this.renderMenu(); },
-            }, l)))));
-          m.append(h('div', { class: 'pm-sep' }));
-          m.append(row('Style', styleCustom() ? 'Custom' : 'Default', 'style'));
+          m.append(slider('Size', {
+            min: 0, max: sizes.length - 1, value: si, text: (i) => String(SUB_SIZES[i][1]), ticks: sizes.map((_, i) => i),
+            set: (i) => { prefs.set('subSize', sizes[i]); this.applySubStyle(); },
+          }));
+          m.append(slider('Position', {
+            min: SUB_POS.min, max: SUB_POS.max, value: subPosPct(prefs.get('subPos')), text: subPosLabel, snap: snapSubPos,
+            ticks: SUB_POSITIONS.map(([p]) => p),
+            set: (v) => { prefs.set('subPos', v); this.applySubStyle(); },
+          }));
+          if (!imageSub) {
+            m.append(h('div', { class: 'pm-sep' }));
+            m.append(row('Style', styleCustom() ? 'Custom' : 'Default', 'style'));
+          }
           return;
         }
         case 'style': {
@@ -204,7 +246,6 @@ export const menus = {
             this.applySubStyle(); this.renderMenu();
           } }, h('span', { class: 'ck' }), h('span', { class: 'pm-opt-l' }, 'Reset style', h('small', null, 'Size and position stay'))));
           if (this.jassub) m.append(h('p', { class: 'pm-note' }, 'Styled (ASS) subtitles keep their own font.'));
-          else if (this.pgs) m.append(h('p', { class: 'pm-note' }, 'Image (PGS) subtitles can’t be restyled.'));
           return;
         }
         case 'sFont': return choose('Font', 'subFont', SUB_FONTS.map(([k, l]) => [k, l]));
@@ -215,49 +256,58 @@ export const menus = {
         case 'sEdge': return choose('Edge', 'subEdge', SUB_EDGES);
         case 'sEdgeColor': return choose('Edge color', 'subEdgeColor', colors);
       }
-      // Main page: the two track lists side by side, so a pick is one click.
-      // Sound effects sit under the audio list; how subtitles look and their
-      // timing are one row away.
-      const pick = (title, key, items, extra) => h('div', { class: 'pm-col' },
-        h('div', { class: 'pm-title' }, title),
-        h('div', { class: 'pm-list', role: 'radiogroup', 'aria-label': title }, items.map((it) => opt(it, 'radio'))),
-        extra);
-      const audLabel = (a) => ({ label: trackName(a), sub: [(a.codec || '').toUpperCase(), channelName(a.channels)].filter(Boolean).join(' '), key: `a-${a.index}` });
+      // Main page: the subtitle list, so a pick is one click; how subtitles
+      // look and their timing are one row away.
       const subLabel2 = (s) => ({ label: trackName(s) + (s.forced ? ' (Forced)' : '') + (s.hearingImpaired ? ' (SDH)' : ''),
         sub: [s.external ? 'External' : '', s.downloaded ? 'Downloaded' : '', !s.textSub && s.codec !== 'hdmv_pgs_subtitle' ? 'Burned in' : ''].filter(Boolean).join(' · '), key: `s-${s.index}` });
-      const fx = auds.length && this.fxAvailable() ? h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Sound' },
-        /** @type {[string, string, string, () => void][]} */ ([['nightMode', 'Night mode', 'Quiet parts louder, loud parts quieter', () => this.applyFx()],
-          ['voiceBoost', 'Boost voices', 'Clearer dialogue', () => { this.applyFx(); if (this.voiceNeedsReplan()) this.replan(); }]]).map(([k, l, tip, apply]) => h('button', {
-          class: `pm-chip${prefs.get(k) ? ' on' : ''}`, 'aria-pressed': String(!!prefs.get(k)), title: tip, 'data-key': `fx-${k}`,
-          onclick: () => { prefs.set(k, !prefs.get(k)); apply(); this.renderMenu(); },
-        }, h('span', { class: 'ck', html: prefs.get(k) ? icons.check : '' }), l))) : null;
-      const search = state.caps?.subtitleSearch !== false || subs.some((s) => s.downloaded && canRemoveSub(s))
-        ? h('button', { class: 'pm-opt pm-action', 'data-key': 'search', onclick: () => { this.closeMenu(); this.searchSubtitles(); } },
-          h('span', { class: 'ck', html: icons.search || '' }), h('span', { class: 'pm-opt-l' }, 'Search online…')) : null;
-      m.classList.add('pm-wide');
-      m.append(h('div', { class: 'pm-cols' },
-        auds.length ? pick('Audio', 'a', auds.map((a) => ({ ...audLabel(a), active: this.audio === a.index, on: () => { if (a.index !== this.audio) this.chooseAudio(a.index); this.closeMenu(); } })), fx) : null,
-        pick('Subtitles', 's', [
-          { label: 'Off', key: 's-off', active: this.subtitle < 0, on: () => { this.chooseSubtitle(-1); this.closeMenu(); } },
-          ...subs.map((s) => ({ ...subLabel2(s), active: this.subtitle === s.index, on: () => { this.chooseSubtitle(s.index); this.closeMenu(); } })),
-        ], search)));
+      m.append(h('div', { class: 'pm-title' }, 'Subtitles'));
+      m.append(h('div', { class: 'pm-list', role: 'radiogroup', 'aria-label': 'Subtitles' }, [
+        { label: 'Off', key: 's-off', active: this.subtitle < 0, on: () => { this.chooseSubtitle(-1); this.closeMenu(); } },
+        ...subs.map((s) => ({ ...subLabel2(s), active: this.subtitle === s.index, on: () => { this.chooseSubtitle(s.index); this.closeMenu(); } })),
+      ].map((it) => opt(it, 'radio'))));
+      if (state.caps?.subtitleSearch !== false || subs.some((s) => s.downloaded && canRemoveSub(s))) {
+        m.append(h('button', { class: 'pm-opt pm-action', 'data-key': 'search', onclick: () => { this.closeMenu(); this.searchSubtitles(); } },
+          h('span', { class: 'ck', html: icons.search || '' }), h('span', { class: 'pm-opt-l' }, 'Search online…')));
+      }
+      if (imageSub && this.plan?.burnSubs) return;
       m.append(h('div', { class: 'pm-sep' }));
       const off = this.subOffset || 0;
-      const summary = [off ? `${off > 0 ? '+' : ''}${off.toFixed(1)}s` : '', subLabel(SUB_SIZES, prefs.get('subSize')) || 'Medium', styleCustom() ? 'custom style' : ''].filter(Boolean).join(' · ');
+      const summary = [off ? `${off > 0 ? '+' : ''}${off.toFixed(1)}s` : '', subLabel(SUB_SIZES, prefs.get('subSize')) || 'Medium', !imageSub && styleCustom() ? 'custom style' : ''].filter(Boolean).join(' · ');
       m.append(row('Subtitle settings', summary, 'subopts'));
+      return;
+    }
+
+    if (this.menuName === 'audio') {
+      m.append(h('div', { class: 'pm-title' }, 'Audio'));
+      if (auds.length > 1) {
+        m.append(h('div', { class: 'pm-list', role: 'radiogroup', 'aria-label': 'Audio' }, auds.map((a) => opt({
+          label: trackName(a), sub: [(a.codec || '').toUpperCase(), channelName(a.channels)].filter(Boolean).join(' '), key: `a-${a.index}`,
+          active: this.audio === a.index, on: () => { if (a.index !== this.audio) this.chooseAudio(a.index); this.closeMenu(); },
+        }, 'radio'))));
+      }
+      if (auds.length && this.fxAvailable()) {
+        m.append(h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Sound' },
+          /** @type {[string, string, string, () => void][]} */ ([['nightMode', 'Night mode', 'Quiet parts louder, loud parts quieter', () => this.applyFx()],
+            ['voiceBoost', 'Boost voices', 'Clearer dialogue', () => { this.applyFx(); if (this.voiceNeedsReplan()) this.replan(); }]]).map(([k, l, tip, apply]) => h('button', {
+            class: `pm-chip${prefs.get(k) ? ' on' : ''}`, 'aria-pressed': String(!!prefs.get(k)), title: tip, 'data-key': `fx-${k}`,
+            onclick: () => { prefs.set(k, !prefs.get(k)); apply(); this.renderMenu(); },
+          }, h('span', { class: 'ck', html: prefs.get(k) ? icons.check : '' }), l))));
+      }
       return;
     }
 
     // settings
     const src = this.file?.info?.bitrate ? Math.round(this.file.info.bitrate / 1000) : 0;
+    // Transcoding off on the server: no Transcode method and no bitrate limits.
+    const transcode = state.caps?.transcode !== false;
     const modes = [
-      ['auto', 'Automatic', `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}, then ${METHOD_LABEL.transcode}`],
+      ['auto', 'Automatic', transcode ? `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}, then ${METHOD_LABEL.transcode}` : `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}`],
       ['direct', METHOD_LABEL.direct, 'Original file'],
       ['remux', METHOD_LABEL.remux, 'New container; video untouched'],
       ['transcode', METHOD_LABEL.transcode, 'Re-encode on the server'],
       ['hls', 'HLS', 'For AirPlay and older devices'],
     // HLS needs native support (Safari, iOS); elsewhere it only falls back.
-    ].filter(([k]) => k !== 'hls' || this.mode === 'hls' || this.nativeHls());
+    ].filter(([k]) => (k !== 'hls' || this.mode === 'hls' || this.nativeHls()) && (k !== 'transcode' || transcode));
     const upper = (t) => t.charAt(0).toUpperCase() + t.slice(1);
     // [pref, label, short name for the summary, apply]
     /** @type {() => [string, string, string, ((on: boolean) => void)?][]} */
@@ -306,7 +356,7 @@ export const menus = {
     if (this.casting) m.append(row('Cast device', this.castProfileLabel(), 'cast'));
     // The TV plays at normal speed (the Default Media Receiver has no speed control).
     else m.append(row('Speed', this.video.playbackRate === 1 ? 'Normal' : `${this.video.playbackRate}x`, 'speed'));
-    m.append(row('Quality', this.qualityLabel(this.quality), 'quality'));
+    if (transcode) m.append(row('Quality', this.qualityLabel(this.quality), 'quality'));
     const chaps = this.chapters();
     if (chaps.length > 1) m.append(row('Chapters', chaps[this.chapterAt(this.curTime(), chaps)]?.label || chaps[0].label, 'chapters'));
     if (this.files.length > 1) m.append(row('Version', versionLabel(this.files.find((f) => f.id === this.file.id) || this.file, this.files, { size: false }), 'version'));

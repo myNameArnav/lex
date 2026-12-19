@@ -118,9 +118,20 @@ var artworkClient = &http.Client{Timeout: 25 * time.Second, Transport: &http.Tra
 	IdleConnTimeout:     90 * time.Second,
 }}
 
-func publicArtworkIP(ip net.IP) bool {
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
+// cgnat is 100.64.0.0/10 (RFC 6598): carrier NAT and Tailscale addresses,
+// which net.IP counts as global but which reach other machines on the
+// tailnet or the ISP's network, so they're treated like private ones.
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+// PublicIP reports whether ip is on the public internet: not loopback,
+// link-local, multicast, private or carrier NAT. Server-side fetches of
+// URLs that users or providers supply may only reach these.
+func PublicIP(ip net.IP) bool {
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip)
 }
+
+// LANIP reports whether ip is a private (RFC 1918, ULA) or carrier NAT address.
+func LANIP(ip net.IP) bool { return ip.IsPrivate() || cgnat.Contains(ip) }
 
 func dialArtwork(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
@@ -135,7 +146,7 @@ func dialArtwork(ctx context.Context, network, address string) (net.Conn, error)
 		return nil, errors.New("artwork host has no addresses")
 	}
 	for _, ip := range ips {
-		if !publicArtworkIP(ip.IP) {
+		if !PublicIP(ip.IP) {
 			return nil, errors.New("artwork URL must use a public address")
 		}
 	}
@@ -221,7 +232,6 @@ func sleep(ctx context.Context, d time.Duration) {
 // ImageCache downloads remote artwork once and serves it from disk.
 type ImageCache struct {
 	Dir string
-	mu  sync.Mutex
 }
 
 func NewImageCache(dir string) *ImageCache {
@@ -229,17 +239,29 @@ func NewImageCache(dir string) *ImageCache {
 	return &ImageCache{Dir: dir}
 }
 
-// Fetch downloads url (if not cached) and returns a "cache:<name>" reference.
-func (c *ImageCache) Fetch(ctx context.Context, url string) (string, error) {
-	if url == "" {
-		return "", nil
-	}
+func imageName(url string) string {
 	h := sha1.Sum([]byte(url))
 	ext := strings.ToLower(filepath.Ext(strings.SplitN(url, "?", 2)[0]))
 	if ext != ".png" && ext != ".webp" {
 		ext = ".jpg"
 	}
-	name := hex.EncodeToString(h[:10]) + ext
+	return hex.EncodeToString(h[:10]) + ext
+}
+
+// CachedPath resolves remote artwork without starting a download.
+func (c *ImageCache) CachedPath(ref string) string {
+	if url, ok := strings.CutPrefix(ref, "url:"); ok {
+		return filepath.Join(c.Dir, imageName(url))
+	}
+	return c.Path(ref)
+}
+
+// Fetch downloads url (if not cached) and returns a "cache:<name>" reference.
+func (c *ImageCache) Fetch(ctx context.Context, url string) (string, error) {
+	if url == "" {
+		return "", nil
+	}
+	name := imageName(url)
 	dst := filepath.Join(c.Dir, name)
 	if _, err := os.Stat(dst); err == nil {
 		return "cache:" + name, nil
@@ -304,6 +326,13 @@ func (c *ImageCache) ThumbPath(itemID int64) string {
 // behind it was replaced; it's generated again on the next request.
 func (c *ImageCache) ForgetThumb(itemID int64) {
 	fsx.Remove(c.Dir, filepath.Base(c.ThumbPath(itemID)))
+	fsx.Remove(c.Dir, filepath.Base(c.FramePosterPath(itemID)))
+}
+
+// FramePosterPath is where the poster cropped from an item's generated
+// thumbnail goes (titles no provider has artwork for).
+func (c *ImageCache) FramePosterPath(itemID int64) string {
+	return filepath.Join(c.Dir, fmt.Sprintf("frameposter-%d.jpg", itemID))
 }
 
 // ExtraThumbPath is where the generated thumbnail of a local extra (a file,
@@ -320,7 +349,8 @@ func (c *ImageCache) ForgetExtraThumb(fileID int64) {
 // SweepThumbs removes generated thumbnails (and leftover temporary files)
 // of items that no longer exist. Files modified after cutoff are kept.
 func (c *ImageCache) SweepThumbs(items map[int64]bool, cutoff time.Time) (removed int) {
-	return c.sweep("thumb-", func(id int64) bool { return items[id] }, cutoff)
+	keep := func(id int64) bool { return items[id] }
+	return c.sweep("thumb-", keep, cutoff) + c.sweep("frameposter-", keep, cutoff)
 }
 
 // SweepExtraThumbs removes the thumbnails of extras that no longer exist.

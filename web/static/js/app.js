@@ -1,12 +1,22 @@
-import './theme.js'; // first: sets the theme before anything renders
-import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState } from './ui.js';
+import { applyTheme, applyFont } from './theme.js';
+import { prefs } from './prefs.js';
+import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
+import { compatRequest } from './caps.js';
+import { titlePrefetch } from './title-prefetch.js';
 import { api } from './api.js';
+import { offlineAccount, offlineSettings } from './offline-sync.js';
+import { installRecovery } from './recovery.js';
+import { opensPocket } from './play-links.js';
+import { connectionButton } from './connection.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
+import { transition, prepareMorph, morphPending, ink } from './motion.js';
+import { homeHistory } from './home-history.js';
 import { homeView } from './views/home.js';
-import { libraryView } from './views/library.js';
-import { watchlistView, favoritesView, collectionView, personView } from './views/lists.js';
-import { searchView } from './views/search.js';
+import { libraryView, earlyItemsPath } from './views/library.js';
+import { myListView, collectionView, personView } from './views/lists.js';
+import { playlistView } from './views/playlists.js';
+import { searchView, searchPath } from './views/search.js';
 import { itemView } from './views/title.js';
 import { tvView } from './views/tv.js';
 // admin.js imports this from here.
@@ -21,8 +31,11 @@ export { fixMatch } from './views/title.js';
 /** @type {{ me: User | null, caps: Partial<ServerCaps>, serverName: string, libraries: Library[], version: string, subsRemaining?: number | null }} */
 export const state = { me: null, caps: {}, serverName: 'lex', libraries: [], version: '' };
 const app = document.getElementById('app');
-let mainEl = null, navEl = null, searchInput = null;
+let mainEl = null, navEl = null, searchInput = null, myListBtn = null;
 let routeToken = 0;
+// A page still loading after SLOW_MS says so; after GIVE_UP_MS it stops
+// waiting and offers Try again.
+const SLOW_MS = 6000, GIVE_UP_MS = 20000;
 
 // ---------- boot ----------
 installShortcuts({
@@ -42,49 +55,89 @@ installShortcuts({
 // sign in again; signing in returns to the same route.
 window.addEventListener('lex:unauthorized', () => {
   if (!state.me) return;
+  titles.clear();
+  home.clear();
   state.me = null;
   routeToken++; // invalidates the current view, so its pollers and pending loads stop
   leaveGuard = null;
   document.querySelectorAll('dialog').forEach((d) => d.open && d.close());
   closePopupMenu();
   if (isPlayerOpen()) closePlayer();
+  prefs.disconnect();
   renderAuth(false, 'Your session ended. Sign in again to continue.');
 });
 
-// The service worker (sw.js) shows a "Can't reach your Lex server" page
-// instead of a browser error when the installed app opens offline. Browsers
-// only allow it in a secure context (HTTPS or localhost).
-if ('serviceWorker' in navigator && window.isSecureContext) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }, { once: true });
-}
+installRecovery(isPlayerOpen, toast);
 
 // What boot needs comes in one round trip instead of one after another: the
 // requests don't depend on each other, and on a remote link each costs as
 // much as the server takes to answer all of them. `early` holds the ones a
 // later step picks up (takeEarly) until the first view has asked for its own.
 const early = new Map();
+const titles = titlePrefetch(() => !!state.me && !isPlayerOpen(), compatRequest);
+const titleLink = target => target?.closest?.('a[href^="#/item/"]');
+document.addEventListener('pointerover', e => {
+  if (e.pointerType !== 'mouse') return;
+  const link = titleLink(e.target);
+  if (link && link !== titleLink(e.relatedTarget)) titles.schedule(link);
+});
+document.addEventListener('pointerout', e => {
+  if (titleLink(e.target) !== titleLink(e.relatedTarget)) titles.cancel();
+});
+document.addEventListener('focusin', e => {
+  const link = titleLink(e.target);
+  if (link?.matches(':focus-visible')) titles.schedule(link);
+});
+document.addEventListener('focusout', titles.cancel);
+window.addEventListener('pagehide', titles.clear);
+
 function fetchEarly(path) {
   const p = api(path);
   p.catch(() => {}); // whoever takes it handles the error
   early.set(path, p);
 }
-export function takeEarly(path) {
+export function takeEarly(path, signal) {
   const p = early.get(path);
   early.delete(path);
-  return p || api(path);
+  if (p) return p;
+  return api(path, { signal });
+}
+
+export function titleRequests(id, signal) {
+  const path = '/api/items/' + id;
+  const body = compatRequest();
+  const hit = titles.take(path, signal, body);
+  const details = () => takeEarly(path, signal);
+  const verdict = () => api(path + '/compat', { method: 'POST', body, signal });
+  return {
+    data: hit ? hit.result.then(value => value ?? details()) : details(),
+    compat: hit?.compat ? hit.compat.then(value => value ?? verdict()) : verdict(),
+  };
 }
 // earlyViewPath is the request the view at the current hash starts with.
 function earlyViewPath() {
-  const { parts } = parseHash();
+  const { parts, query } = parseHash();
   if (!parts.length) return '/api/home';
   if (parts[0] === 'item' && /^\d+$/.test(parts[1] || '')) return `/api/items/${+parts[1]}`;
+  if (parts[0] === 'library' && /^\d+$/.test(parts[1] || '')) return earlyItemsPath(+parts[1], query);
+  if (parts[0] === 'search' && (query.get('q') || '').trim()) return searchPath(query.get('q') || '');
   return null;
 }
 
-async function boot() {
+function signedIn(me) {
+  state.me = me.user;
+  state.caps = me.caps || {};
+  prefs.connect(me.user.id, me.prefs,
+    (userId, changes) => api('/api/me/prefs', { method: 'PATCH', body: { userId, changes }, keepalive: true, timeout: 10000 }),
+    (err) => toast(err.status === 409 ? 'Account changed. Reload before editing settings.' : 'Couldn’t sync preferences. Lex will retry next time.', 'error'));
+  applyTheme();
+  applyFont();
+}
+
+async function boot(autoRetry = true) {
   try {
-    const infoReq = api('/api/public/info');
-    const meReq = api('/api/me');
+    const infoReq = api('/api/public/info', { timeout: GIVE_UP_MS });
+    const meReq = api('/api/me', { timeout: GIVE_UP_MS });
     meReq.catch(() => {});
     fetchEarly('/api/libraries');
     const viewPath = earlyViewPath();
@@ -95,16 +148,18 @@ async function boot() {
     document.title = info.serverName;
     if (info.setupRequired) { early.clear(); return renderAuth(true); }
     const me = await meReq;
-    state.me = me.user;
-    state.caps = me.caps || {};
+    signedIn(me);
     await startApp();
   } catch (e) {
     early.clear();
     if (e.status === 401) return renderAuth(false);
     const down = e.status === 0 || e.status >= 502;
+    if (down && autoRetry) window.addEventListener('lex:reconnected', () => {
+      if (app.querySelector('[data-boot-retry]')) boot(false);
+    }, { once: true });
     clear(app).appendChild(h('main', { id: 'main' }, emptyState({
       title: down ? 'Can’t reach lex' : 'Couldn’t start lex', text: down ? 'It may be restarting. Try again in a moment.' : e.message, alert: true,
-      actions: [h('button', { class: 'btn primary', onclick: () => { clear(app).appendChild(spinner()); boot(); } }, 'Try again')],
+      actions: [h('button', { class: 'btn primary', dataset: { bootRetry: '1' }, onclick: () => { clear(app).appendChild(spinner()); boot(); } }, 'Try again')],
     })));
   }
 }
@@ -141,8 +196,7 @@ function renderAuth(setup, notice = '') {
     btn.disabled = true;
     try {
       const r = await api(setup ? '/api/setup' : '/api/auth/login', { method: 'POST', body: { name: name.value, password: pass.value } });
-      state.me = r.user;
-      state.caps = r.caps || {};
+      signedIn(r);
       await startApp();
       if (setup) location.hash = '#/settings/libraries';
     } catch (ex) {
@@ -164,8 +218,24 @@ function renderAuth(setup, notice = '') {
   name.focus();
 }
 
+// Pocket: the phone view that hands playback to a player app. It owns the
+// page while the hash is under #/pocket; leaving it reloads into the full app.
+const POCKET = '#/pocket';
+async function startPocket() {
+  const [m] = await Promise.all([import('./views/pocket.js'), loadStyle('pocket')]);
+  m.start(app, state);
+}
+
 async function startApp() {
+  offlineAccount(state.me.id);
   history.scrollRestoration = 'manual';
+  // Phones open Pocket instead of the home page, unless they chose the full
+  // app; anything else opens it only after choosing it from the user menu.
+  let stored = null;
+  try { stored = localStorage.getItem('lex.pocket'); } catch {}
+  const pocket = opensPocket(stored, navigator.userAgent);
+  if (pocket && (location.hash === '' || location.hash === '#/')) history.replaceState(history.state, '', POCKET);
+  if (location.hash.startsWith(POCKET)) return startPocket();
   // Reloaded with the player open: its entry is now a plain page entry.
   if (history.state?.lexPlayer) try { history.replaceState({ ...history.state, lexPlayer: false }, ''); } catch {}
   await loadLibraries();
@@ -183,12 +253,50 @@ async function startApp() {
     route();
   };
   settled = false;
-  route();
+  const first = route();
   // The first view has made its request by now; later ones fetch afresh.
   early.clear();
-  // Then fetch the player in the background, after what's on screen.
-  const warm = () => warmPlayer().catch(() => {});
-  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 3000 }); else setTimeout(warm, 1000);
+  warmPlayerLater(first);
+}
+
+// warmPlayerLater fetches the player in the background once what's on screen
+// has loaded (the page's load event and the first view, then that view's
+// visible images), so it doesn't compete with the posters on a slow link.
+// Pointing at or focusing a play button starts it at once.
+/** @param {Promise<unknown>} firstView */
+function warmPlayerLater(firstView) {
+  let started = false;
+  const warm = () => {
+    if (started) return;
+    started = true;
+    document.removeEventListener('pointerover', onIntent);
+    document.removeEventListener('focusin', onIntent);
+    warmPlayer().catch(() => {});
+  };
+  /** @param {Event} e */
+  const onIntent = (e) => {
+    if (e.target instanceof Element && e.target.closest('.btn.primary, .art')) warm();
+  };
+  document.addEventListener('pointerover', onIntent, { passive: true });
+  document.addEventListener('focusin', onIntent);
+  const visibleImagesDone = () => [...document.querySelectorAll('#main img')].every((/** @type {HTMLImageElement} */ i) => {
+    if (i.complete) return true;
+    const r = i.getBoundingClientRect();
+    return r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth;
+  });
+  const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(warm, { timeout: 3000 }) : setTimeout(warm, 500));
+  const loaded = document.readyState === 'complete' ? Promise.resolve() : new Promise((r) => window.addEventListener('load', r, { once: true }));
+  Promise.allSettled([loaded, firstView]).then(() => {
+    // Images still loading: look again until the visible ones are in (or 8 s
+    // have passed).
+    const until = Date.now() + 8000;
+    const check = () => {
+      if (started) return;
+      if (!visibleImagesDone() && Date.now() < until) { setTimeout(check, 250); return; }
+      idle();
+    };
+    check();
+  });
 }
 
 export async function loadLibraries() {
@@ -197,7 +305,8 @@ export async function loadLibraries() {
 }
 
 // ---------- shell ----------
-const narrow = matchMedia('(max-width: 520px)');
+// Up to tablet width the box is too narrow for the long placeholder.
+const narrow = matchMedia('(max-width: 900px)');
 // Shows q in the header's search box (the search page keeps the two in step).
 export function setSearchBox(q) { if (searchInput && searchInput.value.trim() !== q) searchInput.value = q; }
 const searchPlaceholder = () => { if (searchInput) searchInput.placeholder = narrow.matches ? 'Search' : 'Search movies & shows'; };
@@ -229,13 +338,17 @@ function renderShell() {
     }
   } });
   searchPlaceholder();
+  myListBtn = h('a', { class: 'btn icon ghost mylist-btn', href: '#/mylist', title: 'My list', 'aria-label': 'My list', html: icons.bookmark });
   const avatarBtn = h('button', { class: 'avatar', title: state.me.name, 'aria-label': `Account menu (${state.me.name})`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => userMenu(e.currentTarget) }, state.me.name.slice(0, 1).toUpperCase());
   const top = h('header', { class: 'topbar' },
     h('a', { class: 'logo', href: '#/', 'aria-label': `${state.serverName} home` }, h('img', { src: '/favicon.svg', alt: '', width: 28, height: 28 }), h('span', null, state.serverName)),
     navEl,
     h('div', { class: 'spacer' }),
-    h('div', { class: 'search-box', role: 'search' }, h('span', { html: icons.search }), searchInput, h('kbd', { class: 'search-kbd hide-mobile', title: 'Keyboard shortcuts: press ?' }, `${MOD} K`)),
+    // Taps beside the input (its touch hit area is taller than it) focus it.
+    h('div', { class: 'search-box', role: 'search', onclick: (e) => { if (e.target === e.currentTarget) searchInput.focus(); } }, h('span', { html: icons.search }), searchInput, h('kbd', { class: 'search-kbd hide-mobile', title: 'Keyboard shortcuts: press ?' }, `${MOD} K`)),
+    connectionButton(),
     state.me.isAdmin ? h('a', { class: 'btn icon ghost hide-mobile', href: '#/dashboard', title: 'Dashboard', html: icons.stats }) : null,
+    myListBtn,
     avatarBtn);
   mainEl = h('main', { id: 'main' });
   // The router owns the hash, so the skip link moves focus itself.
@@ -253,17 +366,25 @@ export function renderNav() {
   const sig = [state.caps.liveTv ? 'tv' : '', ...state.libraries.map((l) => `${l.id}\t${l.name}`)].join('\n');
   if (!navLinks.size || sig !== navSig) {
     navSig = sig;
-    navLinks = new Map(/** @type {[string, HTMLAnchorElement][]} */ ([['home', h('a', { href: '#/' }, 'Home')], ...(state.caps.liveTv ? [['tv', h('a', { href: '#/tv' }, 'Live TV')]] : []), ...state.libraries.map((l) => [l.id, h('a', { href: `#/library/${l.id}` }, l.name)])]));
+    navLinks = new Map(/** @type {[string, HTMLAnchorElement][]} */ ([['home', h('a', { href: '#/' }, 'Home')], ...(state.caps.liveTv ? [['tv', h('a', { href: '#/tv' }, 'Live TV')]] : []), ...state.libraries.map((l) => [l.id, h('a', { href: `#/library/${l.id}` }, l.name)]),
+      // Phones have no room for it in the row: the bookmark beside the avatar stands in.
+      ['mylist', h('a', { href: '#/mylist', class: 'nav-mylist' }, 'My list')]]));
     navEl.replaceChildren(...navLinks.values());
   }
   const cur = location.hash;
+  const onMyList = /^#\/(mylist|watchlist|favorites|playlists|playlist\/\d+)(\?|$)/.test(cur);
   let active = null;
   for (const [id, a] of navLinks) {
-    const on = id === 'home' ? cur === '' || cur === '#/' || cur.startsWith('#/?') : id === 'tv' ? cur === '#/tv' : cur === `#/library/${id}` || cur.startsWith(`#/library/${id}?`);
+    const on = id === 'home' ? cur === '' || cur === '#/' || cur.startsWith('#/?') : id === 'tv' ? cur === '#/tv' : id === 'mylist' ? onMyList : cur === `#/library/${id}` || cur.startsWith(`#/library/${id}?`);
     a.classList.toggle('active', on);
     if (on) { a.setAttribute('aria-current', 'page'); active = a; } else a.removeAttribute('aria-current');
   }
+  if (myListBtn) {
+    myListBtn.classList.toggle('active', onMyList);
+    if (onMyList) myListBtn.setAttribute('aria-current', 'page'); else myListBtn.removeAttribute('aria-current');
+  }
   if (active) centreNavLink(active, 0);
+  ink(navEl, 'topnav'); // the active pill slides
   navFade();
 }
 
@@ -314,15 +435,25 @@ function leaveSearch() {
   else location.hash = '#/';
 }
 
+// Browsers that can install lex as an app say so (beforeinstallprompt); the
+// account menu then offers "Install app" in place of the browser's own banner.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { installPrompt = null; });
+
 function userMenu(anchor) {
   /** @type {import('./ui.js').PopupItem[]} */
   const items = [
     { label: 'Watchlist', icon: 'bookmark', onClick: () => { location.hash = '#/watchlist'; } },
     { label: 'Favorites', icon: 'heart', onClick: () => { location.hash = '#/favorites'; } },
+    { label: 'Playlists', icon: 'listPlus', onClick: () => { location.hash = '#/playlists'; } },
     '-',
     { label: 'Settings', icon: 'gear', onClick: () => { location.hash = '#/settings'; } },
   ];
   if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
+  if (installPrompt) items.push({ label: 'Install app', icon: 'download', onClick: async () => { const p = installPrompt; installPrompt = null; await p.prompt(); } });
+  items.push({ label: 'Offline browsing', icon: 'download', onClick: offlineSettings });
+  items.push({ label: 'Phone view', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
   // Phones have no keyboard; iPads with one (or a trackpad) keep the entry.
   if (matchMedia('(any-pointer: fine)').matches) items.push({ label: 'Keyboard shortcuts', icon: 'keyboard', onClick: showShortcuts });
   items.push('-', { label: 'Sign out', icon: 'logout', onClick: signOut });
@@ -343,13 +474,6 @@ async function signOut() {
   leaveGuard = null;
   location.hash = '';
   location.reload();
-}
-
-function debounce(fn, ms) {
-  let t;
-  const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
-  d.cancel = () => clearTimeout(t);
-  return d;
 }
 
 // ---------- router ----------
@@ -377,11 +501,15 @@ const confirmDiscard = () => confirmDialog({ title: 'Discard changes?', message:
 let pendingFocusKey = null;
 export function focusAfterRoute(key) { pendingFocusKey = key; }
 
-let lastHash = '', shownHash = null, lastSection, settled = false, guarding = false, reverting = null;
+let routeAbort = null;
+let lastHash = '', shownHash = null, shownSection = null, lastSection, settled = false, guarding = false, reverting = null;
+// leaveShown runs the cleanups of the view on screen.
+let leaveShown = () => {};
 // Every routed history entry carries its position (state.idx), so a
 // cancelled leave guard can return to the entry it left instead of
 // rewriting the one it moved to.
 let histIdx = -1;
+const home = homeHistory();
 
 // replaceHash records in-page state in the address (e.g. the season tabs)
 // without routing. Use it instead of history.replaceState, so the entry
@@ -397,7 +525,9 @@ export function replaceHash(hash) {
 // scroll saved in the history entry (Back/Forward) or starts at the top, and
 // moves focus to the new page's h1. soft re-renders in place: no spinner,
 // same scroll and shelf positions, focus back on the same data-focus-key.
-// Views get ctx = { token, query, restore, isCurrent() }; restore is the saved
+// Views get ctx = { token, query, restore, isCurrent(), onLeave(fn) }; onLeave
+// registers a cleanup (timers, listeners) run once the view is replaced or
+// abandoned. restore is the saved
 // { y, shelves, loaded } (or null) so a view can load enough to reach it.
 export async function route({ soft = false } = {}) {
   if (!state.me) return;
@@ -435,12 +565,16 @@ export async function route({ soft = false } = {}) {
     }
   }
   leaveGuard = null;
+  const goingBack = !soft && history.state?.idx < histIdx;
   if (!soft) {
     const st = history.state;
     if (typeof st?.idx === 'number') histIdx = st.idx;
     else try { history.replaceState({ ...st, idx: ++histIdx }, ''); } catch {}
   }
   const token = ++routeToken;
+  // The view this replaces stops loading; this one stops at GIVE_UP_MS.
+  routeAbort?.abort();
+  const ac = routeAbort = new AbortController();
   leavingSearch = false;
   const { parts, query } = parseHash();
   const [section, id] = parts;
@@ -452,52 +586,99 @@ export async function route({ soft = false } = {}) {
   if (section !== 'search' && searchInput) searchInput.value = '';
   const restore = soft ? captureScroll() : history.state?.scroll || null;
   const active = /** @type {HTMLElement | null} */ (document.activeElement);
-  const focusKey = pendingFocusKey || (soft ? active?.dataset?.focusKey : null);
+  // Back/Forward: the card or link that left this page (see saveFocusKey).
+  // (A new entry has no state, so this is only ever Back/Forward or reload.)
+  const back = !soft ? history.state?.focus : null;
+  const focusKey = pendingFocusKey || (soft ? active?.dataset?.focusKey : back?.key);
   const focusWasInMain = mainEl.contains(active) && active !== mainEl;
   pendingFocusKey = null;
-  const ctx = { token, query, restore, isCurrent: () => token === routeToken };
+  /** @type {(() => void)[]} */
+  const cleanups = [];
+  const ctx = { token, query, restore, signal: ac.signal, isCurrent: () => token === routeToken, onLeave: (/** @type {() => void} */ fn) => { cleanups.push(fn); } };
+  const leave = () => { for (const fn of cleanups.splice(0)) try { fn(); } catch {} };
   // A view can stay up while the next one loads (Settings keeps its side
   // column and dims its page) instead of being swapped for a spinner.
   const shown = mainEl.firstElementChild;
   const kept = !soft && typeof shown?.pendingRoute === 'function' && shown.pendingRoute(section, id);
-  const spin = soft || kept ? 0 : setTimeout(() => { if (ctx.isCurrent()) clear(mainEl).appendChild(spinner()); }, 200);
+  let loading = null;
+  // A poster about to fly into its title page holds the old view a
+  // little longer before giving up on it for the spinner.
+  const spin = soft || kept ? 0 : setTimeout(() => { if (ctx.isCurrent()) clear(mainEl).appendChild(loading = spinner()); }, morphPending() ? 450 : 200);
+  const slow = setTimeout(() => { if (ctx.isCurrent()) loading?.slow(); }, SLOW_MS);
+  let giveUp = 0;
+  const timedOut = new Promise((_, reject) => {
+    giveUp = setTimeout(() => { ac.abort(); reject(Object.assign(new Error('lex took too long to answer'), { status: 0, code: 'timeout' })); }, GIVE_UP_MS);
+  });
   let view;
   try {
-    switch (section) {
-      case undefined: view = await homeView(ctx); break;
-      case 'library': view = await libraryView(ctx, +id); break;
-      case 'item': view = await itemView(ctx, +id); break;
-      case 'search': view = await searchView(ctx, query.get('q') || ''); break;
-      case 'watchlist': view = await watchlistView(); break;
-      case 'favorites': view = await favoritesView(); break;
-      case 'collection': view = await collectionView(ctx, +id); break;
-      case 'person': view = await personView(ctx, query.get('name') || ''); break;
-      case 'tv': view = await tvView(ctx); break;
-      case 'settings': { const m = await loadAdmin(); view = await m.settingsView(ctx, id || 'preferences'); break; }
-      case 'dashboard': { const m = await loadAdmin(); view = await m.dashboardView(ctx, id || 'live'); break; }
-      default: view = notFound();
-    }
+    view = await Promise.race([render(), timedOut]);
   } catch (e) {
+    // A soft refresh that times out keeps the page it would have refreshed.
+    if (soft && e.code === 'timeout' && ctx.isCurrent()) return;
     view = errorView(e, section);
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(giveUp);
   }
-  if (!ctx.isCurrent()) return;
+  async function render() {
+    switch (section) {
+      case undefined: {
+        const data = await home.load(histIdx, goingBack, ctx,
+          () => takeEarly('/api/home', ctx.signal),
+          fresh => refreshLater(ctx, 350, () => early.set('/api/home', Promise.resolve(fresh))));
+        return homeView(ctx, data);
+      }
+      case 'library': return libraryView(ctx, +id);
+      case 'item': return itemView(ctx, +id);
+      case 'search': return searchView(ctx, query.get('q') || '');
+      case 'mylist': return myListView(ctx);
+      case 'watchlist': case 'favorites': case 'playlists': return myListView(ctx, section);
+      case 'playlist': return playlistView(ctx, +id);
+      case 'collection': return collectionView(ctx, +id);
+      case 'person': return personView(ctx, query.get('name') || '');
+      case 'tv': return tvView(ctx);
+      case 'settings': { const m = await loadAdmin(); return m.settingsView(ctx, id || 'preferences'); }
+      case 'dashboard': { const m = await loadAdmin(); return m.dashboardView(ctx, id || 'live'); }
+      default: return notFound();
+    }
+  }
+  if (!ctx.isCurrent()) { leave(); return; }
   clearTimeout(spin);
-  mainEl.replaceChildren(view);
-  shownHash = location.hash;
-  const h1 = mainEl.querySelector('h1');
-  document.title = section && h1 ? `${h1.textContent.trim()} · ${state.serverName}` : state.serverName;
-  if (restore) restoreScroll(restore);
-  else window.scrollTo(0, 0);
-  const keyed = focusKey && [...mainEl.querySelectorAll('[data-focus-key]')].find((el) => el.dataset.focusKey === focusKey);
-  const busy = isPlayerOpen() || document.querySelector('dialog[open]');
-  if (keyed) keyed.focus({ preventScroll: true });
-  // Announce the new page by focusing its heading, except after typing in the
-  // search box, on first load and on soft refreshes that didn't lose focus.
-  else if (!busy && settled && !searchInput?.contains(document.activeElement) && (!soft || (focusWasInMain && !mainEl.contains(document.activeElement)))) {
-    if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); }
-    else focusMain();
-  }
-  settled = true;
+  // A real navigation with the old view still up swaps inside a view
+  // transition; a soft refresh, first load, or anything over the page (the
+  // player, a dialog) swaps at once.
+  const animate = !soft && settled && !loading && !isPlayerOpen() && !document.querySelector('dialog[open]');
+  const fromHero = animate && !!back?.key?.startsWith('card-') && !!mainEl.querySelector('.hero-poster');
+  const morph = animate ? prepareMorph(fromHero) : null;
+  let unname = null;
+  const show = () => {
+    leaveShown();
+    leaveShown = leave;
+    mainEl.replaceChildren(view);
+    shownHash = location.hash;
+    shownSection = section;
+    const h1 = mainEl.querySelector('h1');
+    document.title = section && h1 ? `${h1.textContent.trim()} · ${state.serverName}` : state.serverName;
+    if (restore) restoreScroll(restore);
+    else window.scrollTo(0, 0);
+    const keyed = focusKey && [...mainEl.querySelectorAll('[data-focus-key]')].filter((el) => el.dataset.focusKey === focusKey)[focusKey === back?.key ? back.n : 0];
+    const busy = isPlayerOpen() || document.querySelector('dialog[open]');
+    if (keyed) keyed.focus({ preventScroll: true });
+    // Announce the new page by focusing its heading, except after typing in the
+    // search box, on first load and on soft refreshes that didn't lose focus.
+    else if (!busy && settled && !searchInput?.contains(document.activeElement) && (!soft || (focusWasInMain && !mainEl.contains(document.activeElement)))) {
+      if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); }
+      else focusMain();
+    }
+    if (morph) unname = morph(mainEl, fromHero && keyed ? keyed : null);
+    settled = true;
+  };
+  // Tabs of one page (Settings pages, My list, Dashboard): the title, tabs and
+  // side column stay put and only the content changes.
+  const group = (s) => (s === 'watchlist' || s === 'favorites' || s === 'playlists' ? 'mylist' : s);
+  const same = shownSection && ['settings', 'dashboard', 'mylist'].includes(group(section)) && group(section) === group(shownSection);
+  if (animate) transition(show, { dir: same ? 'same' : '', onFinish: () => unname?.() });
+  else show();
 }
 
 // main is focusable only while focused: with a permanent tabindex every click
@@ -508,12 +689,15 @@ function focusMain() {
   mainEl.focus({ preventScroll: true });
 }
 
-// admin.js is loaded on first use. A failed fetch (server down) reads as a
-// network error so the route offers "Try again"; browsers remember a failed
-// module URL, so the retry asks for a fresh one.
+// admin.js and its stylesheet are loaded on first use. A failed fetch
+// (server down) reads as a network error so the route offers "Try again";
+// browsers remember a failed module URL, so the retry asks for a fresh one.
 let adminModule = null, adminFails = 0;
 function loadAdmin() {
-  adminModule ||= import(adminFails ? `./admin.js?retry=${adminFails}` : './admin.js').catch((e) => {
+  adminModule ||= Promise.all([
+    import(adminFails ? `./admin.js?retry=${adminFails}` : './admin.js'),
+    loadStyle('admin'),
+  ]).then(([m]) => m).catch((e) => {
     adminModule = null;
     adminFails++;
     throw e instanceof TypeError ? Object.assign(new Error('Network error: server unreachable'), { status: 0 }) : e;
@@ -528,6 +712,7 @@ export function notFound() {
 function errorView(e, section) {
   if (e.status === 404) return emptyState({ title: 'Not found', text: section === 'item' ? 'This title isn’t in your library any more.' : 'This page doesn’t exist.', actions: [h('a', { class: 'btn primary', href: '#/' }, 'Go home')] });
   const actions = [h('button', { class: 'btn primary', onclick: () => route() }, 'Try again'), section ? h('a', { class: 'btn', href: '#/' }, 'Go home') : null].filter(Boolean);
+  if (e.code === 'timeout') return emptyState({ title: 'lex is taking too long', text: 'It may be busy scanning or restarting. Try again in a moment.', alert: true, actions });
   // 0: no response; 502–504: a proxy in front of Lex while it restarts.
   if (e.status === 0 || e.status >= 502) return emptyState({ title: 'Can’t reach lex', text: 'It may be restarting. Try again in a moment.', alert: true, actions });
   return emptyState({ title: 'Couldn’t load this page', text: e.message, alert: true, actions });
@@ -557,8 +742,21 @@ function saveScroll() {
   try { history.replaceState({ ...history.state, scroll: captureScroll() }, ''); } catch {} // Safari rate-limits replaceState
 }
 document.addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(saveScroll, 200); }, { capture: true, passive: true });
-// A click can navigate before the debounce fires: save first.
-document.addEventListener('click', () => { if (scrollTimer) saveScroll(); }, true);
+// A click can navigate before the debounce fires: save first. The control
+// clicked is saved too, so Back focuses it again (the same card, not the
+// page heading): its data-focus-key, and which one of those it is (a title
+// can be on two shelves).
+document.addEventListener('click', (e) => {
+  if (scrollTimer) saveScroll();
+  saveFocusKey(/** @type {Element} */ (e.target));
+}, true);
+function saveFocusKey(target) {
+  const el = /** @type {HTMLElement | null} */ (target?.closest?.('[data-focus-key]'));
+  if (!state.me || !el || !mainEl?.contains(el) || location.hash !== shownHash) return;
+  const key = el.dataset.focusKey;
+  const n = [...mainEl.querySelectorAll('[data-focus-key]')].filter((x) => x.dataset.focusKey === key).indexOf(el);
+  try { history.replaceState({ ...history.state, focus: { key, n } }, ''); } catch {}
+}
 
 export function play(itemId, start = null) {
   openPlayer({ itemId, start, onClose: () => { if (!isPlayerOpen()) refreshSoft(); } });
@@ -572,13 +770,18 @@ export function refreshSoft() { return route({ soft: true }); }
 // refreshLater soft-refreshes the view after ms (a background re-check), but
 // only once nothing is open over it: a re-render closes the open menu and
 // leaves a dialog's opener detached. onRefresh runs just before.
+// It waits while the tab is hidden, and is dropped with the view.
 export function refreshLater(ctx, ms, onRefresh) {
-  setTimeout(function tick() {
+  let timer = 0;
+  const tick = () => {
     if (!ctx.isCurrent()) return;
-    if (isPlayerOpen() || document.querySelector('dialog[open], .menu.popup')) return setTimeout(tick, 1000);
+    if (document.hidden) { document.addEventListener('visibilitychange', tick, { once: true }); return; }
+    if (isPlayerOpen() || document.querySelector('dialog[open], .menu.popup')) { timer = setTimeout(tick, 1000); return; }
     onRefresh?.();
     refreshSoft();
-  }, ms);
+  };
+  timer = setTimeout(tick, ms);
+  ctx.onLeave?.(() => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); });
 }
 
 boot();

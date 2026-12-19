@@ -291,6 +291,34 @@ func (t *TMDB) Season(ctx context.Context, id string, season int) (*SeasonMeta, 
 	return sm, nil
 }
 
+// Guide lists the show's regular episodes, season by season. known holds
+// seasons already fetched in this refresh, so they aren't fetched again.
+func (t *TMDB) Guide(ctx context.Context, id string, known map[int]*SeasonMeta) ([]EpisodeMeta, error) {
+	var m struct {
+		Seasons []tmdbSeason `json:"seasons"`
+	}
+	if err := t.get(ctx, "/tv/"+url.PathEscape(id), nil, &m); err != nil {
+		return nil, err
+	}
+	var out []EpisodeMeta
+	for _, s := range m.Seasons {
+		if s.Number <= 0 {
+			continue
+		}
+		sm := known[s.Number]
+		if sm == nil {
+			var err error
+			if sm, err = t.Season(ctx, id, s.Number); errors.Is(err, ErrNoMatch) {
+				continue
+			} else if err != nil {
+				return nil, fmt.Errorf("season %d: %w", s.Number, err)
+			}
+		}
+		out = append(out, sm.Episodes...)
+	}
+	return out, nil
+}
+
 // tmdbSeason is a season in TMDB's show details.
 type tmdbSeason struct {
 	Number  int    `json:"season_number"`

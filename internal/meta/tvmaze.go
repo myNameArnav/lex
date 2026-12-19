@@ -272,6 +272,22 @@ func (t *TVmaze) EpisodesByDate(ctx context.Context, id string, dates []string) 
 	return out, nil
 }
 
+// Guide lists the show's regular episodes (specials left out).
+func (t *TVmaze) Guide(ctx context.Context, id string, _ map[int]*SeasonMeta) ([]EpisodeMeta, error) {
+	eps, err := t.episodes(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var out []EpisodeMeta
+	for _, e := range eps {
+		if e.Number == nil || e.Season <= 0 || e.Type == "significant_special" || e.Type == "insignificant_special" {
+			continue
+		}
+		out = append(out, tvEp(e, e.Season, *e.Number))
+	}
+	return out, nil
+}
+
 func tvEp(e tvmazeEpisode, season, num int) EpisodeMeta {
 	em := EpisodeMeta{Season: season, Episode: num, Title: e.Name, Overview: stripHTML(e.Summary), Premiere: e.Airdate, Rating: e.Rating.Average, Runtime: e.Runtime}
 	if e.Image != nil {

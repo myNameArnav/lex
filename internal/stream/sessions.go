@@ -15,16 +15,17 @@ import (
 
 // ClientStats is reported by the player in heartbeats.
 type ClientStats struct {
-	BufferAhead   float64 `json:"bufferAhead"`
-	Bandwidth     float64 `json:"bandwidth"` // bits/s measured by the client
-	DroppedFrames int     `json:"droppedFrames"`
-	TotalFrames   int     `json:"totalFrames"`
-	Buffering     bool    `json:"buffering"`
-	BufferEvents  int     `json:"bufferEvents"`
-	BufferSeconds float64 `json:"bufferSeconds"`
-	Resolution    string  `json:"resolution"`
-	Volume        float64 `json:"volume"`
-	Rate          float64 `json:"rate"`
+	Startup       *store.Startup `json:"startup,omitempty"`
+	BufferAhead   float64        `json:"bufferAhead"`
+	Bandwidth     float64        `json:"bandwidth"` // bits/s measured by the client
+	DroppedFrames int            `json:"droppedFrames"`
+	TotalFrames   int            `json:"totalFrames"`
+	Buffering     bool           `json:"buffering"`
+	BufferEvents  int            `json:"bufferEvents"`
+	BufferSeconds float64        `json:"bufferSeconds"`
+	Resolution    string         `json:"resolution"`
+	Volume        float64        `json:"volume"`
+	Rate          float64        `json:"rate"`
 }
 
 type Session struct {
@@ -82,6 +83,8 @@ type Session struct {
 	// AuthToken is the login token that opened (or last re-planned) the
 	// session; the HLS stream key is only valid while it is.
 	AuthToken string `json:"-"`
+	// File is the media file played, as the session last opened it.
+	File      *store.File `json:"-"`
 	streamKey string
 
 	bytes     int64
@@ -95,6 +98,7 @@ type Session struct {
 	wasPlayed bool // the item's watched state before this session marked it
 	lastPos   float64
 	lastBeat  time.Time
+	beats     int         // heartbeats received
 	active    int         // open HTTP responses
 	jobMu     *sync.Mutex // serialises seeks/replacements for this session
 	ended     chan struct{}
@@ -108,6 +112,11 @@ type Session struct {
 	// Player events allowed (EventAllowed), refilled over time.
 	eventBudget float64
 	eventAt     time.Time
+
+	// est estimates the position of an outside player (estimate.go), which
+	// sends no heartbeats; estAt is when it was last saved.
+	est   *readEstimate
+	estAt time.Time
 }
 
 // Ended is closed when the session ends (player closed, expired or stopped
@@ -193,6 +202,7 @@ func (m *Manager) Open(s *Session) (*Session, error) {
 		if s.AuthToken != "" {
 			old.AuthToken = s.AuthToken
 		}
+		old.File = s.File
 		old.LastSeen = now.Unix()
 		return old, nil
 	}
@@ -302,18 +312,73 @@ func (m *Manager) AddBytes(s *Session, n int) {
 	m.mu.Unlock()
 }
 
-// DiskBound reports whether an open stream of another file than fileID is
-// mostly waiting on the disk (DiskWait), so background disk work (the
-// media cache copying fileID) can wait for it.
-func (m *Manager) DiskBound(fileID int64) bool {
+// DiskBound reports whether playback of a file other than fileID is
+// reading the disk, so background disk work (the media cache copying
+// fileID) should wait for it: a direct stream mostly waiting on the disk
+// (DiskWait), or a remux, transcode or HLS stream whose ffmpeg reads a
+// file that onDisk reports is read from the slow disk (not yet cached).
+// Those streams aren't timed, and an ffmpeg reading ahead competes with
+// the copy for the same drive as much as a waiting direct stream does.
+func (m *Manager) DiskBound(fileID int64, onDisk func(fileID int64) bool) bool {
+	var ffmpegReads []int64
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	now := time.Now()
 	for _, s := range m.m {
-		if s.active > 0 && s.DiskWait >= 0.5 && s.FileID != fileID {
+		if s.FileID == fileID || s.Live {
+			continue
+		}
+		if s.active > 0 && s.DiskWait >= 0.5 {
+			m.mu.Unlock()
+			return true
+		}
+		if !s.Paused && m.readsViaFFmpeg(s, now) {
+			ffmpegReads = append(ffmpegReads, s.FileID)
+		}
+	}
+	m.mu.Unlock()
+	if onDisk == nil {
+		return false
+	}
+	for _, id := range ffmpegReads {
+		if onDisk(id) {
 			return true
 		}
 	}
 	return false
+}
+
+// readsViaFFmpeg reports whether ffmpeg reads s's file (m.mu held): a
+// remux or transcode job still running, or an HLS stream fetched lately.
+func (m *Manager) readsViaFFmpeg(s *Session, now time.Time) bool {
+	if s.job != nil {
+		select {
+		case <-s.job.Done():
+		default:
+			return true
+		}
+	}
+	return s.HLS && now.Unix()-s.LastSeen <= 30
+}
+
+// Playing reports whether a session plays fileID and, for one whose reads
+// the server doesn't see (ffmpeg reading the file for a remux, transcode
+// or HLS stream), where it plays in seconds; pos is -1 otherwise.
+func (m *Manager) Playing(fileID int64) (pos float64, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pos = -1
+	var seen int64
+	now := time.Now()
+	for _, s := range m.m {
+		if s.FileID != fileID || s.Live {
+			continue
+		}
+		ok = true
+		if s.LastSeen >= seen && m.readsViaFFmpeg(s, now) {
+			pos, seen = s.Position, s.LastSeen
+		}
+	}
+	return pos, ok
 }
 
 // Health is how fast the server is sending the session's stream (bytes/s)
@@ -366,8 +431,15 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	}
 	stuck, resumed := s.watchProgress(now, pos, paused)
 	s.lastPos, s.lastBeat = pos, now
+	s.beats++
+	if s.Client_.Startup != nil || !cs.Startup.Valid() {
+		cs.Startup = s.Client_.Startup
+	} else {
+		sample := *cs.Startup
+		sample.Method = s.Method
+		cs.Startup = &sample
+	}
 	s.Position, s.Paused, s.Client_, s.LastSeen = pos, paused, cs, now.Unix()
-	itemID, dur, credits, playedSet, live, watched := s.ItemID, s.Duration, s.CreditsAt, s.playedSet, s.Live || s.Extra, s.Watched
 	user, title, method, client := s.UserName, s.Title, s.Method, s.Client
 	m.mu.Unlock()
 	if stuck != "" {
@@ -376,6 +448,21 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	if resumed != "" {
 		m.log.Infof("playback moving again: %s — %s: %s", user, title, resumed)
 	}
+	m.savePosition(s, pos)
+	m.mu.Lock()
+	copy := *s
+	copy.Job = s.progress()
+	m.mu.Unlock()
+	return &copy, nil
+}
+
+// savePosition saves pos as the session's resume point, or marks the title
+// watched when pos is at the end after enough real playback (or unmarks it
+// when the viewer went back).
+func (m *Manager) savePosition(s *Session, pos float64) {
+	m.mu.Lock()
+	uid, itemID, dur, credits, playedSet, live, watched := s.UserID, s.ItemID, s.Duration, s.CreditsAt, s.playedSet, s.Live || s.Extra, s.Watched
+	m.mu.Unlock()
 
 	switch {
 	case live:
@@ -400,11 +487,58 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	case pos >= 30:
 		m.st.SaveProgress(uid, itemID, pos)
 	}
-	m.mu.Lock()
-	copy := *s
-	m.mu.Unlock()
-	return &copy, nil
 }
+
+// ExternalRead starts estimating the position of an outside player from a
+// read of the file at off (see estimate.go). The returned func takes each
+// count of bytes sent.
+func (m *Manager) ExternalRead(s *Session, off, size int64, dur float64) func(n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.Live || s.Extra {
+		return func(int) {}
+	}
+	if s.est == nil {
+		if s.est = newReadEstimate(size, dur); s.est == nil {
+			return func(int) {}
+		}
+	}
+	r := &readTracker{off: off, at: time.Now()}
+	return func(n int) {
+		m.mu.Lock()
+		s.est.wrote(r, int64(n), time.Now())
+		m.mu.Unlock()
+	}
+}
+
+// estimateTick (m.mu held) moves an outside player's session to its
+// estimated position. It reports whether the position should be saved.
+func (s *Session) estimateTick(now time.Time, force bool) (float64, bool) {
+	if s.est == nil || (!force && now.Sub(s.estAt) < externalSaveEvery) {
+		return 0, false
+	}
+	pos := s.est.position()
+	if pos < 0 {
+		return 0, false
+	}
+	// Real watch time, as for a heartbeat: never faster than the clock.
+	if dp, dt := pos-s.lastPos, now.Sub(s.lastBeat).Seconds(); dp > 0 && dt > 0 {
+		s.Watched += min(dp, dt+2)
+	}
+	s.lastPos, s.lastBeat, s.estAt = pos, now, now
+	s.Position = pos
+	// Saved a little early: resuming just before the point left off beats
+	// resuming past it.
+	return max(pos-externalRewind, 0), true
+}
+
+// externalRewind is how far before an outside player's estimated position
+// its resume point is saved.
+const externalRewind = 5.0
+
+// externalSaveEvery is how often an outside player's estimated position is
+// saved.
+const externalSaveEvery = 10 * time.Second
 
 // minWatchedToMark is how much real playback a session needs before reaching
 // the end marks the title watched.
@@ -563,7 +697,8 @@ func (m *Manager) record(s *Session) {
 		return
 	}
 	h := &store.HistoryEntry{
-		UserID: s.UserID, UserName: s.UserName, ItemID: s.ItemID, Title: s.Title, FileID: s.FileID,
+		Startup: s.Client_.Startup,
+		UserID:  s.UserID, UserName: s.UserName, ItemID: s.ItemID, Title: s.Title, FileID: s.FileID,
 		StartedAt: s.StartedAt, EndedAt: time.Now().Unix(), Watched: s.Watched, Method: s.Method,
 		Reasons: strings.Join(s.Reasons, "; "), Client: s.Client, IP: s.IP, Remote: s.Remote, Bytes: bytes,
 		VideoOut: s.VideoOut, AudioOut: s.AudioOut, BufferEvents: s.Client_.BufferEvents, BufferSeconds: s.Client_.BufferSeconds,
@@ -586,13 +721,19 @@ func (m *Manager) Snapshot() []Session {
 			StartedAt: s.StartedAt, LastSeen: s.LastSeen, Position: s.Position, Duration: s.Duration, Paused: s.Paused,
 			Bytes: s.bytes, Rate: s.Rate, DiskWait: s.DiskWait, Watched: s.Watched, Client_: s.Client_, Restarts: s.Restarts, Cached: s.Cached, HLS: s.HLS, Cast: s.Cast, Live: s.Live,
 		}
-		if s.job != nil {
-			p := s.job.Progress()
-			c.Job = &p
-		}
+		c.Job = s.progress()
 		out = append(out, c)
 	}
 	return out
+}
+
+// progress returns a snapshot of the encoder job while the manager lock is held.
+func (s *Session) progress() *Progress {
+	if s.job == nil {
+		return nil
+	}
+	p := s.job.Progress()
+	return &p
 }
 
 // ActiveJobs returns the number of running ffmpeg jobs (copy, transcode).
@@ -684,8 +825,13 @@ func (m *Manager) Kill(id string) bool {
 func (m *Manager) loop() {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
+	type estSave struct {
+		s   *Session
+		pos float64
+	}
 	for now := range t.C {
 		var ended []*Session
+		var saves []estSave
 		m.mu.Lock()
 		m.pruneKilled(now)
 		for id, s := range m.m {
@@ -705,9 +851,18 @@ func (m *Manager) loop() {
 				delete(m.m, id)
 				s.end()
 				ended = append(ended, s)
+				if pos, ok := s.estimateTick(now, true); ok {
+					saves = append(saves, estSave{s, pos})
+				}
+			} else if pos, ok := s.estimateTick(now, false); ok {
+				saves = append(saves, estSave{s, pos})
 			}
 		}
+		m.paceJobsLocked(now)
 		m.mu.Unlock()
+		for _, e := range saves {
+			m.savePosition(e.s, e.pos)
+		}
 		for _, s := range ended {
 			if s.job != nil {
 				s.job.Stop()

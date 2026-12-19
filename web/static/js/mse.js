@@ -240,6 +240,8 @@ export class MseEngine {
     this.gapSince = 0;
     this.throttled = false;
     this.lastData = performance.now();
+    this.syncFrom = keep ? t : null;
+    this.driftSamples = 0;
     this.streamFrom = t;
     this.streamBytes = 0;
     this.streamBuffered = false;
@@ -324,6 +326,10 @@ export class MseEngine {
           break;
         }
         const n = r.value.byteLength;
+        if (n && gen === this.gen && this.opts.onFirstBytes) {
+          this.opts.onFirstBytes();
+          this.opts.onFirstBytes = null;
+        }
         this.bytes += n;
         this.measure(n, performance.now() - t0);
         // Firefox can return hundreds of MB in one read after we pause
@@ -475,6 +481,35 @@ export class MseEngine {
     this.opts.onError(message, 0, true, rebuild);
   }
 
+  // A resumed stream can start with video from the preceding keyframe.
+  // Sample only around the join. Frame timestamps measure presentation
+  // against the media clock, not latency at the audio output device.
+  checkSync() {
+    const v = this.video;
+    if (this.syncFrom == null || !v.requestVideoFrameCallback) return;
+    if (v.currentTime > this.syncFrom + 30) { this.syncFrom = null; return; }
+    const playing = () => !v.paused && !v.seeking && v.readyState >= 3 &&
+      v.playbackRate === 1 && v.currentTime >= this.syncFrom && !document.hidden;
+    if (!playing()) { this.driftSamples = 0; return; }
+    const gen = this.gen;
+    if (this.sampleGeneration === gen) return;
+    this.sampleGeneration = gen;
+    v.requestVideoFrameCallback((now, frame) => {
+      if (gen !== this.gen || this.destroyed) return;
+      this.sampleGeneration = null;
+      // A delayed callback can make a correctly timed frame look late.
+      if (this.syncFrom == null || !playing() || Math.abs(now - frame.expectedDisplayTime) > 100) {
+        this.driftSamples = 0;
+        return;
+      }
+      const drift = frame.mediaTime - v.currentTime;
+      this.driftSamples = Math.abs(drift) > 0.25 ? this.driftSamples + 1 : 0;
+      if (this.driftSamples >= 4) {
+        this.bufferError(`Video stayed out of sync after resuming (${Math.round(drift * 1000)} ms).`);
+      }
+    });
+  }
+
   tick() {
     if (this.destroyed || this.bufferFailed || !this.sb) return;
     // Anything that reopened the source after end of stream: close it again.
@@ -483,6 +518,7 @@ export class MseEngine {
     }
     const v = this.video;
     const t = v.currentTime;
+    this.checkSync();
     // Jump small gaps (audio/video start mismatch after a seek).
     if (!v.seeking && v.readyState < 3) {
       const b = v.buffered;

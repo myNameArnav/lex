@@ -10,7 +10,7 @@
 # between runs, and JOBS to limit parallel compiles on small machines.
 set -eu
 
-FFMPEG_VERSION=7.1.2
+FFMPEG_VERSION=9.1
 EMSDK_VERSION=4.0.15
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,9 +19,6 @@ mkdir -p "$out"
 
 build='
 cd "$BUILD"
-if [ ! -d ffmpeg-$FFMPEG_VERSION ]; then
-  curl -fsSL https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz | tar xJ
-fi
 flags="--cc=emcc --cxx=em++ --ar=emar --ranlib=emranlib --nm=emnm \
   --target-os=none --arch=x86_32 --enable-cross-compile --prefix=$BUILD/ff \
   --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-debug \
@@ -32,15 +29,15 @@ flags="--cc=emcc --cxx=em++ --ar=emar --ranlib=emranlib --nm=emnm \
   --enable-parser=h264,hevc,av1,vp9,aac,ac3,flac,opus,mpegaudio \
   --enable-bsf=aac_adtstoasc,vp9_superframe \
   --extra-cflags=-O3"
-if [ "$(cat ff/flags 2>/dev/null)" != "$flags" ]; then
-  rm -rf ff
+if [ "$(cat ff/flags 2>/dev/null)" != "$FFMPEG_VERSION $flags" ]; then
+  rm -rf ff "ffmpeg-$FFMPEG_VERSION"
+  sh "$SRC/scripts/fetch-wasm-ffmpeg.sh" "$FFMPEG_VERSION"
   cd ffmpeg-$FFMPEG_VERSION
-  make distclean >/dev/null 2>&1 || true
   emconfigure ./configure $flags >/dev/null
   emmake make -j$JOBS >/dev/null
   emmake make install >/dev/null
   cd ..
-  echo "$flags" > ff/flags
+  echo "$FFMPEG_VERSION $flags" > ff/flags
 fi
 emcc -O3 -I"$BUILD/ff/include" "$SRC/wasm/remux/remux.c" \
   "$BUILD/ff/lib/libavformat.a" "$BUILD/ff/lib/libavcodec.a" "$BUILD/ff/lib/libavutil.a" \
@@ -67,6 +64,6 @@ else
   $runner run --rm -v "$root:/src" $cache -e BUILD=/build -e SRC=/src \
     -e FFMPEG_VERSION=$FFMPEG_VERSION -e JOBS=$jobs "docker.io/$image" sh -euc "mkdir -p /build; $build"
   # Files written by a rootful container belong to root.
-  if [ "$(stat -c %u "$out/remux.js")" != "$(id -u)" ]; then sudo chown -R "$(id -u):$(id -g)" "$out"; fi
+  if [ "$(stat -c %u "$out/remux.js" 2>/dev/null || stat -f %u "$out/remux.js")" != "$(id -u)" ]; then sudo chown -R "$(id -u):$(id -g)" "$out"; fi
 fi
 ls -l "$out"

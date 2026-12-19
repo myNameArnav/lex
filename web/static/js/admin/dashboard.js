@@ -2,16 +2,41 @@
 // (history and charts) and Library (counts, playback compatibility, titles
 // that need attention) tabs.
 
-import { h, clear, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState } from '../ui.js';
+import { h, clear, fill, toast, modal, confirmDialog, spinner, fmtBytes, fmtBitrate, fmtTime, fmtDate, timeAgo, fmtUptime, fmtDuration, run, staleBanner, motionOK, METHOD_LABEL, reasonLabel, emptyState, plural } from '../ui.js';
 import { api, img } from '../api.js';
 import { state, refreshSoft, focusAfterRoute, fixMatch } from '../app.js';
 import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../charts.js';
 import { compatPanel } from './compat.js';
+import { startupLabel, startupRows } from '../player/startup.js';
 import { every } from './poll.js';
+import { withInk } from '../motion.js';
+import { editDetails } from '../views/edit-details.js';
 
 /** @typedef {import('../../../types/api.gen').Session} Session */
 /** @typedef {import('../../../types/api.gen').PlaybackStats} PlaybackStats */
 /** @typedef {import('../../../types/api.gen').ClientStats} ClientStats */
+
+// Keep the timeline out of the auto-sized History columns. Opening it
+// should never resize a row or move the other sessions.
+function startupDetails(sample, title, prefix = '') {
+  if (!sample) return prefix + '—';
+  const label = startupLabel(sample);
+  const method = METHOD_LABEL[sample.method] || sample.method;
+  return h('button', {
+    type: 'button', class: 'startup-link', 'aria-haspopup': 'dialog',
+    'aria-label': `Startup time for ${title}, ${label}`,
+    onclick: () => modal({
+      title: 'Startup time',
+      body: [
+        h('div', null, h('strong', null, title), h('div', { class: 'small muted' }, method, ' · ', label)),
+        h('table', { class: 'startup-timeline' },
+          h('thead', null, h('tr', null, ['Milestone', 'Elapsed', 'Step'].map(name => h('th', { scope: 'col' }, name)))),
+          h('tbody', null, startupRows(sample).map(([name, value, delta]) =>
+            h('tr', null, h('th', { scope: 'row' }, name), h('td', null, value), h('td', { class: 'muted' }, delta))))),
+      ],
+    }),
+  }, prefix, label);
+}
 
 const DASH = [['live', 'Live'], ['playback', 'Playback'], ['library', 'Library']];
 
@@ -23,17 +48,21 @@ export async function dashboardView(ctx, tab) {
   return h('div', { class: 'page' },
     h('h1', { class: 'page-title' }, 'Dashboard'),
     // Links, so they open in a new tab; the next view keeps focus on the tab.
-    h('nav', { class: 'tabs', 'aria-label': 'Dashboard sections', style: { marginTop: '14px' } }, DASH.map(([id, label]) => h('a', {
+    // The underline slides from the tab that was open.
+    withInk(h('nav', { class: 'tabs', 'aria-label': 'Dashboard sections', style: { marginTop: '14px' } }, DASH.map(([id, label]) => h('a', {
       href: `#/dashboard/${id}`, class: id === tab ? 'active' : null, 'aria-current': id === tab ? 'page' : null,
       dataset: { focusKey: `dash-tab-${id}` },
       onclick: (e) => { if (id !== tab && !e.ctrlKey && !e.metaKey && !e.shiftKey) focusAfterRoute(`dash-tab-${id}`); },
-    }, label))),
+    }, label))), 'dashboard', { shape: 'line' }),
     content);
 }
 
 function stat(label, value, sub, extra) {
   return h('div', { class: 'stat' }, h('div', { class: 'l' }, label), h('div', { class: 'v' }, value), sub != null ? h('div', { class: 'sub' }, sub) : null, extra);
 }
+
+// Seconds under a minute, then minutes and hours: "42s", "2h 39m".
+const secs = (sec) => (sec < 59.5 ? `${Math.round(sec)}s` : fmtDuration(sec));
 
 export function meter(pct, hotAt = 85) {
   return h('div', { class: 'meter' }, h('i', { class: pct >= hotAt ? 'hot' : '', style: { width: `${Math.min(100, Math.max(0, pct))}%` } }));
@@ -61,12 +90,10 @@ async function liveTab(ctx) {
   const health = h('div', { class: 'dash-health', role: 'status' });
   const storage = h('div', { class: 'panel' });
   const host = h('div', { class: 'dash-host' });
-  // Element.append would print null and stringify arrays; flatten like h().
-  const put = (el, ...kids) => clear(el).append(...kids.flat(Infinity).filter((k) => k != null && k !== false));
   const card = (c, value, sub, ...rest) => {
     setText(c.v, value);
-    if (typeof sub === 'string') setText(c.sub, sub); else put(c.sub, sub);
-    put(c.extra, rest);
+    if (typeof sub === 'string') setText(c.sub, sub); else fill(c.sub, sub);
+    fill(c.extra, rest);
   };
   let hist = [], haveSystem = false;
 
@@ -115,10 +142,12 @@ async function liveTab(ctx) {
       meter(total ? (used / total) * 100 : 0, hot));
     const c = r.cache;
     const pathSpan = (text, mono) => h('span', { class: `grow ellipsis${mono ? ' mono' : ''}`, title: text, style: { minWidth: 0, flex: '1 1 140px' } }, text);
-    put(storage,
+    fill(storage,
       h('h3', { style: { margin: '0 0 10px' } }, 'Storage'),
       (s.disks || []).map((d) => row(pathSpan(d.path, true), d.used, d.total, 92)),
-      c?.enabled ? row(pathSpan('SSD cache'), c.usedBytes, c.maxBytes, 97,
+      // A full cache is by design (it evicts the least recently watched), so
+      // its meter is never marked hot.
+      c?.enabled ? row(pathSpan('SSD cache'), c.usedBytes, c.maxBytes, Infinity,
         `${fmtBytes(c.usedBytes)} of ${fmtBytes(c.maxBytes)} · ${c.files} files${c.current ? ` · copying ${Math.round((c.current.done / c.current.size) * 100)}%` : ''}`) : null);
     host.textContent = [s.model || s.os, s.arch, `up ${fmtUptime(s.uptime)}`, `load ${s.load.map((x) => x.toFixed(2)).join(' ')}`,
       `${r.remuxJobs} remux · ${r.transcodeJobs} transcode jobs`].filter(Boolean).join('  ·  ');
@@ -156,11 +185,11 @@ async function liveTab(ctx) {
   // The first load failing leaves labelled placeholders, not empty boxes.
   const unavailable = () => {
     for (const k of ['cpu', 'mem', 'disk', 'net']) card(cards[k], '—', 'Unavailable');
-    put(storage, h('h3', { style: { margin: 0 } }, 'Storage'), h('div', { class: 'dim small', style: { marginTop: '10px' } }, 'Unavailable'));
+    fill(storage, h('h3', { style: { margin: 0 } }, 'Storage'), h('div', { class: 'dim small', style: { marginTop: '10px' } }, 'Unavailable'));
   };
   const [sysOk, sessOk] = await Promise.all([renderSystem(true).then(() => true, () => false), renderSessions().then(() => true, () => false)]);
   if (!sysOk) unavailable();
-  if (!sessOk) put(sessionsBox, h('div', { class: 'panel dim' }, 'Unavailable'));
+  if (!sessOk) fill(sessionsBox, h('div', { class: 'panel dim' }, 'Unavailable'));
   const live = h('div', { class: 'dash-live' },
     h('section', null, h('div', { class: 'dash-head' }, nowTitle), sessionsBox),
     h('section', null, h('div', { class: 'dash-head' }, h('h2', { class: 'section-title' }, 'Server'), h('span', { class: 'muted small' }, 'last hour'), health),
@@ -194,6 +223,8 @@ function sessionCard(s0, refresh) {
     const dt = h('dt', null, k), dd = h('dd');
     return { k, dt, dd };
   });
+  const startup = h('div', { class: 'small' }, 'Startup · —');
+  let hasStartup = false;
   const summary = h('summary', null, 'Details');
   const stop = h('button', { class: 'btn sm danger', onclick: async (e) => {
     const btn = e.currentTarget;
@@ -214,11 +245,16 @@ function sessionCard(s0, refresh) {
       h('div', { class: 'row small', style: { marginTop: '10px' } }, status, h('div', { class: 'grow' }, bar)),
       reasons,
       h('div', { class: 'health' }, health.map(([k, b]) => h('div', null, h('span', null, k), b))),
+      startup,
       h('details', null, summary, h('dl', { class: 'kv' }, facts.map((f) => [f.dt, f.dd])))));
   const update = (next) => {
     s = next;
     /** @type {Partial<ClientStats>} */
     const c = s.clientStats || {};
+    if (!hasStartup && c.startup) {
+      startup.replaceChildren(startupDetails(c.startup, s.title, 'Startup · '));
+      hasStartup = true;
+    }
     const j = s.job;
     setText(title, s.title);
     setText(sub, [s.subtitle, s.live ? 'Live TV' : '', s.userName, s.client, s.remote ? 'remote' : 'local'].filter(Boolean).join(' · '));
@@ -232,19 +268,21 @@ function sessionCard(s0, refresh) {
     reasons.hidden = !s.reasons?.length;
     setText(reasons, s.reasons?.length ? `Why ${s.method === 'transcode' ? 'transcoding' : 'converting'}: ${s.reasons.map(reasonLabel).join(' · ')}` : '');
     const buf = c.bufferAhead || 0;
+    // Sub-second stalls (a seek's refill) are listed but not flagged.
+    const stalled = c.bufferSeconds || 0;
     [
-      [`${buf.toFixed(0)}s`, buf < 3 ? 'bad' : buf < 10 ? 'warn' : ''],
+      [secs(buf), buf < 3 ? 'bad' : buf < 10 ? 'warn' : ''],
       [bps(s.rate), ''],
-      [c.bufferEvents ? `${c.bufferEvents} · ${(c.bufferSeconds || 0).toFixed(0)}s` : 'none', c.bufferEvents ? 'warn' : ''],
+      [c.bufferEvents ? `${c.bufferEvents} · ${secs(stalled)}` : 'none', stalled >= 1 ? 'warn' : ''],
       [s.cached ? 'SSD cache' : 'Library disk', ''],
     ].forEach(([v, cls], i) => { const b = health[i][1]; setText(b, v); b.className = cls; });
     const vals = {
       Video: `${s.videoIn || '?'} → ${s.videoOut || ''}`,
       Audio: `${s.audioIn || '?'} → ${s.audioOut || ''}`,
       Bitrate: `${fmtBitrate((s.srcBitrate || 0) * 1000)} source${s.method === 'transcode' ? ` → ${fmtBitrate((s.outBitrate || 0) * 1000)}` : ''} · ${fmtBytes(s.bytes)} sent`,
-      Client: `${s.client} · ${s.ip}${s.remote ? ' (remote)' : ' (local)'} · ${c.bandwidth ? fmtBitrate(c.bandwidth) : '—'} download`,
+      Client: `${s.client} · ${s.ip}${s.remote ? ' (remote)' : ' (local)'}${c.bandwidth ? ` · ${fmtBitrate(c.bandwidth)} download` : ''}`,
       Picture: `${c.resolution || '—'}${c.totalFrames ? ` · ${c.droppedFrames} of ${c.totalFrames} frames dropped` : ''}`,
-      ffmpeg: j ? (j.exited ? (j.error ? `exited: ${j.error}` : 'finished') : `${j.throttled ? 'waiting (client buffer full)' : `${(j.speed || 0).toFixed(2)}x · ${Math.round(j.fps || 0)} fps`} · CPU ${Math.round(j.cpu || 0)}% · ${s.restarts} restart${s.restarts === 1 ? '' : 's'}`) : null,
+      ffmpeg: j ? (j.exited ? (j.error ? `exited: ${j.error}` : 'finished') : `${j.throttled ? 'waiting (client buffer full)' : `${(j.speed || 0).toFixed(2)}x · ${Math.round(j.fps || 0)} fps`} · CPU ${Math.round(j.cpu || 0)}% · ${plural(s.restarts, 'restart')}`) : null,
     };
     for (const f of facts) {
       const v = vals[f.k];
@@ -333,12 +371,13 @@ async function playbackTab(ctx) {
         dataTable(['Hour', 'Plays'], hod.map((v, i) => (v ? [hourName(i), v] : null)), 'Hours without plays are left out.'))),
     h('div', { class: 'dash-3' },
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'How streams played'), methodsTable(st),
+        startupTimes(st.startup),
         st.reasons?.length ? [h('h3', { class: 'panel-sub' }, 'Why streams were converted'),
           h('p', { class: 'small dim', style: { margin: '-4px 0 8px' } }, 'A play can count toward several reasons.'),
           barList(st.reasons.map((m) => ({ label: reasonLabel(m.key), value: m.count })), (v) => `${v}`, null, { wrap: true })] : null),
-      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count })), (v) => `${v} play${v === 1 ? '' : 's'}`)),
+      h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Most watched'), barList((st.topItems || []).map((m) => ({ label: m.key, value: m.count, href: m.id ? `#/item/${m.id}` : null })), (v) => plural(v, 'play'))),
       h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Who’s watching'), barList((st.users || []).map((m) => ({ label: m.key, value: m.value })), (v) => fmtHours(v)),
-        h('h3', { class: 'panel-sub' }, 'Clients'), barList((st.clients || []).map((m) => ({ label: m.key || 'unknown', value: m.count })), (v) => `${v} play${v === 1 ? '' : 's'}`))),
+        h('h3', { class: 'panel-sub' }, 'Clients'), barList((st.clients || []).map((m) => ({ label: m.key || 'unknown', value: m.count })), (v) => plural(v, 'play')))),
     history);
   requestAnimationFrame(() => {
     const day = (i) => new Date(Date.now() - i * 86400000).toLocaleDateString(undefined, { dateStyle: 'medium' });
@@ -365,6 +404,24 @@ const fmtHours = (v) => {
   return !(v > 0) ? '0 h' : min < 1 ? '<1 min' : min < 60 ? `${min} min` : v < 100 ? `${v.toFixed(1)} h` : `${Math.round(v).toLocaleString()} h`;
 };
 
+// A single observation has no distribution to compare. Show it once.
+/** @param {PlaybackStats['startup']} groups */
+function startupTimes(groups) {
+  if (!groups?.length) return null;
+  const time = ms => ms < 1000 ? ms + ' ms' : +(ms / 1000).toFixed(2) + ' s';
+  return h('section', { class: 'startup-times' },
+    h('h3', { class: 'panel-sub' }, 'Startup time'),
+    groups.map(g => h('div', { class: 'startup-group' },
+      h('div', null,
+        h('span', null, METHOD_LABEL[g.method] || g.method),
+        h('div', { class: 'dim small' }, g.estimated ? 'Playing (estimate)' : 'First frame', ' · ', plural(g.count, 'sample'))),
+      g.count === 1 ? h('span', null, time(g.median)) :
+        h('div', { class: 'startup-values' },
+          h('span', null, h('span', { class: 'dim small' }, 'Median '), time(g.median)),
+          h('span', null, h('span', { class: 'dim small' }, '95th percentile '), time(g.p95))))),
+    h('p', { class: 'small dim' }, 'Excludes starts that waited for viewer interaction.'));
+}
+
 // Plays, share and stall time per playback method, in one table.
 /** @param {PlaybackStats} st */
 function methodsTable(st) {
@@ -384,7 +441,7 @@ function methodsTable(st) {
 async function libraryTab() {
   const st = await api('/api/admin/stats/library');
   const bucketList = (dim, b, fmtKey = (k) => k) => barList([...(b || [])].sort((x, y) => y.value - x.value)
-    .map((x) => ({ label: fmtKey(x.key), note: `${x.count.toLocaleString()} file${x.count === 1 ? '' : 's'}`, value: x.value, onClick: () => libraryTitles(dim, x.key, `${DIM_LABEL[dim]}: ${fmtKey(x.key)}`) })), (v) => fmtBytes(v));
+    .map((x) => ({ label: fmtKey(x.key), note: plural(x.count, 'file'), value: x.value, onClick: () => libraryTitles(dim, x.key, `${DIM_LABEL[dim]}: ${fmtKey(x.key)}`) })), (v) => fmtBytes(v));
   const panel = (title, list) => h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, title), list);
   return h('div', null,
     h('div', { class: 'stats-grid' },
@@ -412,58 +469,71 @@ function libraryTitles(dim, key, label) {
 
 const META_STATUS = { 2: 'Not found', 3: 'Local artwork only' };
 
-// unmatchedModal lists the movies and shows without a metadata match, each
-// with the folder it was parsed from (often why it missed) and Fix match.
-export async function unmatchedModal() {
+// listModal opens a wide dialog listing what load() resolves to, row(r, m,
+// gone) each, under intro. With noun, a count sits above the list and
+// gone(el) takes a fixed row off it; head(rows) leads the list itself. empty
+// shows when there are no rows (or none left).
+async function listModal({ title, intro = null, load, row, empty, noun = '', head = null }) {
   const list = h('div', { class: 'title-list' }, spinner());
-  const count = h('div', { class: 'small muted' });
-  const m = modal({ title: 'Unmatched titles', wide: true, body: [
-    h('p', { class: 'help', style: { marginTop: 0 } }, 'No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match.'), count, list] });
-  const counted = (n) => { count.textContent = `${n} title${n === 1 ? '' : 's'}`; };
+  const count = noun ? h('div', { class: 'small muted' }) : null;
+  const m = modal({ title, wide: true, body: [intro, count, list] });
+  let left = 0;
+  const none = () => list.append(h('div', { class: 'dim' }, empty));
+  const gone = (el) => { el.remove(); count.textContent = plural(--left, noun); if (!left) none(); };
   try {
-    const rows = await api('/api/admin/stats/library/unmatched');
-    counted(rows.length);
-    clear(list);
-    if (!rows.length) list.append(h('div', { class: 'dim' }, 'Every title has a match.'));
-    let left = rows.length;
-    for (const r of rows) {
-      const row = h('div', { class: 'title-row' },
-        h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' }),
-        h('div', { class: 'grow', style: { minWidth: 0 } },
-          h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null),
-          h('div', { class: 'small dim ellipsis', title: r.path }, `${r.kind === 'show' ? 'Show' : 'Movie'} · ${r.library} · `, h('span', { class: 'mono' }, r.path)),
-          h('div', { class: 'small muted' }, META_STATUS[r.metaStatus] || '')),
-        h('button', { class: 'btn sm', type: 'button', onclick: () => fixMatch({ id: r.itemId, kind: r.kind, title: r.title, year: r.year }, { onDone: () => {
-          row.remove();
-          counted(--left);
-          if (!left) list.append(h('div', { class: 'dim' }, 'Every title has a match.'));
-        } }) }, 'Fix match'));
-      list.append(row);
-    }
+    const rows = await load();
+    left = rows.length;
+    if (count) count.textContent = plural(left, noun);
+    clear(list).append(...(head ? [head(rows)] : []), ...rows.map((r) => row(r, m, gone)));
+    if (!rows.length) none();
   } catch (e) {
     clear(list).append(h('div', { class: 'bad' }, e.message));
   }
   return m;
 }
 
+const poster = (r) => h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' });
+// titleHead: "Title (Year)", the year dimmed.
+const titleHead = (r) => [r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null];
+const help = (text) => h('p', { class: 'help', style: { marginTop: 0 } }, text);
+
+// unmatchedModal lists the movies and shows without a metadata match, each
+// with the folder it was parsed from (often why it missed) and Fix match.
+export function unmatchedModal() {
+  return listModal({
+    title: 'Unmatched titles', noun: 'title', empty: 'Every title has a match.',
+    intro: help('No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match. For home videos and titles no provider has, set the details yourself with Edit.'),
+    load: () => api('/api/admin/stats/library/unmatched'),
+    row: (r, m, gone) => {
+      const pic = poster(r);
+      const head = h('span', null, titleHead(r));
+      const row = h('div', { class: 'title-row' },
+        pic,
+        h('div', { class: 'grow', style: { minWidth: 0 } },
+          h('a', { class: 'ellipsis plain-link', href: `#/item/${r.itemId}`, onclick: () => m.close() }, head),
+          h('div', { class: 'small dim ellipsis', title: r.path }, `${r.kind === 'show' ? 'Show' : 'Movie'} · ${r.library} · `, h('span', { class: 'mono' }, r.path)),
+          h('div', { class: 'small muted' }, META_STATUS[r.metaStatus] || '')),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => fixMatch({ id: r.itemId, kind: r.kind, title: r.title, year: r.year }, { onDone: () => gone(row) }) }, 'Fix match'),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => editDetails(r.itemId, { onDone: (it) => {
+          head.replaceChildren(...titleHead(it).filter(Boolean));
+          pic.src = img(it, 'poster', 80);
+        } }) }, 'Edit'));
+      return row;
+    },
+  });
+}
+
 // unreadableModal lists the files ffprobe couldn't read with the error, each
 // with Probe again (failed files are otherwise retried with a growing delay).
-async function unreadableModal() {
-  const list = h('div', { class: 'title-list' }, spinner());
-  const count = h('div', { class: 'small muted' });
-  modal({ title: 'Unreadable files', wide: true, body: [
-    h('p', { class: 'help', style: { marginTop: 0 } }, 'ffprobe couldn’t read these files, so they have no duration or codecs and may not play. A damaged or still-copying file, or a share that timed out, are the usual causes. lex retries them by itself with a growing delay.'), count, list] });
-  const counted = (n) => { count.textContent = `${n} file${n === 1 ? '' : 's'}`; };
-  try {
-    const rows = await api('/api/admin/stats/library/unreadable');
-    counted(rows.length);
-    clear(list);
-    if (!rows.length) list.append(h('div', { class: 'dim' }, 'Every file is readable.'));
-    let left = rows.length;
-    for (const r of rows) {
+function unreadableModal() {
+  return listModal({
+    title: 'Unreadable files', noun: 'file', empty: 'Every file is readable.',
+    intro: help('ffprobe couldn’t read these files, so they have no duration or codecs and may not play. A damaged or still-copying file, or a share that timed out, are the usual causes. lex retries them by itself with a growing delay.'),
+    load: () => api('/api/admin/stats/library/unreadable'),
+    row: (r, _m, gone) => {
       const title = r.show ? `${r.show} · S${r.season} E${r.episode}` : r.title;
       const err = h('div', { class: 'small bad', style: { overflowWrap: 'anywhere' } }, r.error);
-      const when = h('div', { class: 'small dim' }, `Tried ${r.attempts} time${r.attempts === 1 ? '' : 's'}, last ${timeAgo(r.probedAt)} · ${fmtBytes(r.size)}`);
+      const when = h('div', { class: 'small dim' }, `Tried ${plural(r.attempts, 'time')}, last ${timeAgo(r.probedAt)} · ${fmtBytes(r.size)}`);
       const btn = h('button', { class: 'btn sm', type: 'button' }, 'Probe again');
       const row = h('div', { class: 'title-row', style: { alignItems: 'flex-start' } },
         h('div', { class: 'grow', style: { minWidth: 0 } },
@@ -475,41 +545,30 @@ async function unreadableModal() {
         if (!(await run(btn, async () => { res = await api(`/api/admin/files/${r.fileId}/probe`, { method: 'POST' }); }, undefined, { busyLabel: 'Probing…' }))) return;
         if (res.ok) {
           toast('The file is readable now', 'ok');
-          row.remove();
-          counted(--left);
-          if (!left) list.append(h('div', { class: 'dim' }, 'Every file is readable.'));
+          gone(row);
           return;
         }
         err.textContent = res.error;
         when.textContent = `Tried again just now · ${fmtBytes(r.size)}`;
         toast('Still unreadable', 'error');
       };
-      list.append(row);
-    }
-  } catch (e) {
-    clear(list).append(h('div', { class: 'bad' }, e.message));
-  }
+      return row;
+    },
+  });
 }
 
 // titlesModal lists the movies and shows load() resolves to (LibraryTitle).
-export async function titlesModal(label, load, intro = null) {
-  const list = h('div', { class: 'title-list' }, spinner());
-  const m = modal({ title: label, body: [intro, list], wide: true });
-  try {
-    const rows = await load();
-    const total = rows.reduce((a, r) => a + r.bytes, 0);
-    clear(list).append(
-      h('div', { class: 'small muted' }, `${rows.length} title${rows.length === 1 ? '' : 's'} · ${fmtBytes(total)}`),
-      ...rows.map((r) => h('a', { class: 'title-row', href: `#/item/${r.itemId}`, onclick: () => m.close() },
-        h('img', { src: img({ id: r.itemId }, 'poster', 80), alt: '', loading: 'lazy' }),
-        h('div', { class: 'grow', style: { minWidth: 0 } },
-          h('div', { class: 'ellipsis' }, r.title, r.year ? h('span', { class: 'dim' }, ` (${r.year})`) : null),
-          h('div', { class: 'small dim' }, r.kind === 'show' ? `${r.files} episode${r.files === 1 ? '' : 's'}` : r.files > 1 ? `${r.files} files` : 'Movie')),
-        h('span', { class: 'muted small nowrap' }, fmtBytes(r.bytes)))));
-    if (!rows.length) list.append(h('div', { class: 'dim' }, 'Nothing here.'));
-  } catch (e) {
-    clear(list).append(h('div', { class: 'bad' }, e.message));
-  }
+export function titlesModal(label, load, intro = null) {
+  return listModal({
+    title: label, intro, load, empty: 'Nothing here.',
+    head: (rows) => h('div', { class: 'small muted' }, `${plural(rows.length, 'title')} · ${fmtBytes(rows.reduce((a, r) => a + r.bytes, 0))}`),
+    row: (r, m) => h('a', { class: 'title-row', href: `#/item/${r.itemId}`, onclick: () => m.close() },
+      poster(r),
+      h('div', { class: 'grow', style: { minWidth: 0 } },
+        h('div', { class: 'ellipsis' }, titleHead(r)),
+        h('div', { class: 'small dim' }, r.kind === 'show' ? plural(r.files, 'episode') : r.files > 1 ? `${r.files} files` : 'Movie')),
+      h('span', { class: 'muted small nowrap' }, fmtBytes(r.bytes))),
+  });
 }
 
 // Every play, newest first, under the playback statistics. It covers all
@@ -536,13 +595,14 @@ async function historySection(ctx, days) {
         if (offset) location.hash = page(0); else refreshSoft();
       } }, 'Clear history')),
     rows.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'tbl history' },
-      h('tr', null, ['When', 'User', 'Title', 'Method', 'Watched', 'Data', 'Stalls', 'Output', 'Client'].map((t) => h('th', { scope: 'col' }, t))),
+      h('tr', null, ['When', 'User', 'Title', 'Method', 'Startup', 'Watched', 'Data', 'Stalls', 'Output', 'Client'].map((t) => h('th', { scope: 'col' }, t))),
       rows.map((r) => h('tr', null,
         h('td', { class: 'nowrap h-when' }, fmtDate(r.startedAt)),
         h('td', { class: 'h-user' }, r.userName),
         h('td', { class: 'h-title' }, h('a', { href: `#/item/${r.itemId}` }, r.title), r.subtitle ? h('div', { class: 'dim small' }, r.subtitle) : null),
         h('td', { class: 'h-method', title: reasons(r) || null }, h('span', { class: `method ${r.method}` }, METHOD_LABEL[r.method] || r.method), r.reasons ? h('div', { class: 'dim small h-reasons' }, reasons(r)) : null),
-        h('td', { class: 'nowrap h-num', 'data-label': 'Watched' }, r.watched < 60 ? `${Math.round(r.watched)}s` : fmtDuration(r.watched)),
+        h('td', { class: 'h-startup' }, startupDetails(r.startup, r.title)),
+        h('td', { class: 'nowrap h-num', 'data-label': 'Watched' }, secs(r.watched)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Data' }, fmtBytes(r.bytes)),
         h('td', { class: 'nowrap h-num', 'data-label': 'Stalls' }, r.bufferEvents ? `${r.bufferEvents} (${r.bufferSeconds.toFixed(0)}s)` : '0'),
         h('td', { class: 'small h-output' }, [r.videoOut, r.audioOut].filter(Boolean).join(' / ')),

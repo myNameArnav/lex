@@ -13,7 +13,7 @@
 #                existing build with the same configuration is reused
 set -eu
 
-FFMPEG_VERSION=7.1.2
+FFMPEG_VERSION=9.1
 EMSDK_VERSION=4.0.15
 # audio.c's codecs, in order. MLP comes with TrueHD.
 DECODERS="ac3 eac3 dca truehd mlp"
@@ -42,7 +42,7 @@ cd "$build"
 build=$(pwd)
 flags="--cc=emcc --cxx=em++ --ar=emar --ranlib=emranlib --nm=emnm \
   --target-os=none --arch=x86_32 --enable-cross-compile --prefix=$build/ff \
-  --disable-everything --disable-programs --disable-doc --disable-debug \
+  --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-debug \
   --disable-avdevice --disable-avformat --disable-avfilter --disable-swscale \
   --disable-network --disable-pthreads --disable-w32threads --disable-os2threads \
   --disable-asm --disable-inline-asm --disable-x86asm --disable-runtime-cpudetect \
@@ -50,7 +50,7 @@ flags="--cc=emcc --cxx=em++ --ar=emar --ranlib=emranlib --nm=emnm \
   --extra-cflags=-O3"
 if [ ! -f ff/lib/libavcodec.a ] || [ "$(cat ff/flags 2>/dev/null)" != "$FFMPEG_VERSION $flags" ]; then
   rm -rf "ffmpeg-$FFMPEG_VERSION" ff
-  curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" | tar xJ
+  sh "$root/scripts/fetch-wasm-ffmpeg.sh" "$FFMPEG_VERSION"
   cd "ffmpeg-$FFMPEG_VERSION"
   # shellcheck disable=SC2086
   emconfigure ./configure $flags >/dev/null

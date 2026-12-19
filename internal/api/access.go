@@ -38,12 +38,18 @@ func (s *Server) pathItem(w http.ResponseWriter, r *http.Request) (*store.Item, 
 	return s.itemFor(w, r, id)
 }
 
+// accessibleFile loads file id if u may see it, else store.ErrNotFound.
+func (s *Server) accessibleFile(u *store.User, id int64) (*store.File, error) {
+	f, err := s.St.File(id)
+	if err == nil && !u.CanAccess(f.LibraryID) {
+		return nil, store.ErrNotFound
+	}
+	return f, err
+}
+
 // fileFor loads file id for the signed-in user, like itemFor.
 func (s *Server) fileFor(w http.ResponseWriter, r *http.Request, id int64) (*store.File, bool) {
-	f, err := s.St.File(id)
-	if err == nil && !userOf(r).CanAccess(f.LibraryID) {
-		err = store.ErrNotFound
-	}
+	f, err := s.accessibleFile(userOf(r), id)
 	if err != nil {
 		notFoundOr500(w, err)
 		return nil, false

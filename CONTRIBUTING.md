@@ -2,7 +2,7 @@
 
 ## Setup
 
-Use Go 1.26.11 or newer (the `go` line in `go.mod`) and FFmpeg/FFprobe for
+Use Go 1.26.12 or newer (the `go` line in `go.mod`) and FFmpeg/FFprobe for
 playback. The UI is native JavaScript modules: no package install, no build
 step. Format Go code with `gofmt`.
 
@@ -36,6 +36,9 @@ CI runs these plus secret and vulnerability scans on every pull request.
 - Add regression tests for changes to authentication, authorization, file
   handling or concurrency.
 - Try UI and playback changes in a browser.
+- For UI changes, run `scripts/focus-ring-audit.mjs` (usage at its top) in
+  Chromium and Firefox at phone and desktop widths: it fails when a scrolling
+  box cuts off a keyboard focus ring.
 
 ## Privacy
 
@@ -77,3 +80,17 @@ scripts            release, WebAssembly builds and publication privacy checks
 
 lex is licensed under the [MIT License](LICENSE). By contributing, you agree
 that your contributions are licensed under the same terms.
+
+## Signing Linux downloads
+
+The tagged build stages a draft release. A separate publish job signs
+`checksums.txt` (including its version header) using the Ed25519 key in
+the `lex-release` GitHub environment. Only `v*` tags can use that environment.
+The job verifies the signature against `cmd/lex/release.pub` before publishing.
+The installer carries the same public key. Keep both copies in sync.
+Run `bash scripts/test-installer.sh` for an offline test with a disposable key.
+
+The private key is the environment secret `LEX_RELEASE_KEY`. Never add it
+to the repository. Key changes require a transition release trusted by
+existing clients. If the key is lost, clients will need to reinstall from
+a trusted source before they can accept updates signed with a replacement.

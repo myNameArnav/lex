@@ -134,12 +134,26 @@ export function causeLabel(c, { remote = false } = {}) {
   return `${c.kind} ${c.key}`;
 }
 
+// oneCausePerKey keeps one cause per kind and key: a file the browser can't
+// play directly and whose audio the server converts is one reason, not two,
+// so the row that says what the server does wins.
+export function oneCausePerKey(causes) {
+  const one = new Map();
+  for (const c of causes) {
+    const k = `${c.kind}|${c.key}`, had = one.get(k);
+    if (!had || (c.stage === 'stream' && had.stage !== 'stream')) one.set(k, c);
+  }
+  return [...one.values()];
+}
+
 // verdictCauses picks the causes worth saying for a tier: when the server
 // converts, why it can't just repackage; otherwise why it isn't played as is
-// (plus audio the server converts).
+// (plus audio the server converts). Audio never stops a file playing (the
+// server can always convert it), so it isn't a reason a file won't play.
 export function verdictCauses(tier, causes) {
   if (tier === 'transcode' || tier === 'unplayable') {
-    const s = causes.filter((c) => c.stage === 'stream');
+    let s = causes.filter((c) => c.stage === 'stream');
+    if (tier === 'unplayable' && s.some((c) => c.kind !== 'audio')) s = s.filter((c) => c.kind !== 'audio');
     return s.length ? s : causes;
   }
   return causes;

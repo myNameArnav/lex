@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"lex/internal/quiet"
 )
 
 // Config is the server-wide settings document, editable from the admin UI.
@@ -44,6 +48,7 @@ type Config struct {
 	// Scanning
 	ScanIntervalMin   int  `json:"scanIntervalMin"`
 	ScanOnStartup     bool `json:"scanOnStartup"`
+	WatchFolders      bool `json:"watchFolders"` // scan a library soon after its files change (watch.Watcher)
 	ProbeWorkers      int  `json:"probeWorkers"`
 	ExtractSubsOnScan bool `json:"extractSubsOnScan"`
 
@@ -95,8 +100,9 @@ type Config struct {
 	TVAutomatic []string `json:"tvAutomatic"`
 	// TVStreams are live channels from the internet (IPTV), "stream-<id>"
 	// in the lineup; TVSources are the playlists (M3U) they can be picked
-	// from, with a guide (XMLTV) for them.
-	TVStreams []TVStream `json:"tvStreams"`
+	// from, with a guide (XMLTV) for them. TVStreams are stored in their
+	// own table (tv_streams), not in the config's JSON.
+	TVStreams []TVStream `json:"-"`
 	TVSources []TVSource `json:"tvSources"`
 
 	// SSD cache for media files living on a slower disk.
@@ -119,6 +125,16 @@ type Config struct {
 	CreditsDetect   bool `json:"creditsDetect"`
 	CreditsScanSecs int  `json:"creditsScanSecs"`
 	CreditsMinSecs  int  `json:"creditsMinSecs"`
+
+	// Quiet hours: heavy background work (seek previews, intro and credits
+	// detection) runs only between QuietStart and QuietEnd ("HH:MM" in
+	// QuietTimezone, the server's own when empty) and, with QuietWhenIdle,
+	// also outside them while nothing is playing. See package quiet.
+	QuietHours    bool   `json:"quietHours"`
+	QuietStart    string `json:"quietStart"`
+	QuietEnd      string `json:"quietEnd"`
+	QuietWhenIdle bool   `json:"quietWhenIdle"`
+	QuietTimezone string `json:"quietTimezone"`
 
 	// HistoryRetentionDays is how long playback history is kept; older plays
 	// are pruned in the background. 0 keeps it forever.
@@ -308,6 +324,7 @@ func DefaultConfig() Config {
 		GenerateThumbs:     true,
 		ScanIntervalMin:    30,
 		ScanOnStartup:      true,
+		WatchFolders:       true,
 		ProbeWorkers:       1,
 		EnableDirectPlay:   true,
 		EnableRemux:        true,
@@ -317,7 +334,7 @@ func DefaultConfig() Config {
 		X264Preset:         lowPowerPreset(),
 		X264CRF:            23,
 		TranscodeThreads:   0,
-		FFmpegNice:         5,
+		FFmpegNice:         0,
 		AudioChannels:      2,
 		AudioBitrate:       192,
 		ClientAudio:        true,
@@ -346,6 +363,8 @@ func DefaultConfig() Config {
 		CreditsDetect:      true,
 		CreditsScanSecs:    420,
 		CreditsMinSecs:     15,
+		QuietStart:         "01:00",
+		QuietEnd:           "07:00",
 
 		HistoryRetentionDays: 365,
 
@@ -458,6 +477,16 @@ func (c *Config) normalize() {
 	}
 	if c.TrickplayWidth < 120 || c.TrickplayWidth > 480 {
 		c.TrickplayWidth = d.TrickplayWidth
+	}
+	if _, ok := quiet.ParseClock(c.QuietStart); !ok {
+		c.QuietStart = d.QuietStart
+	}
+	if _, ok := quiet.ParseClock(c.QuietEnd); !ok {
+		c.QuietEnd = d.QuietEnd
+	}
+	c.QuietTimezone = strings.TrimSpace(c.QuietTimezone)
+	if !quiet.ValidZone(c.QuietTimezone) {
+		c.QuietTimezone = ""
 	}
 	if c.HistoryRetentionDays < 0 {
 		c.HistoryRetentionDays = 0
@@ -599,14 +628,53 @@ func (s *Store) loadConfig() error {
 			return err
 		}
 	}
+	migrated, err := s.migrateNice(&c, raw)
+	if err != nil {
+		return err
+	}
+	if c.TVStreams, err = loadTVStreams(s.db); err != nil {
+		return err
+	}
+	stored := c.TVStreams
 	c.normalize()
+	if !sameStreams(stored, c.TVStreams) {
+		// A stream normalize dropped or fixed (an edited database): store
+		// what the server will use.
+		if err := syncTVStreams(s.db, c.TVStreams); err != nil {
+			return err
+		}
+	}
 	s.cfgMu.Lock()
 	s.cfg = c
 	s.cfgMu.Unlock()
-	if raw == "" {
-		return s.setKV("config", jsonString(c))
+	if raw == "" || migrated {
+		if err := s.setKV("config", jsonString(c)); err != nil {
+			return err
+		}
+		// A new install starts at the new default: nothing to migrate later.
+		return s.setKV(niceMigrated, "1")
 	}
 	return nil
+}
+
+const niceMigrated = "migrated.ffmpegNice0"
+
+// migrateNice moves a saved playback nice of 5, the old default, to the new
+// default of 0, once: playback ffmpeg at nice 5 lost the CPU to background
+// jobs on a busy Pi. A 5 chosen after this ran is left alone.
+func (s *Store) migrateNice(c *Config, raw string) (bool, error) {
+	done, err := s.getKV(niceMigrated)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return false, err
+	}
+	if done != "" {
+		return false, nil
+	}
+	if raw != "" && c.FFmpegNice == 5 {
+		c.FFmpegNice = 0
+	}
+	// Mark it done even when nothing changed, so a 5 chosen later stays.
+	return raw != "", nil
 }
 
 func (s *Store) Config() Config {
@@ -638,7 +706,18 @@ func (s *Store) UpdateConfig(edit func(*Config) error) (Config, error) {
 
 func (s *Store) saveConfig(c Config) (Config, error) {
 	c.normalize()
-	if err := s.setKV("config", jsonString(c)); err != nil {
+	err := s.Tx(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO kv(key,value) VALUES('config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, jsonString(c)); err != nil {
+			return err
+		}
+		// Most saves leave the streams alone; a Live TV edit writes the
+		// rows it changed.
+		if !sameStreams(s.Config().TVStreams, c.TVStreams) {
+			return syncTVStreams(tx, c.TVStreams)
+		}
+		return nil
+	})
+	if err != nil {
 		return c, err
 	}
 	s.cfgMu.Lock()
@@ -651,4 +730,9 @@ func RandomToken(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// Quiet returns the quiet-hours settings.
+func (c Config) Quiet() quiet.Settings {
+	return quiet.Settings{Enabled: c.QuietHours, Start: c.QuietStart, End: c.QuietEnd, WhenIdle: c.QuietWhenIdle, Timezone: c.QuietTimezone}
 }

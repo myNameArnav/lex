@@ -83,8 +83,11 @@ type Progress struct {
 	Updated    int64   `json:"updated"` // unix ms
 	CPUPercent float64 `json:"cpu"`
 	Throttled  bool    `json:"throttled"`
-	Exited     bool    `json:"exited"`
-	Error      string  `json:"error,omitempty"`
+	// Suspended: paused by the server because it's far ahead of the
+	// player (see pace.go).
+	Suspended bool   `json:"suspended,omitempty"`
+	Exited    bool   `json:"exited"`
+	Error     string `json:"error,omitempty"`
 }
 
 type Job struct {
@@ -102,12 +105,17 @@ type Job struct {
 	done     chan struct{}
 	lastCPU  float64
 	lastCPUt time.Time
+	// suspended: ffmpeg is stopped (SIGSTOP) by pacing; stopped is set
+	// once Stop ran, after which it is never suspended again.
+	suspended bool
+	stopped   bool
 }
 
 func (j *Job) Progress() Progress {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	p := j.prog
+	p.Suspended = j.suspended
 	// When the client's buffer is full, ffmpeg blocks on the pipe and stops
 	// reporting progress: that's throttling, not a stall.
 	if !p.Exited && p.Updated > 0 && time.Since(time.UnixMilli(p.Updated)) > 2*time.Second {
@@ -127,8 +135,49 @@ func (j *Job) Pid() int {
 
 func (j *Job) Done() <-chan struct{} { return j.done }
 
+// Stop ends the job, continuing it first if pacing suspended it so it can
+// exit (and never leaves a stopped ffmpeg behind).
 func (j *Job) Stop() {
+	j.mu.Lock()
+	j.stopped = true
+	j.resumeLocked()
+	j.mu.Unlock()
 	j.cancel()
+}
+
+// Suspend pauses ffmpeg (stage one; a second stage then just waits for
+// input). It reports whether the job is now suspended.
+func (j *Job) Suspend() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.suspended || j.stopped || j.prog.Exited || j.cmd == nil {
+		return j.suspended
+	}
+	j.suspended = proc.Suspend(j.cmd.Process)
+	return j.suspended
+}
+
+// Resume continues a job paused by Suspend.
+func (j *Job) Resume() {
+	j.mu.Lock()
+	j.resumeLocked()
+	j.mu.Unlock()
+}
+
+func (j *Job) resumeLocked() {
+	if j.suspended {
+		if j.cmd != nil {
+			proc.Resume(j.cmd.Process)
+		}
+		j.suspended = false
+	}
+}
+
+// Suspended reports whether pacing has the job paused.
+func (j *Job) Suspended() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.suspended
 }
 
 func (j *Job) StderrTail() string {
@@ -326,7 +375,10 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 			if f := VoiceDownmix(audio); p.Voice && ch == 2 && f != "" {
 				args = append(args, "-af", f)
 			}
-			args = append(args, "-c:a", "aac", "-ac", strconv.Itoa(ch), "-b:a", fmt.Sprintf("%dk", AudioBitrate(cfg, ch)))
+			// The fast coder takes about half the CPU of the default
+			// (twoloop) on a Pi 4 at no audible cost at these bitrates, and
+			// shortens the wait for the first fragment after a seek.
+			args = append(args, "-c:a", "aac", "-aac_coder", "fast", "-ac", strconv.Itoa(ch), "-b:a", fmt.Sprintf("%dk", AudioBitrate(cfg, ch)))
 			if audio.SampleRate > 48000 {
 				args = append(args, "-ar", "48000")
 			}

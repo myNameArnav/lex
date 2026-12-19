@@ -1,9 +1,9 @@
 // Users and devices: accounts, library access, password resets, and every signed-in device.
 
-import { h, modal, confirmDialog, fmtDate, fmtDateShort, timeAgo, run } from '../ui.js';
+import { h, modal, confirmDialog, run } from '../ui.js';
 import { api } from '../api.js';
-import { state, refreshSoft, setLeaveGuard, focusAfterRoute } from '../app.js';
-import { PW_RULE, PW_MSG, pwLength } from './account.js';
+import { state, refreshSoft, focusAfterRoute } from '../app.js';
+import { PW_RULE, PW_MSG, pwLength, devicesTable } from './account.js';
 import { field, toggleRow, formActions, formErrors, submitInline, actionsTh } from './forms.js';
 
 /** @typedef {import('../../../types/api.gen').User} User */
@@ -134,25 +134,6 @@ function resetPasswordModal(u) {
 
 export async function devicesSection() {
   const devs = await api('/api/admin/devices');
-  const signOut = async (e, d) => {
-    const btn = e.currentTarget;
-    if (d.current) {
-      // Same as the account menu's Sign out.
-      if (await run(btn, () => api('/api/auth/logout', { method: 'POST' }))) { setLeaveGuard(null); location.hash = ''; location.reload(); }
-      return;
-    }
-    if (!(await confirmDialog(`Sign out ${d.userName} on ${d.client} (${d.ip})? They’ll need to sign in again.`, 'Sign out', true, 'Sign out device?'))) return;
-    if (!(await run(btn, () => api(`/api/admin/devices/${d.prefix}`, { method: 'DELETE' }), `Signed out ${d.userName} on ${d.client}`))) return;
-    // The row goes away: keep focus in the list, on the next row's button.
-    const i = devs.indexOf(d), next = devs[i + 1] || devs[i - 1];
-    if (next) focusAfterRoute(`device-${next.prefix}`);
-    refreshSoft();
-  };
-  return h('div', { class: 'form' }, h('div', { class: 'form-section' }, h('h2', null, 'Signed-in devices'),
-    h('div', { class: 'table-wrap' }, h('table', { class: 'tbl stack' }, h('tr', null, h('th', null, 'User'), h('th', null, 'Client'), h('th', null, 'IP'), h('th', null, 'Signed in'), h('th', null, 'Last seen'), actionsTh()),
-      devs.map((d) => h('tr', null, h('td', null, h('b', null, d.userName)),
-        h('td', { class: 'nowrap' }, d.client, d.current ? [' ', h('span', { class: 'chip this-device' }, 'This device')] : null),
-        h('td', { class: 'mono' }, d.ip), h('td', { class: 'nowrap', 'data-label': 'Signed in', title: fmtDate(d.created) }, fmtDateShort(d.created)), h('td', { class: 'nowrap', 'data-label': 'Last seen' }, timeAgo(d.lastSeen)),
-        h('td', null, h('div', { class: 'row wrap tbl-actions' }, h('button', { class: 'btn sm danger', dataset: { focusKey: `device-${d.prefix}` },
-          'aria-label': d.current ? 'Sign out here (this device)' : `Sign out ${d.userName} on ${d.client} (${d.ip})`, onclick: (e) => signOut(e, d) }, d.current ? 'Sign out here' : 'Sign out')))))))));
+  return h('div', { class: 'form' }, h('div', { class: 'form-section' }, h('h2', null, 'Signed-in devices', h('span', { class: 'muted section-count' }, ` · ${devs.length}`)),
+    devicesTable('all-devices', devs, { path: '/api/admin/devices', focus: 'device', who: (d) => `${d.userName} on ${d.client}`, again: 'They’ll need to sign in again.', user: true })));
 }

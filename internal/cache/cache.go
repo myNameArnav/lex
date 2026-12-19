@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"lex/internal/logx"
+	"lex/internal/proc"
 	"lex/internal/store"
 	"lex/internal/sysstats"
 )
@@ -49,6 +50,7 @@ type Job struct {
 	paused  time.Duration // spent waiting for playback (yield)
 	mtime   int64         // the source's mtime when queued
 	state   *copyState    // what's copied (order.go); set when the copy starts
+	dur     float64       // the file's duration in seconds, 0 if unknown
 }
 
 type Status struct {
@@ -102,6 +104,12 @@ type Cache struct {
 	// reads from the same slow drive. The copy of the file being played
 	// keeps going: it is what moves that playback off the drive.
 	Contended func(fileID int64) bool
+	// Playing, if set, reports whether a playback session is open for
+	// fileID and, for a remux, transcode or HLS stream (ffmpeg reads the
+	// file, so Reading never hears of it), where it plays in seconds (-1
+	// otherwise). A copy of a file being played follows that position and
+	// reads at normal I/O priority; other copies read at idle priority.
+	Playing func(fileID int64) (pos float64, ok bool)
 }
 
 // copyInfo is a complete cached copy and the source it was made from: it
@@ -428,10 +436,14 @@ func (c *Cache) Entries() ([]Entry, error) {
 	return out, rows.Err()
 }
 
-// makeRoom evicts least-recently-used entries until need bytes fit. Entries
+// makeRoom evicts ordinary copies before recent resumes, LRU within each group. Entries
 // used within keepRecent are kept, and nothing is evicted unless evicting
 // everything else would make the file fit.
 func (c *Cache) makeRoom(need int64) error {
+	return c.makeRoomAt(need, time.Now())
+}
+
+func (c *Cache) makeRoomAt(need int64, now time.Time) error {
 	cfg := c.st.Config()
 	max := int64(cfg.CacheMaxGB) << 30
 	minFree := int64(cfg.CacheMinFreeGB) << 30
@@ -445,7 +457,7 @@ func (c *Cache) makeRoom(need int64) error {
 		if used+need <= max && (!diskOK || free-need >= minFree) {
 			return nil
 		}
-		cutoff := time.Now().Add(-keepRecent).Unix()
+		cutoff := now.Add(-keepRecent).Unix()
 		var evictable int64
 		if err := c.db().QueryRow(`SELECT COALESCE(SUM(size),0) FROM cache_entries WHERE last_access < ?`, cutoff).Scan(&evictable); err != nil {
 			return err
@@ -457,7 +469,12 @@ func (c *Cache) makeRoom(need int64) error {
 			return fmt.Errorf("not enough free space on the cache disk (keeping %d GB free)", cfg.CacheMinFreeGB)
 		}
 		var id int64
-		if err := c.db().QueryRow(`SELECT file_id FROM cache_entries WHERE last_access < ? ORDER BY last_access ASC LIMIT 1`, cutoff).Scan(&id); err != nil {
+		// Resume belongs to the item, including rewatches and other editions.
+		// Build the qualifying set once per eviction, only under space pressure.
+		if err := c.db().QueryRow(`SELECT c.file_id FROM cache_entries c JOIN files f ON f.id=c.file_id
+   WHERE c.last_access < ?
+   ORDER BY f.item_id IN (SELECT item_id FROM user_data WHERE position>0 AND last_played>=?),
+   c.last_access,c.file_id LIMIT 1`, cutoff, now.Add(-7*24*time.Hour).Unix()).Scan(&id); err != nil {
 			return err
 		}
 		if id == evicted {
@@ -559,6 +576,9 @@ func (c *Cache) copy(ctx context.Context, job *Job) error {
 	}
 	start := time.Now()
 	c.log.Infof("cache: copying %s (%d MB, %s)", job.Name, f.Size>>20, job.Reason)
+	if f.Info != nil {
+		job.dur = f.Info.Duration
+	}
 	err = c.copyLimited(ctx, out, src, job)
 	if cerr := out.Close(); err == nil {
 		err = cerr
@@ -611,12 +631,28 @@ func (c *Cache) copyLimited(ctx context.Context, dst, src *os.File, job *Job) er
 	c.mu.Unlock()
 	buf := make([]byte, chunk)
 	start := time.Now()
+	// Reads that only fill the SSD for later (prefetching the next
+	// episode, a copy asked for by hand) take the idle I/O class, so they
+	// never slow down playback reading the same drive; the copy of a file
+	// being played is urgent and doesn't.
+	prio := proc.PinIO()
+	defer prio.Release()
+	// The copy passes through the page cache once and is never read back
+	// through it: dropping it keeps the memory for everything else (on a
+	// 2 GB Pi copies pushed other memory out to swap).
+	pages := &pageDropper{src: src, dst: dst}
+	defer pages.flush()
+	var checked time.Time
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := c.yield(ctx, job); err != nil {
 			return err
+		}
+		if time.Since(checked) >= followEvery {
+			checked = time.Now()
+			prio.SetIdle(!c.follow(job))
 		}
 		c.mu.Lock()
 		from, to, ok := job.state.next(job.Size)
@@ -634,6 +670,7 @@ func (c *Cache) copyLimited(ctx context.Context, dst, src *os.File, job *Job) er
 		if _, err := dst.WriteAt(buf[:n], from); err != nil {
 			return err
 		}
+		pages.add(from, from+int64(n))
 		c.mu.Lock()
 		job.state.add(from, from+int64(n))
 		job.state.cursor = from + int64(n)

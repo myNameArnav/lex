@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -22,11 +23,13 @@ import (
 	"lex/internal/library"
 	"lex/internal/logx"
 	"lex/internal/meta"
+	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/sysstats"
 	"lex/internal/trickplay"
 	ver "lex/internal/version"
+	"lex/internal/watch"
 	"lex/web"
 )
 
@@ -39,16 +42,61 @@ func env(k, d string) string {
 	return d
 }
 
+// Resolve release tools relative to Lex, never the working directory.
+func mediaTool(name string) string {
+	if exe, err := os.Executable(); err == nil {
+		return mediaToolAt(exe, name)
+	}
+	return name
+}
+
+func mediaToolAt(exe, name string) string {
+	candidate := filepath.Join(filepath.Dir(exe), "bin", name)
+	if path, err := exec.LookPath(candidate); err == nil {
+		return path
+	}
+	return name // resolved through PATH at startup
+}
+
 func main() {
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), `Usage: lex [flags] | lex <command>
+
+Run lex without arguments to start the server on localhost:8420.
+
+Commands for Linux release bundles:
+  install     Set up and start a systemd service
+  update      Install a newer release or use --check to check without installing
+  uninstall   Remove the service and programs, keeping your data
+  start, stop, restart, status, logs   Manage the installed service
+  doctor      Check media tools, data and library access
+  version     Print the version and build commit
+  help        Show this help or use "lex help <command>" for details
+
+Server and maintenance flags:`)
+		flag.PrintDefaults()
+	}
 	addr := flag.String("addr", env("LEX_ADDR", "127.0.0.1:8420"), "listen address")
 	dataDir := flag.String("data", env("LEX_DATA", "./data"), "data directory (database, artwork, subtitle cache)")
-	ffmpeg := flag.String("ffmpeg", env("LEX_FFMPEG", "ffmpeg"), "ffmpeg binary")
-	ffprobe := flag.String("ffprobe", env("LEX_FFPROBE", "ffprobe"), "ffprobe binary")
+	ffmpeg := flag.String("ffmpeg", env("LEX_FFMPEG", mediaTool("ffmpeg")), "ffmpeg binary")
+	ffprobe := flag.String("ffprobe", env("LEX_FFPROBE", mediaTool("ffprobe")), "ffprobe binary")
 	debugLog := flag.Bool("debug", os.Getenv("LEX_DEBUG") == "1", "verbose logging")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "check that the server on -addr answers, then exit (for container health checks)")
 	restore := flag.String("restore", "", "replace the database in -data with this backup file, then exit (stop lex first)")
+	resetUser := flag.String("reset-password", "", "set a new password for this account (asked for, or read from stdin), sign out its devices, then exit (stop lex first)")
 	flag.Parse()
+	if flag.NArg() > 0 {
+		if flag.NFlag() > 0 {
+			fmt.Fprintln(os.Stderr, "Use server flags or a command separately. See lex help.")
+			os.Exit(2)
+		}
+		if err := runCommand(flag.Args()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *showVersion {
 		fmt.Println("lex", version)
 		return
@@ -58,6 +106,9 @@ func main() {
 	}
 	if *restore != "" {
 		os.Exit(restoreBackup(*addr, *dataDir, *restore))
+	}
+	if *resetUser != "" {
+		os.Exit(resetPassword(*addr, *dataDir, *resetUser, os.Stdin, os.Stdout, os.Stderr))
 	}
 
 	// Keep the heap small on low-memory boards unless the user overrides it.
@@ -109,6 +160,26 @@ func main() {
 	images := meta.NewImageCache(filepath.Join(abs, "images"))
 	agent := meta.NewAgent(st, images, log)
 	scanner := library.NewScanner(st, *ffprobe, log)
+	// New and changed files in watched library folders are scanned a few
+	// seconds after the copy ends, not at the next periodic scan.
+	watcher := watch.New(log, func(libID int64) {
+		log.Infof("watch: files changed in library %d; scanning it", libID)
+		scanner.Trigger(libID)
+	})
+	defer watcher.Close()
+	syncWatch := func() {
+		var libs []watch.Lib
+		if st.Config().WatchFolders {
+			all, err := st.Libraries()
+			if err != nil {
+				return
+			}
+			for _, l := range all {
+				libs = append(libs, watch.Lib{ID: l.ID, Paths: l.Paths})
+			}
+		}
+		watcher.Sync(libs)
+	}
 	sessions := stream.NewManager(st, log)
 	subs := stream.NewSubs(filepath.Join(abs, "subs"), *ffmpeg, *ffprobe, log)
 	mediaCache := cache.New(st, log, abs)
@@ -123,13 +194,17 @@ func main() {
 	tricks := trickplay.New(st, log, *ffmpeg, filepath.Join(abs, "trickplay"))
 	tricks.Resolve = mediaCache.Peek
 	tricks.Busy = func() bool { return sessions.Active() > 0 }
+	subs.Busy = tricks.Busy
+	intros.Busy = tricks.Busy
 	tricks.HWDecode = func() bool { return st.Config().HWDecode && ff.HEVCHWDecode }
+	// Quiet hours hold the heavy background work (previews, intro and
+	// credits detection) for when nobody is likely to be watching.
+	gate := &quiet.Gate{Settings: func() quiet.Settings { return st.Config().Quiet() }, Busy: tricks.Busy}
+	tricks.Gate, intros.Gate = gate, gate
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}
-		if libs, err := st.Libraries(); err == nil {
-			for _, l := range libs {
-				paths = append(paths, l.Paths...)
-			}
+		if lib, err := st.LibraryPaths(); err == nil {
+			paths = append(paths, lib...)
 		}
 		return paths
 	}, func() (float64, int) {
@@ -138,17 +213,34 @@ func main() {
 
 	srv := &api.Server{
 		Version: version, DataDir: abs, St: st, Log: log, Scanner: scanner, Agent: agent, Images: images,
-		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, HLS: hls,
-		ListenAddr: *addr,
+		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, Quiet: gate, HLS: hls,
+		ListenAddr: *addr, Watch: watcher,
 	}
 	// Derived files (subtitles, previews, thumbnails) of removed or replaced
 	// media go right away, and a sweep after each scan (and daily) catches
 	// whatever that missed.
 	scanner.OnFileChanged = srv.FileChanged
 	mediaCache.OnCached = srv.FileCached
-	mediaCache.Contended = sessions.DiskBound
+	// The copy waits while another file plays from the hard drive, and
+	// follows the position of a remux or HLS stream of the file it copies.
+	mediaCache.Contended = func(fileID int64) bool {
+		return sessions.DiskBound(fileID, func(id int64) bool { return !mediaCache.IsCached(id) })
+	}
+	mediaCache.Playing = sessions.Playing
 	mediaCache.RequireSeparateDisk = true
-	scanner.OnDone = func() {
+	// A scan that found nothing new, changed or removed leaves the derived
+	// files and the background jobs alone (they have nothing new to do);
+	// the first scan after startup always runs them, and the daily sweep
+	// below still runs either way.
+	var firstScanDone atomic.Bool
+	scanner.OnDone = func(changed bool) {
+		// A library just added or edited (which starts a scan) gets its
+		// folders watched.
+		syncWatch()
+		if !changed && firstScanDone.Swap(true) {
+			return
+		}
+		firstScanDone.Store(true)
 		srv.SweepDerived()
 		agent.Trigger()
 		intros.Trigger()
@@ -170,6 +262,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go srv.WarmBackdrops(ctx)
 
 	// Zero-config metadata: use a local Radarr as a TMDB source if present.
 	if c := st.Config(); c.RadarrURL == "" && !c.RadarrDetectDone {
@@ -177,7 +270,7 @@ func main() {
 		if u, k := meta.DetectRadarr(dctx); u != "" {
 			c.RadarrURL, c.RadarrKey = u, k
 			log.Infof("found local Radarr at %s; using it for movie metadata", u)
-			st.DB().Exec(`UPDATE items SET meta_status=0 WHERE kind='movie' AND meta_status IN (2,3)`)
+			st.RequeueMetadata("movie", false, false)
 		}
 		dcancel()
 		c.RadarrDetectDone = true
@@ -200,97 +293,69 @@ func main() {
 	} else {
 		agent.Trigger()
 	}
-	go func() {
-		last := time.Now()
-		t := time.NewTicker(time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				iv := st.Config().ScanIntervalMin
-				if iv > 0 && time.Since(last) >= time.Duration(iv)*time.Minute {
-					last = time.Now()
-					scanner.Trigger(0)
-				}
-			}
+	last := time.Now()
+	go every(ctx, time.Minute, time.Minute, func() {
+		// Picks up the setting being changed and libraries added
+		// or edited (a no-op when nothing did).
+		syncWatch()
+		// Any scan (a webhook's, one started by hand) restarts the wait.
+		if fin := time.Unix(scanner.Status().FinishedAt, 0); fin.After(last) {
+			last = fin
 		}
-	}()
+		iv := time.Duration(st.Config().ScanIntervalMin) * time.Minute
+		if iv <= 0 || time.Since(last) < iv {
+			return
+		}
+		// Sonarr/Radarr report their imports through the webhook, and
+		// watched folders report every change: then only scan every
+		// WebhookRescan, for what they missed, so the drive can sleep.
+		if time.Since(last) < api.WebhookRescan && (watcher.AllWatched() || srv.ArrWebhooksConnected(ctx)) {
+			return
+		}
+		last = time.Now()
+		scanner.Trigger(0)
+	})
 
-	go func() {
-		t := time.NewTicker(24 * time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if !scanner.Status().Running {
-					srv.SweepDerived()
-				}
-			}
+	go every(ctx, 24*time.Hour, 24*time.Hour, func() {
+		if !scanner.Status().Running {
+			srv.SweepDerived()
 		}
-	}()
+		st.Optimize()
+		// Renews show episode guides that are due (new air dates,
+		// newly announced seasons) and retries pending matches.
+		agent.Trigger()
+	})
 
 	// Log when the host gets overloaded (slow disk, CPU, memory, a throttled
 	// Pi) and when it recovers, so stalls in the log line up with a cause.
-	go func() {
-		var w sysstats.StrainWatch
-		t := time.NewTicker(3 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if line, warn := w.Update(sampler.Snapshot()); warn {
-					log.Warnf("%s", line)
-				} else if line != "" {
-					log.Infof("%s", line)
-				}
-			}
+	var strain sysstats.StrainWatch
+	go every(ctx, 3*time.Second, 3*time.Second, func() {
+		if line, warn := strain.Update(sampler.Snapshot()); warn {
+			log.Warnf("%s", line)
+		} else if line != "" {
+			log.Infof("%s", line)
 		}
-	}()
+	})
 
 	// The daily database backup: checked shortly after startup and then
 	// hourly, and made when the newest one is about a day old.
-	go func() {
-		t := time.NewTimer(2 * time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				srv.BackupIfDue()
-				t.Reset(time.Hour)
-			}
-		}
-	}()
+	go every(ctx, 2*time.Minute, time.Hour, srv.BackupIfDue)
 
-	// Playback history older than the retention setting goes once at
-	// startup and then hourly (history_started keeps the delete cheap).
-	go func() {
-		prune := func() {
-			if n, err := st.PruneHistory(st.Config().HistoryRetentionDays); err != nil {
-				log.Warnf("prune history: %v", err)
-			} else if n > 0 {
-				log.Infof("pruned %d plays older than %d days from history", n, st.Config().HistoryRetentionDays)
-			}
+	// Playback history older than the retention setting, and expired
+	// sign-in sessions, go once at startup and then hourly
+	// (history_started keeps the history delete cheap).
+	go every(ctx, 0, time.Hour, func() {
+		if n, err := st.PruneHistory(st.Config().HistoryRetentionDays); err != nil {
+			log.Warnf("prune history: %v", err)
+		} else if n > 0 {
+			log.Infof("pruned %d plays older than %d days from history", n, st.Config().HistoryRetentionDays)
 		}
-		prune()
-		t := time.NewTicker(time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				prune()
-			}
+		if n, err := st.PruneSessions(); err != nil {
+			log.Warnf("prune sessions: %v", err)
+		} else if n > 0 {
+			log.Infof("signed out %d unused sessions", n)
 		}
-	}()
+	})
 
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -313,6 +378,22 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(shutCtx)
+}
+
+// every runs fn after first, then period after each run ends, until ctx
+// is done.
+func every(ctx context.Context, first, period time.Duration, fn func()) {
+	t := time.NewTimer(first)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			fn()
+			t.Reset(period)
+		}
+	}
 }
 
 // restoreBackup implements -restore. Lex must be stopped: replacing the

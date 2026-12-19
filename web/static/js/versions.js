@@ -3,6 +3,7 @@
 // them apart, and the version last chosen for a title is remembered on this
 // device. Kept free of the DOM so it can be tested on its own.
 
+import { deviceKey } from './prefs.js';
 import { resLabel, fmtBytes } from './ui.js';
 
 /** @typedef {import('../../types/api.gen').fileView} fileView */
@@ -37,15 +38,19 @@ const KEY = 'lex.versions';
 const MAX = 300;
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(deviceKey(KEY)) || '{}') || {}; } catch { return {}; }
 }
 
 // chosenFile is the file to play for an item: the version last chosen on this
-// device if it still exists, else the first.
+// device if it still exists, else the first. A version that can't be read
+// (damaged or still downloading) gives way to one that can; the parts of a
+// split film don't, as they aren't alternatives.
 /** @param {number} itemId @param {fileView[]} files */
 export function chosenFile(itemId, files) {
   const id = load()[itemId];
-  return files.find((f) => f.id === id) || files[0];
+  const pick = (list) => list.find((f) => f.id === id) || list[0];
+  if (files.every((f) => f.part > 0)) return pick(files);
+  return pick(files.filter((f) => !f.unreadable)) || pick(files);
 }
 
 // rememberFile records the version chosen for an item (the first is the
@@ -56,5 +61,15 @@ export function rememberFile(itemId, fileId, files = []) {
   if (files[0]?.id !== fileId) m[itemId] = fileId;
   const keys = Object.keys(m);
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX))) delete m[k];
-  try { localStorage.setItem(KEY, JSON.stringify(m)); } catch {}
+  try { localStorage.setItem(deviceKey(KEY), JSON.stringify(m)); } catch {}
+}
+
+// The show page only needs episode details when several versions need checking for
+// playability. Use the same file selection as Play in that case.
+export async function episodeWarning(id, verdicts, loadFiles) {
+  const blocked = verdicts.filter((v) => v.tier === 'unplayable');
+  if (!blocked.length) return null;
+  if (verdicts.length === 1) return blocked[0];
+  const file = chosenFile(id, orderFiles(await loadFiles()));
+  return blocked.find((v) => v.fileId === file?.id) || null;
 }

@@ -11,6 +11,24 @@ Pi. One Go binary, SQLite, FFmpeg, and a web UI with no build step.
 
 ![lex home screen](docs/screenshots/home.webp)
 
+## Download Lex
+
+On Debian 13 or compatible 64-bit Linux with systemd, run the
+[installer](install.sh) as your regular user.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | bash
+```
+
+It selects AMD64, ARM64 or Raspberry Pi, verifies the signed release and
+uses sudo to install Lex with FFmpeg and FFprobe. Open <http://localhost:8420>
+on the server or follow the [headless setup guide](docs/install.md#first-login).
+
+Run `lex help` for all commands, `lex update --check` to check for a release
+and `sudo lex doctor` to diagnose playback or file access problems.
+[Manual downloads](docs/install.md#linux-downloads) and [Docker](docs/install.md#docker)
+are also available.
+
 ## Why lex
 
 Most media servers transcode without telling you. lex tells you how each file
@@ -36,17 +54,20 @@ will play in your browser, and why:
 
 - Movies and TV libraries, with metadata from TMDB, TVmaze or Radarr
 - Skip Intro / Skip Credits, chapters, seek thumbnails, stats for nerds
+- Find a line: search the subtitles and jump to that moment
+- Phone view: hand a title to mpv or VLC
 - Styled ASS/SSA and PGS subtitles, plus OpenSubtitles downloads
 - Live TV: library channels and IPTV with a guide
 - Dashboard with live streams, host stats and playback history
 - Multiple users, per-user watch state and library access
-- Pi-friendly: hardware decoding, transcode limits, optional SSD cache
+- Pi-friendly: hardware decoding, transcode limits, optional SSD cache, and
+  background work that gives way to playback
 
 Details: [features and how playback works](docs/features.md).
 
 ## Docs
 
-- [Install](docs/install.md): from source (Go 1.26.11+), Docker, or as a service
+- [Install](docs/install.md): Linux downloads, from source (Go 1.26.12+), Docker, or as a service
 - [Backups](docs/backups.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md): read before exposing lex beyond your LAN

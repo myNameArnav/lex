@@ -99,13 +99,7 @@ func (s *Store) SetFavorite(uid, itemID int64, fav bool) error {
 		ON CONFLICT(user_id,item_id) DO UPDATE SET favorite=excluded.favorite,
 			favorited_at=CASE WHEN excluded.favorite=0 THEN 0 WHEN user_data.favorite=1 THEN user_data.favorited_at ELSE excluded.favorited_at END`,
 		uid, fav, favoritedAt(fav), itemID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return mustAffect(res, err)
 }
 
 func favoritedAt(fav bool) int64 {
@@ -128,4 +122,13 @@ func (s *Store) Favorites(uid int64, limit int) ([]*Item, error) {
 	}
 	// Cards only, like ListItems: the Home row and page show posters.
 	return s.queryItemsUD(udSelectCols(cardCols, q), args...)
+}
+
+// RestoreProgress leaves newer playback alone, including a retry after a
+// lost response. Compare in the write so a concurrent heartbeat wins.
+func (s *Store) RestoreProgress(uid, itemID int64, position float64, recordedAt int64) error {
+	_, err := s.db.Exec(`INSERT INTO user_data(user_id,item_id,position,last_played) VALUES(?,?,?,?)
+		ON CONFLICT(user_id,item_id) DO UPDATE SET position=excluded.position,last_played=excluded.last_played
+		WHERE user_data.last_played < excluded.last_played`, uid, itemID, position, recordedAt)
+	return err
 }

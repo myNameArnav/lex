@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/bits"
 	"os/exec"
@@ -25,6 +26,7 @@ import (
 
 	"lex/internal/logx"
 	"lex/internal/proc"
+	"lex/internal/quiet"
 	"lex/internal/store"
 )
 
@@ -50,6 +52,7 @@ type Segment struct {
 type Status struct {
 	Available bool   `json:"available"`
 	Running   bool   `json:"running"`
+	Paused    bool   `json:"paused"` // waiting for playback to finish
 	Current   string `json:"current"`
 	Seasons   int    `json:"seasons"`
 	Done      int    `json:"done"`
@@ -59,6 +62,8 @@ type Status struct {
 	CreditsFound   int   `json:"creditsFound"`
 	CreditsMissing int   `json:"creditsMissing"`
 	LastRun        int64 `json:"lastRun"`
+	// Waiting: the run is held until quiet hours allow it.
+	Waiting bool `json:"waiting"`
 }
 
 type Detector struct {
@@ -66,16 +71,26 @@ type Detector struct {
 	log       *logx.Logger
 	ffmpeg    string
 	Available bool
-	Resolve   func(*store.File) string
+	// Source resolves the path to read. While it's Busy (playback),
+	// fingerprinting only reads files from the SSD cache, like trickplay,
+	// and a run reading the hard drive is stopped and redone once playback
+	// ends.
+	store.Source
+	// Gate holds runs outside the admin's quiet hours, on top of Busy;
+	// nil runs any time. "Detect now" skips it but still yields to playback.
+	Gate *quiet.Gate
 
 	mu     sync.Mutex
 	status Status
 	queued bool
-	run    sync.Mutex
+	// now: the admin asked to detect now, so this run ignores quiet hours.
+	now  bool
+	kick chan struct{}
+	run  sync.Mutex
 }
 
 func New(st *store.Store, log *logx.Logger, ffmpeg string) *Detector {
-	d := &Detector{st: st, log: log, ffmpeg: ffmpeg}
+	d := &Detector{st: st, log: log, ffmpeg: ffmpeg, kick: make(chan struct{}, 1)}
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-muxers").Output(); err == nil {
 		d.Available = bytes.Contains(out, []byte("chromaprint"))
 	}
@@ -120,12 +135,26 @@ func (d *Detector) Reset(itemID int64) {
 // enabled reports whether either kind of detection is switched on.
 func enabled(cfg store.Config) bool { return cfg.IntroDetect || cfg.CreditsDetect }
 
-// Trigger analyses pending seasons in the background.
-func (d *Detector) Trigger() {
+// Trigger analyses pending seasons in the background, during quiet hours
+// if they're set.
+func (d *Detector) Trigger() { d.trigger(false) }
+
+// TriggerNow analyses pending seasons right away, quiet hours or not (the
+// admin pressed "Detect now").
+func (d *Detector) TriggerNow() { d.trigger(true) }
+
+func (d *Detector) trigger(now bool) {
 	if !d.Available || !enabled(d.st.Config()) {
 		return
 	}
 	d.mu.Lock()
+	if now {
+		d.now = true
+		select {
+		case d.kick <- struct{}{}:
+		default:
+		}
+	}
 	if d.status.Running {
 		d.queued = true
 		d.mu.Unlock()
@@ -168,7 +197,7 @@ func (d *Detector) Run(ctx context.Context) {
 			d.log.Infof("intro: analysing %d season(s)", len(seasons))
 		}
 		for _, sid := range seasons {
-			if ctx.Err() != nil || !enabled(d.st.Config()) {
+			if !d.wait(ctx) || !enabled(d.st.Config()) {
 				break
 			}
 			d.season(ctx, sid)
@@ -181,6 +210,9 @@ func (d *Detector) Run(ctx context.Context) {
 		d.queued = false
 		d.status.Running = again
 		d.status.Current = ""
+		if !again {
+			d.now = false
+		}
 		d.status.LastRun = time.Now().Unix()
 		st := d.status
 		d.mu.Unlock()
@@ -191,6 +223,41 @@ func (d *Detector) Run(ctx context.Context) {
 		if !again {
 			return
 		}
+	}
+}
+
+// quietOK reports whether quiet hours let the run go on: always for a run
+// the admin started with "Detect now".
+func (d *Detector) quietOK() bool {
+	d.mu.Lock()
+	now := d.now
+	d.mu.Unlock()
+	return now || d.Gate.Open()
+}
+
+// wait holds the run until quiet hours allow background work. It reports
+// false if ctx ended first.
+func (d *Detector) wait(ctx context.Context) bool {
+	for {
+		ok := d.quietOK()
+		d.mu.Lock()
+		d.status.Waiting = !ok
+		d.mu.Unlock()
+		if ok {
+			return ctx.Err() == nil
+		}
+		t := time.NewTimer(30 * time.Second)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			d.mu.Lock()
+			d.status.Waiting = false
+			d.mu.Unlock()
+			return false
+		case <-d.kick:
+		case <-t.C:
+		}
+		t.Stop()
 	}
 }
 
@@ -458,10 +525,6 @@ func (d *Detector) tail(ctx context.Context, ep *episode, cfg store.Config) *fin
 // chromaprint returns the raw fingerprint of secs of the episode's main
 // audio track starting at from, or nil if that fails.
 func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs float64) []uint32 {
-	path := ep.file.Path
-	if d.Resolve != nil {
-		path = d.Resolve(ep.file)
-	}
 	audio := -1
 	for _, s := range ep.file.Info.Streams {
 		if s.Type == "audio" && (audio < 0 || s.Default) {
@@ -474,31 +537,50 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 	if audio < 0 {
 		return nil
 	}
-	// One whole-file background read at a time (see proc.AcquireDisk).
-	release, err := proc.AcquireDisk(ctx)
-	if err != nil {
-		return nil
-	}
-	defer release()
-	// ffmpeg reads the whole file to get secs of audio, which takes many
-	// minutes on a busy hard drive: it's stopped when it stops making
-	// progress, not after a fixed time.
-	cctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
-	defer cancel()
-	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, proc.ProgressArgs...)
-	if from > 0 {
-		args = append(args, "-ss", strconv.FormatFloat(from, 'f', 3, 64))
-	}
-	args = append(args, "-t", strconv.FormatFloat(secs, 'f', 1, 64), "-i", path, "-map", "0:"+strconv.Itoa(audio), "-vn", "-sn", "-dn",
-		"-ac", "1", "-f", "chromaprint", "-fp_format", "raw", "-")
-	cmd := exec.CommandContext(cctx, d.ffmpeg, args...)
 	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	// Background analysis must never compete with playback: RunWatched
-	// runs it at the lowest priority.
-	if err := proc.RunWatched(cmd, stallLimit); err != nil || out.Len() < 4*50 {
-		d.log.Warnf("intro: fingerprint %s at %.0fs failed: %v %s", ep.item.Title, from, err, errb.String())
-		return nil
+	for {
+		// Quiet hours first, then playback: one reason to wait at a time.
+		if !d.wait(ctx) || !d.waitTurn(ctx, ep.file) {
+			return nil
+		}
+		// One whole-file background read at a time (see proc.AcquireDisk).
+		release, err := proc.AcquireDisk(ctx)
+		if err != nil {
+			return nil
+		}
+		// Resolved now: the file may have reached the SSD cache meanwhile.
+		path := d.Path(ep.file)
+		args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, proc.ProgressArgs...)
+		if from > 0 {
+			args = append(args, "-ss", strconv.FormatFloat(from, 'f', 3, 64))
+		}
+		args = append(args, "-t", strconv.FormatFloat(secs, 'f', 1, 64), "-i", path, "-map", "0:"+strconv.Itoa(audio), "-vn", "-sn", "-dn",
+			"-ac", "1", "-f", "chromaprint", "-fp_format", "raw", "-")
+		out.Reset()
+		errb.Reset()
+		// ffmpeg reads the whole file to get secs of audio, which takes many
+		// minutes on a busy hard drive: it's stopped when it stops making
+		// progress, not after a fixed time.
+		cctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+		cmd := exec.CommandContext(cctx, d.ffmpeg, args...)
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		// Background analysis must never compete with playback: it runs at
+		// the lowest CPU and I/O priority, and makes way when playback
+		// starts on the same drive (and is redone afterwards, so a
+		// fingerprint cut short is never taken for a missing one). It
+		// also stops when quiet hours end.
+		err = proc.RunBackground(cmd, stallLimit, func() bool { return !d.CanRun(ep.file) || !d.quietOK() })
+		cancel()
+		release()
+		if errors.Is(err, proc.ErrYielded) {
+			d.log.Debugf("intro: %s paused for playback or quiet hours", ep.item.Title)
+			continue
+		}
+		if err != nil || out.Len() < 4*50 {
+			d.log.Warnf("intro: fingerprint %s at %.0fs failed: %v %s", ep.item.Title, from, err, errb.String())
+			return nil
+		}
+		break
 	}
 	b := out.Bytes()
 	fp := make([]uint32, len(b)/4)
@@ -506,6 +588,30 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 		fp[i] = binary.LittleEndian.Uint32(b[i*4:])
 	}
 	return fp
+}
+
+// pollEvery is how often a paused detector checks whether playback ended.
+var pollEvery = 20 * time.Second
+
+// waitTurn waits until f may be read (see store.Source.CanRun); false if ctx ended.
+func (d *Detector) waitTurn(ctx context.Context, f *store.File) bool {
+	for !d.CanRun(f) {
+		d.setPaused(true)
+		select {
+		case <-ctx.Done():
+			d.setPaused(false)
+			return false
+		case <-time.After(pollEvery):
+		}
+	}
+	d.setPaused(false)
+	return ctx.Err() == nil
+}
+
+func (d *Detector) setPaused(p bool) {
+	d.mu.Lock()
+	d.status.Paused = p
+	d.mu.Unlock()
 }
 
 // match finds the longest shared stretch of two fingerprints and returns

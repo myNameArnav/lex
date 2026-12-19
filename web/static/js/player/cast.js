@@ -82,6 +82,7 @@ export const casting = {
     ctl.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, c.onChange);
     this.closeMenu();
     // This page stops playing (and streaming) at once.
+    this.discardNext();
     this.video.pause();
     this.teardown();
     this.root.classList.add('casting');
@@ -110,7 +111,10 @@ export const casting = {
     this.castMsg = null;
     this.closeMenu();
     if (this.closed || this.stopped || !this.item || this.errEl) return;
-    this.holdPaused = true;
+    this.holdPause = true;
+    this.playBtn.classList.remove('alternate');
+    this.labelButton(this.playBtn, 'Play (k)');
+    this.syncVolumeControls(this.video);
     this.renderTime();
     this.loadPlan(t).catch((e) => { if (!this.closed) this.planFailed(e); });
   },
@@ -169,7 +173,7 @@ export const casting = {
     }
     if (this.closed || this.casting !== c || generation !== this.attachGeneration) return;
     c.loaded = true;
-    this.playBtn.innerHTML = c.paused ? icons.play : icons.pause;
+    this.playBtn.classList.toggle('alternate', !c.paused);
     this.labelButton(this.playBtn, c.paused ? 'Play (k)' : 'Pause (k)');
     this.castText.textContent = `${c.paused ? 'Paused' : 'Playing'} on ${c.device}`;
     this.started = true;
@@ -222,14 +226,13 @@ export const casting = {
         break;
       case 'isPaused':
         c.paused = p.isPaused;
-        this.playBtn.innerHTML = p.isPaused ? icons.play : icons.pause;
+        this.playBtn.classList.toggle('alternate', !p.isPaused);
         this.labelButton(this.playBtn, p.isPaused ? 'Play (k)' : 'Pause (k)');
         if (p.isPaused) this.showUI(true);
         this.beat();
         break;
       case 'volumeLevel': case 'isMuted':
-        this.volBtn.innerHTML = p.isMuted || p.volumeLevel === 0 ? icons.mute : icons.volume;
-        this.volRange.value = String(p.isMuted ? 0 : p.volumeLevel);
+        this.syncVolumeControls({ muted: p.isMuted, volume: p.volumeLevel });
         break;
       case 'playerState': {
         if (!c.loaded) break;

@@ -19,9 +19,18 @@ import (
 // another origin: it carries no cookie, so allowing every origin to read
 // the response gives away nothing the URL doesn't already.
 func (s *Server) keyAuth(next http.HandlerFunc) http.Handler {
+	return s.mediaAuth(next, false)
+}
+
+// Subtitles are shared by Cast receivers and external players with signed links.
+func (s *Server) subtitleAuth(next http.HandlerFunc) http.Handler {
+	return s.mediaAuth(next, true)
+}
+
+func (s *Server) mediaAuth(next http.HandlerFunc, allowLink bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, err := s.St.TokenUser(s.token(r))
-		if err != nil {
+		if err != nil && r.URL.Query().Get("k") != "" {
 			q := r.URL.Query()
 			// The stream key is only as good as the login that opened the
 			// session: signing out or a password reset revokes it too.
@@ -32,6 +41,10 @@ func (s *Server) keyAuth(next http.HandlerFunc) http.Handler {
 					corsMedia(w.Header())
 				}
 			}
+		}
+		if allowLink && (err != nil || u == nil) {
+			u = s.linkUser(r)
+			err = nil
 		}
 		if err != nil || u == nil {
 			writeErr(w, http.StatusUnauthorized, "not signed in")
@@ -60,21 +73,16 @@ func mediaPreflight(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) hlsFile(w http.ResponseWriter, r *http.Request) (*store.File, stream.Params, bool) {
-	id, err := pathID(r, "id")
-	if err != nil {
-		writeErr(w, 400, "bad id")
+	f, ok := s.pathFile(w, r)
+	if !ok {
 		return nil, stream.Params{}, false
 	}
-	f, err := s.St.File(id)
-	if err == nil && !userOf(r).CanAccess(f.LibraryID) {
-		err = store.ErrNotFound
-	}
-	if err != nil || f.Info == nil {
+	if f.Info == nil {
 		writeErr(w, 404, "not found")
 		return nil, stream.Params{}, false
 	}
 	p := stream.ParseParams(f.ID, r.URL.Query())
-	stream.LimitParams(&p, s.St.Config(), f.Info, s.isRemote(s.clientIP(r)))
+	stream.LimitParams(&p, s.St.Config(), f.Info, s.remote(r))
 	return f, p, true
 }
 

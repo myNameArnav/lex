@@ -210,13 +210,6 @@ var ErrSingleStream = errors.New("this is a single stream, not a list of channel
 // ErrNoChannels: a playlist with no http(s) channels in it.
 var ErrNoChannels = errors.New("no channels found: it isn't an M3U playlist of http(s) channels")
 
-// ReadPlaylist reads a playlist (up to 64 MB) and says what's wrong with
-// one that holds no channels.
-func ReadPlaylist(r io.Reader) ([]PlaylistEntry, error) {
-	entries, _, err := readPlaylist(r)
-	return entries, err
-}
-
 // readPlaylist reads an M3U playlist, or a channel API's answer with the
 // channels' guide programs (by guide id).
 func readPlaylist(r io.Reader) ([]PlaylistEntry, map[string][]GuideProgram, error) {
@@ -488,12 +481,44 @@ func (g *Guide) refreshGuides(cfg store.Config) {
 			}
 		}
 		for k := range progs {
-			slices.SortFunc(progs[k], func(a, b GuideProgram) int { return a.Start.Compare(b.Start) })
+			progs[k] = guideTimeline(progs[k])
 		}
 		e.mu.Lock()
 		e.progs, e.wanted, e.loading, e.err = progs, wanted, false, errors.Join(errs...)
 		e.mu.Unlock()
 	}()
+}
+
+// guideTimeline resolves overlapping provider listings once, before slicing
+// by query window, so the grid and the player agree about what's on now.
+func guideTimeline(programs []GuideProgram) []GuideProgram {
+	// Prefer the longest listing at a shared start, then source order.
+	slices.SortStableFunc(programs, func(a, b GuideProgram) int {
+		if c := a.Start.Compare(b.Start); c != 0 {
+			return c
+		}
+		return b.End.Compare(a.End)
+	})
+	out := programs[:0]
+	for _, p := range programs {
+		if len(out) > 0 {
+			prev := &out[len(out)-1]
+			if !p.End.After(prev.End) {
+				continue // duplicate or wholly contained listing
+			}
+			if p.Start.Before(prev.End) {
+				if p.Title == prev.Title && p.Subtitle == prev.Subtitle && p.Description == prev.Description {
+					prev.End = p.End
+					continue
+				}
+				// The next distinct show's start is the handoff.
+				prev.End = p.Start
+			}
+		}
+		out = append(out, p)
+	}
+	clear(programs[len(out):])
+	return out
 }
 
 // readGuide adds src's programs for the channels in ids, from a day back

@@ -82,6 +82,9 @@ type Snapshot struct {
 	Arch       string             `json:"arch"`
 	NumCPU     int                `json:"numCpu"`
 	Hostname   string             `json:"hostname"`
+	// SwapSince is when (Unix seconds) the host started swapping at least
+	// strainSwapIO without a break; 0 when it isn't.
+	SwapSince int64 `json:"swapSince,omitempty"`
 }
 
 type Sampler struct {
@@ -418,6 +421,12 @@ func (s *Sampler) sample() {
 	}
 	if s.streams != nil {
 		p.Stream, p.Sessions = s.streams()
+	}
+	// When the current run of steady swapping began (0: not swapping).
+	if p.SwapIO < strainSwapIO {
+		snap.SwapSince = 0
+	} else if snap.SwapSince == 0 {
+		snap.SwapSince = p.T
 	}
 	snap.Now = p
 	s.hist[s.next] = p
