@@ -6,7 +6,7 @@ Use Go 1.26.12 or newer (the `go` line in `go.mod`) and FFmpeg/FFprobe for
 playback. The UI is native JavaScript modules: no package install, no build
 step. Format Go code with `gofmt`.
 
-TypeScript checks the UI's JavaScript (`bun check`, Bun 1.4.3 or newer). Types
+CI uses Bun 1.5.0 to type-check the UI's JavaScript with `bun check`. Types
 come from JSDoc comments and from `.d.ts` files in `web/types/`. Annotate
 function parameters that take options objects, and cast where the DOM returns
 something too general, e.g. `/** @type {HTMLElement} */ (document.activeElement)`.
