@@ -74,7 +74,7 @@ installRecovery(isPlayerOpen, toast);
 // much as the server takes to answer all of them. `early` holds the ones a
 // later step picks up (takeEarly) until the first view has asked for its own.
 const early = new Map();
-const titles = titlePrefetch(() => !prefs.get('hideSpoilers') && !!state.me && !isPlayerOpen(), compatRequest);
+const titles = titlePrefetch(() => !!state.me && !isPlayerOpen(), compatRequest);
 const titleLink = target => target?.closest?.('a[href^="#/item/"]');
 document.addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse') return;
@@ -106,12 +106,17 @@ export function takeEarly(path, signal) {
 export function titleRequests(id, signal) {
   const path = '/api/items/' + id;
   const body = compatRequest();
-  // A prefetched watched flag may predate an unwatched action.
-  const hit = prefs.get('hideSpoilers') ? null : titles.take(path, signal, body);
+  const hit = titles.take(path, signal, body);
   const details = () => takeEarly(path, signal);
   const verdict = () => api(path + '/compat', { method: 'POST', body, signal });
   return {
-    data: hit ? hit.result.then(value => value ?? details()) : details(),
+    data: hit ? hit.result.then(value => {
+      // Recheck a cached watched flag before letting it expose details.
+      // Compatibility and safe metadata can still come from the prefetch.
+      if (prefs.get('hideSpoilers') && [value?.item, value?.prev, value?.next, value?.nextEpisode]
+        .some(it => it?.kind === 'episode' && it.userData?.played)) return details();
+      return value ?? details();
+    }) : details(),
     compat: hit?.compat ? hit.compat.then(value => value ?? verdict()) : verdict(),
   };
 }

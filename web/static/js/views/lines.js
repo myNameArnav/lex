@@ -1,4 +1,3 @@
-import { prefs } from '../prefs.js';
 // "Find a line": search what's said in a movie, an episode or a whole show
 // (its subtitles) and jump straight to that moment.
 
