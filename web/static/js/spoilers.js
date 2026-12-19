@@ -1,5 +1,5 @@
 import { prefs } from './prefs.js';
-import { h, fmtEpisode, fmtProgram, toggle, icons, fmtDuration } from './ui.js';
+import { h, fmtEpisode, fmtProgram, toggle, icons, lazyImg } from './ui.js';
 
 // Only a positive watched flag is enough. Queue entries and guide results
 // may have no user data, and a resume position isn't a completed episode.
@@ -23,7 +23,7 @@ export function programLabel(it) {
 
 export function spoilerControl(redraw) {
   return h('label', { class: 'spoiler-control' },
-    h('span', null, 'Hide spoilers', h('small', null, 'All shows on your account')),
+    h('span', null, 'Hide spoilers', h('span', { class: 'small muted' }, ' · All shows on this account')),
     toggle(prefs.get('hideSpoilers'), checked => {
       prefs.set('hideSpoilers', checked);
       redraw();
@@ -32,17 +32,14 @@ export function spoilerControl(redraw) {
 
 // The caller replaces only its own rendering. Never change a cached item,
 // navigation state or the watch flag to reveal an episode.
-export function revealButton(label, reveal) {
-  return h('button', { class: 'btn sm reveal-details', type: 'button', 'aria-label': 'Reveal details for ' + label,
+export function revealButton(label, reveal, style = 'plain-link') {
+  return h('button', { class: style + ' reveal-details', type: 'button', 'aria-label': 'Reveal details for ' + label,
     onclick: e => { e.stopPropagation(); reveal(); } }, h('span', { html: icons.eye, 'aria-hidden': 'true' }), 'Reveal details');
 }
 
-// A common, image-free surface for episode art. The identifier stays
-// legible at thumbnail sizes and never depends on a poster loading.
-export function episodeArt(it, action = '') {
-  return h('span', { class: 'episode-art', 'aria-hidden': 'true' },
-    h('span', { class: 'art-code' }, fmtEpisode(it)),
-    action && it.userData?.position > 0 && it.duration > it.userData.position
-      ? h('span', { class: 'art-left' }, fmtDuration(it.duration - it.userData.position) + ' left') : null,
-    action ? h('span', { class: 'art-action' }, h('span', { html: icons.play }), action) : null);
+// Reuse the show's existing hero URL. Without a hero, use the same
+// theme-aware fallback as cards, without requesting another image.
+export function episodeArt(it, backdrop = '') {
+  const label = h('span', { class: 'ph episode-placeholder', 'aria-hidden': 'true' }, fmtEpisode(it));
+  return backdrop ? [label, lazyImg(backdrop, '')] : label;
 }

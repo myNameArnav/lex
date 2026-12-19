@@ -2,7 +2,7 @@ import { protectedEpisode, spoilerControl, revealButton, episodeArt } from '../s
 // A show's page: seasons, episodes, and the show's actions (shuffle, resume).
 
 import { h, clear, icons, fmtDuration, toast, spinner, lazyImg, popupMenu, modal, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
-import { api, img } from '../api.js';
+import { api, img, backdropURL } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { seasonMenuItems, seasonConfirm } from '../season.js';
 import { replaceHash, play, refreshSoft } from '../app.js';
@@ -53,6 +53,7 @@ function seasonTabLabel(tab, s) {
 
 export async function showView(ctx, d) {
   const it = d.item;
+  const backdrop = backdropURL(it);
   const seasons = d.children || [];
   const poster = heroPoster(it, 'poster', false);
   const next = d.nextEpisode;
@@ -120,7 +121,7 @@ export async function showView(ctx, d) {
   const renderEpisodes = (s, eps) => {
     redraw = () => renderEpisodes(s, eps);
     clear(list).append(
-      ...mergeSeason(eps, missing, s.season).map((r) => 'e' in r ? episodeRow(r.e, (played) => episodeChanged(s, played)) : missingRow(r.m, today)));
+      ...mergeSeason(eps, missing, s.season).map((r) => 'e' in r ? episodeRow(r.e, (played) => episodeChanged(s, played), backdrop) : missingRow(r.m, today)));
   };
   // The selected season's ⋯ menu: mark it watched/unwatched, shuffle it.
   // Always shown at a fixed size beside the tabs, so switching seasons or
@@ -239,7 +240,7 @@ export async function showView(ctx, d) {
 // seasonEpisodes lists an episode's season below its hero, the current one
 // marked. It loads after the page so the hero never waits on it, and is left
 // out when the season has nothing else to show or fails to load.
-export function seasonEpisodes(ctx, it, onCurrentChange) {
+export function seasonEpisodes(ctx, it, onCurrentChange, backdrop = '') {
   const list = h('div', { class: 'episodes', role: 'region', 'aria-label': `Season ${it.season} episodes`, 'aria-busy': 'true' }, spinner());
   const sec = h('section', { class: 'page season-eps', style: { paddingTop: 0 } },
     h('h2', { class: 'section-title' }, it.season ? `Season ${it.season}` : 'Specials'), list);
@@ -247,7 +248,7 @@ export function seasonEpisodes(ctx, it, onCurrentChange) {
     if (!ctx.isCurrent()) return;
     if (eps.length < 2) { sec.remove(); return; }
     clear(list).append(...eps.map((e) => {
-      const row = episodeRow(e, e.id === it.id ? onCurrentChange : null);
+      const row = episodeRow(e, e.id === it.id ? onCurrentChange : null, backdrop);
       if (e.id === it.id) { row.classList.add('current'); row.setAttribute('aria-current', 'page'); }
       return row;
     }));
@@ -265,7 +266,7 @@ function missingRow(m, today, revealed = false) {
   const row = h('div', { class: `episode missing${gone ? '' : ' upcoming'}` },
     h('div', { class: 'art' }, gone ? 'Missing' : 'Upcoming'),
     h('div', { class: 'episode-info' },
-      h('h3', null, h('span', { class: 'num' }, `${m.episode}.`), ' ', hidden ? 'Episode ' + m.episode : m.title || `Episode ${m.episode}`),
+      h('h3', null, hidden || !m.title ? 'Episode ' + m.episode : [h('span', { class: 'num' }, `${m.episode}.`), ' ', m.title]),
       h('div', { class: 'dim small' }, missingLabel(m, today)),
       hidden ? revealButton('episode ' + m.episode, () => row.replaceWith(missingRow(m, today, true))) : null),
     h('div', { class: 'side' }));
@@ -273,11 +274,11 @@ function missingRow(m, today, revealed = false) {
 }
 
 // episodeRow: onChange(played) runs after the watched toggle succeeds.
-function episodeRow(e, onChange, revealed = false) {
+function episodeRow(e, onChange, backdrop = '', revealed = false) {
   const hidden = !revealed && protectedEpisode(e);
   const title = hidden ? fmtEpisode(e) : e.title;
   const replace = reveal => {
-    const next = episodeRow(e, onChange, reveal);
+    const next = episodeRow(e, onChange, backdrop, reveal);
     if (row.classList.contains('current')) {
       next.classList.add('current');
       next.setAttribute('aria-current', 'page');
@@ -296,7 +297,8 @@ function episodeRow(e, onChange, revealed = false) {
   const left = ud.position > 0 && e.duration > ud.position ? fmtDuration(e.duration - ud.position) + ' left' : '';
   const art = h('button', { class: 'art', type: 'button', dataset: { focusKey: `episode-play-${e.id}` },
     'aria-label': `${actionLabel} ${hidden ? [title, left].filter(Boolean).join(', ') : epName + ': ' + title}`, onclick: () => play(e.id) },
-    hidden ? episodeArt(e, actionLabel) : [lazyImg(img(e, 'thumb', 480), ''), h('span', { class: 'ep-play', 'aria-hidden': 'true', html: icons.play })]);
+    hidden ? episodeArt(e, backdrop) : lazyImg(img(e, 'thumb', 480), ''),
+    h('span', { class: 'ep-play', 'aria-hidden': 'true', html: icons.play }));
   if (ud.position > 0 && e.duration) art.appendChild(progressBar(ud.position, e.duration));
   const badge = h('div', { class: 'badge check', 'aria-hidden': 'true', title: 'Watched', html: icons.check });
   const wbtn = h('button', { class: 'watched-btn', type: 'button', html: icons.check, dataset: { focusKey: `episode-watched-${e.id}` }, onclick: async (ev) => {
@@ -329,7 +331,7 @@ function episodeRow(e, onChange, revealed = false) {
     art,
     h('div', null, h('a', { class: 'episode-info', href: `#/item/${e.id}`, 'aria-labelledby': `${id}-t`, 'aria-describedby': !hidden && e.overview ? `${id}-m ${id}-o` : `${id}-m` },
       h('h3', { id: `${id}-t` }, hidden || dated ? null : h('span', { class: 'num' }, number + '.'), hidden || dated ? null : ' ', heading),
-      h('div', { class: 'dim small', id: `${id}-m` }, [e.premiere && !(hidden && dated) ? fmtAirDate(e.premiere) : '', e.duration ? fmtDuration(e.duration) : '', hidden ? '' : left].filter(Boolean).join(' · ')),
+      h('div', { class: 'dim small', id: `${id}-m` }, [e.premiere && !(hidden && dated) ? fmtAirDate(e.premiere) : '', e.duration ? fmtDuration(e.duration) : '', left].filter(Boolean).join(' · ')),
       !hidden && e.overview ? h('p', { id: `${id}-o` }, e.overview) : null),
       hidden ? revealButton(title, () => replace(true)) : null),
     h('div', { class: 'side' }, wbtn));

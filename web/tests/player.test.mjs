@@ -52,7 +52,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
     clearTimeout: id => timers.delete(id),
   });
   const deps = {
-    './ui.js': Object.fromEntries(['h', 'toggle', 'resLabel', 'fmtDuration', 'fmtTime', 'fmtLeft', 'fmtBitrate', 'fmtBytes', 'streamLabel', 'clear', 'langName', 'channelName', 'trackName', 'modal', 'containTab'].map(k => [k, () => {}])),
+    './ui.js': Object.fromEntries(['h', 'toggle', 'resLabel', 'lazyImg', 'fmtTime', 'fmtLeft', 'fmtBitrate', 'fmtBytes', 'streamLabel', 'clear', 'langName', 'channelName', 'trackName', 'modal', 'containTab'].map(k => [k, () => {}])),
     './api.js': {
       api: async (path, { body } = {}) => {
         if (path.startsWith('/api/items/')) now += latency;

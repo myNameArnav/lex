@@ -4,7 +4,7 @@ import { episodeArt, protectedEpisode, spoilerControl, revealButton, episodeLabe
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, fmtAirDate, timeLeft, plural, debounce } from '../ui.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, datedEpisode, fmtAirDate, timeLeft, plural, debounce } from '../ui.js';
 import { offlineSettings } from '../offline-sync.js';
 import { connectionButton } from '../connection.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
@@ -141,8 +141,9 @@ function row(/** @type {Item} */ it, { wide = false, revealed = false } = {}) {
   const dur = it.duration || (it.runtime || 0) * 60;
   const pct = ud && ud.position > 0 && dur ? Math.min(100, (ud.position / dur) * 100) : 0;
   const hidden = !revealed && protectedEpisode(it);
-  const title = hidden ? it.showTitle || fmtEpisode(it) : it.kind === 'episode' && it.showTitle ? it.showTitle : it.title;
-  const sub = hidden && !it.showTitle ? [fmtAirDate(it.premiere), dur ? Math.round(dur / 60) + ' min' : ''].filter(Boolean).join(' · ')
+  const episodeTitle = datedEpisode(it) ? fmtEpisode(it) : `Episode ${it.episode}${it.episodeEnd ? '–' + it.episodeEnd : ''}`;
+  const title = it.kind === 'episode' && it.showTitle ? it.showTitle : hidden ? episodeTitle : it.title;
+  const sub = hidden && !it.showTitle ? [datedEpisode(it) ? '' : fmtAirDate(it.premiere), dur ? Math.round(dur / 60) + ' min' : ''].filter(Boolean).join(' · ')
     : it.kind === 'episode' ? episodeLabel(it)
     : it.kind === 'show' ? [it.year, it.childCount ? plural(it.childCount, 'episode') : ''].filter(Boolean).join(' · ')
     : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
@@ -273,7 +274,7 @@ async function showView(d, token) {
   return h('div', null,
     h('div', { class: 'pk-head' }, backLink('#/pocket'), h('h1', null, show.title)),
     show.overview ? h('p', { class: 'pk-overview' }, show.overview) : null,
-    spoilerControl(redraw), list.length > 1 ? tabs : null, eps);
+    list.length > 1 ? tabs : null, spoilerControl(redraw), eps);
 }
 
 // ---------- play ----------
@@ -311,7 +312,7 @@ function playView(d) {
     if (!hidden) head.append(h('img', { class: 'pk-hero-img', src: img(it, it.kind === 'episode' ? 'thumb' : 'backdrop', 640), alt: '', onerror: e => e.target.remove() }));
     head.append(h('div', { class: 'pk-hero-text' }, backLink(back), h('h1', null, title), sub ? h('div', { class: 'pk-row-sub' }, sub) : null));
     details.replaceChildren();
-    if (hidden) details.append(revealButton(fmtEpisode(it), () => metadata(true)));
+    if (hidden) details.append(revealButton(fmtEpisode(it), () => metadata(true), 'btn'));
     else if (it.overview) details.append(h('p', { class: 'pk-overview' }, it.overview));
   }
   metadata();

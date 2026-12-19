@@ -67,7 +67,8 @@ test('cards, Pocket and season rows hide details until a local reveal', async ()
   const { landCard } = await view('cards');
   const { row } = await view('pocket', '\nexport { row };');
   const { episodeRow } = await view('show', '\nexport { episodeRow };');
-  const entry = episodeRow(structuredClone(episode));
+  const entry = episodeRow(structuredClone(episode), null, '/items/10/image/backdrop');
+  assert.match(JSON.stringify(entry), /items\/10\/image\/backdrop/);
   const neighbor = episodeRow(episode);
   for (const node of [landCard(episode), landCard(episode, { episodeFirst: true }), row(episode), entry]) {
     assert.doesNotMatch(JSON.stringify(node), leaks);

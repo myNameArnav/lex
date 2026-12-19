@@ -304,7 +304,8 @@ function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
     }
     refreshSoft();
   } : null;
-  const poster = hidden ? h('div', { class: 'hero-poster land spoiler-poster' }, episodeArt(it)) : heroPoster(it, isEp ? 'thumb' : 'poster', isEp);
+  const backdrop = isEp && d.show ? backdropURL(d.show) : '';
+  const poster = hidden ? h('div', { class: 'hero-poster land spoiler-poster' }, episodeArt(it, backdrop)) : heroPoster(it, isEp ? 'thumb' : 'poster', isEp);
   // Play plays the version last chosen on this device (see versions.js).
   const files = orderFiles(d.files || []);
   const file = files.length ? chosenFile(it.id, files) : null;
@@ -334,7 +335,7 @@ function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
       view.replaceWith(next);
       next.querySelector('h1').tabIndex = -1;
       next.querySelector('h1').focus({ preventScroll: true });
-    }) : trailerButton(it, d.extras),
+    }, 'btn lg') : trailerButton(it, d.extras),
     watchedButton(it, onChange),
     it.kind === 'movie' ? favButton(it) : null,
     it.kind === 'movie' ? watchlistButton(it) : null,
@@ -359,7 +360,7 @@ function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
   if (director.length) info.push(h('p', { class: 'muted small' }, 'Directed by ', director.map((p, i) => [i ? ', ' : '', h('a', { class: 'plain-link', href: personHref(p.name) }, p.name)])));
   if (it.studios?.length) info.push(h('p', { class: 'muted small', style: { marginTop: '4px' } }, it.studios.slice(0, 4).join(' · ')));
   const view = h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it, hidden),
-    isEp ? seasonEpisodes(ctx, it, onChange) : null, hidden ? null : [extrasRow(it, d.extras), castRow(it, true)]);
+    isEp ? seasonEpisodes(ctx, it, onChange, backdrop) : null, hidden ? null : [extrasRow(it, d.extras), castRow(it, true)]);
   return view;
 }
 
