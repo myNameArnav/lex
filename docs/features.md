@@ -20,10 +20,18 @@ pauses when the browser's buffer is full. When a browser can't decode the
 audio, the server converts just the audio and leaves the video alone. Browsers
 without MSE (older iOS, some TVs, AirPlay) get HLS.
 
+The same file can play differently per browser. Below, *Tears of Steel* (HEVC
+10-bit, E-AC-3, MKV) is repackaged by Chrome itself but transcoded on the
+server for a Firefox without HEVC 10-bit; the Xvid AVI of *Elephants Dream*
+needs a transcode everywhere.
+
+![Playback history with the method and reason for every play](screenshots/history.webp)
+
 ### Casting to a Chromecast or Google TV
 
-In Chrome on a computer or Android phone, a Cast button appears at the top
-right of the player once a Cast device is on the network. The TV plays the
+On a secure page in desktop or Android Chrome, opening the player for a
+movie or episode loads the Cast SDK from Google. A Cast button appears at
+the top right when a Cast device is on the network. The TV plays the
 title through Google's Default Media Receiver, and the browser becomes the
 remote: play, pause, seek, volume, subtitles, audio, quality and next episode
 all work from it, and resume points and watched marks are saved as usual.
@@ -43,13 +51,6 @@ one play's file and stops working when the play ends. Two things are needed
 for it: Lex must be opened over HTTPS (or on `localhost`), as Chrome only
 casts from secure pages, and the address in the browser must be one the TV
 can reach too (not, for example, a Tailscale name the TV can't resolve).
-
-The same file can play differently per browser. Below, *Tears of Steel* (HEVC
-10-bit, E-AC-3, MKV) is repackaged by Chrome itself but transcoded on the
-server for a Firefox without HEVC 10-bit; the Xvid AVI of *Elephants Dream*
-needs a transcode everywhere.
-
-![Playback history with the method and reason for every play](screenshots/history.webp)
 
 ## Libraries
 
@@ -125,24 +126,6 @@ needs a transcode everywhere.
 - Lex estimates progress from the bytes a player requests. Once the player
   caches the rest, Lex cannot see further playback. You may need to mark
   the title watched yourself.
-
-## Offline browsing
-
-Open Lex once over HTTPS or localhost so the browser can install the service
-worker. During a server restart Lex retries automatically. When an update is
-ready you can reload after playback or choose Later.
-
-On a trusted device, choose **Offline browsing** in the account menu or at
-the bottom of Phone view. Lex saves up to 200 recent titles and 40 small
-pictures in this browser. Anyone who can open the browser offline can see
-them. Search the saved titles, read overviews and edit your watchlist while
-disconnected. Playing media still requires a connection.
-
-Open Lex again to sync queued watchlist edits and failed resume updates.
-Resume points expire after seven days and newer playback takes precedence.
-Closing the browser before it finishes saving can lose the last update.
-Signing out, changing accounts or choosing **Turn off and clear** removes
-the saved library and any pending changes. Browser storage can also be evicted.
 
 ## Subtitles
 

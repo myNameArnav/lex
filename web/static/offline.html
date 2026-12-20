@@ -9,7 +9,6 @@
 <link rel="icon" href="/favicon.svg?offline" type="image/svg+xml">
 <link rel="stylesheet" href="/css/app.css?offline">
 <script type="module" src="/js/offline.js?offline"></script>
-<script type="module" src="/js/offline-library.js?offline"></script>
 </head>
 <body>
 <main id="main">
@@ -20,13 +19,6 @@
     <p id="retry-status" role="status"></p>
     <div class="row wrap empty-actions"><button class="btn primary" id="retry" type="button">Retry now</button></div>
   </div>
-  <section id="saved-library" hidden aria-labelledby="saved-heading">
-    <h2 id="saved-heading">Saved on this device</h2>
-    <div class="row"><input id="saved-search" type="search" placeholder="Search saved titles" aria-label="Search saved titles"><button class="btn" id="saved-filter" aria-pressed="false">Watchlist</button></div>
-    <p id="saved-count" role="status"></p>
-    <div id="saved-list"></div>
-    <button class="btn ghost" id="saved-clear">Clear offline data</button>
-  </section>
 </main>
 </body>
 </html>

@@ -2,7 +2,6 @@
 // they sit in. Shared by every page that lists titles.
 
 import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft, plural } from '../ui.js';
-import { setWatchlist } from '../offline-sync.js';
 import { api, img } from '../api.js';
 import { focusAfterRoute, play, refreshSoft } from '../app.js';
 import { addToPlaylist } from './playlists.js';
@@ -31,11 +30,11 @@ export function placeholder(it) {
 export const progressBar = (pos, dur) => h('div', { class: 'progress', 'aria-hidden': 'true' }, h('i', { style: { width: `${Math.min(100, (pos / dur) * 100)}%` } }));
 
 // posterCard: sub replaces the line under the title (e.g. a person's role).
-/** @param {any} it @param {{ sub?: string }} [options] */
-export function posterCard(it, { sub } = {}) {
+/** @param {any} it @param {{ sub?: string, image?: HTMLImageElement }} [options] */
+export function posterCard(it, { sub, image } = {}) {
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
-  const art = h('div', { class: 'art' }, placeholder(it), lazyImg(img(it, 'poster', 320), ''));
+  const art = h('div', { class: 'art' }, placeholder(it), image ?? lazyImg(img(it, 'poster', 320), ''));
   const parent = it.kind === 'show' || it.kind === 'season';
   const watched = parent ? !it.unplayedCount && it.childCount > 0 : !!ud.played;
   if (parent && it.unplayedCount > 0) art.appendChild(h('div', { class: 'badge', 'aria-hidden': 'true', title: plural(it.unplayedCount, 'unwatched episode') }, it.unplayedCount));
@@ -61,8 +60,7 @@ export const FLAGS = {
 // putFlag sets flag (a FLAGS key) on it, on the server and then in its userData.
 /** @param {Item} it @param {keyof typeof FLAGS} flag @param {boolean} on */
 export async function putFlag(it, flag, on) {
-  if (flag === 'watchlist') await setWatchlist(it.id, on);
-  else await api(`/api/items/${it.id}/${flag}`, { method: 'POST', body: { [flag]: on } });
+  await api(`/api/items/${it.id}/${flag}`, { method: 'POST', body: { [flag]: on } });
   (it.userData ||= /** @type {UserData} */ ({}))[flag] = on;
 }
 
@@ -95,14 +93,14 @@ function posterMenuButton(it) {
 // search results (the card opens the episode).
 // episodeFirst: the episode's own title on top, then the show (search
 // results, where the episode title is usually what matched).
-/** @param {Item} it @param {{ playOnClick?: boolean, episodeFirst?: boolean }} [options] */
-export function landCard(it, { playOnClick = true, episodeFirst = false } = {}) {
+/** @param {Item} it @param {{ playOnClick?: boolean, episodeFirst?: boolean, image?: HTMLImageElement }} [options] */
+export function landCard(it, { playOnClick = true, episodeFirst = false, image } = {}) {
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   const ep = it.kind === 'episode';
   const title = ep ? (episodeFirst ? it.title : it.showTitle || it.title) : it.title;
   const sub = ep ? (episodeFirst ? [it.showTitle, fmtEpisode(it)].filter(Boolean).join(' · ') : `${fmtEpisode(it)} · ${it.title}`) : [it.year, timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ');
-  const kids = [placeholder(it), lazyImg(img(it, 'thumb', 480), ''), h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
+  const kids = [placeholder(it), image ?? lazyImg(img(it, 'thumb', 480), ''), h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
     ud.position > 0 && it.duration ? progressBar(ud.position, it.duration) : null];
   // The card's own click handler covers taps beside the art, so the button
   // stops its click there to play only once.

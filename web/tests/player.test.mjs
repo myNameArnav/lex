@@ -12,6 +12,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
   let now = 0;
   let timerID = 0;
   const timers = new Map();
+  const progress = [], stops = [];
   const requests = [], errors = [], spinners = [], subtitleCalls = [], toasts = [], events = [], remembered = [];
   class Video extends EventTarget {
     paused = true;
@@ -59,7 +60,9 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
         if (path.startsWith('/api/items/')) now += latency;
         if (path.startsWith('/api/items/')) return { item: { id: 1, userData: { position: 45 } }, files: [{ id: 2 }] };
         if (path === '/api/playback/event') { events.push(body); return { ok: true }; }
+        if (path === '/api/playback/stop') { stops.push(body); return {}; }
         if (path === '/api/playback/progress') {
+          progress.push(body);
           if (progressGate) await progressGate;
           if (progressError) throw Object.assign(new Error(progressError.message), { status: progressError.status });
           return {};
@@ -170,7 +173,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
       player.tickUI(); await flush();
     } while (now < until);
   };
-  return { player, video, requests, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered, navigator: context.navigator, window: context.window };
+  return { player, video, requests, progress, stops, errors, spinners, subtitleCalls, toasts, advance, flush, history, prefValues, events, remembered, navigator: context.navigator, window: context.window };
 }
 
 async function hdrFixture() {
@@ -281,7 +284,10 @@ test('casting plans for the device and controls the TV', async () => {
 });
 
 test('disconnecting Cast restores local controls and waits paused at the TV position', async () => {
-  const { player, video, requests, flush } = await fixture();
+  const { player, video, requests, flush, progress, stops } = await fixture();
+  delete player.beat;
+  delete player.sendStop;
+  player.checkSkip = () => {};
   video.volume = 0.35;
   player.volBtn = { classList: classes(), setAttribute() {} };
   player.volRange = { setAttribute() {} };
@@ -290,11 +296,16 @@ test('disconnecting Cast restores local controls and waits paused at the TV posi
     loaded: true, paused: false, ctl: { removeEventListener() {} },
     player: { currentTime: 612, isMediaLoaded: true, isPaused: false },
   };
-  assert.equal(player.resumePoint().position, 612);
+  player.onRemoteChange({ field: 'currentTime' });
   player.onRemoteChange({ field: 'isPaused' });
   assert.ok(player.playBtn.classList.contains('alternate'));
+  assert.equal(progress.at(-1).position, 612);
+  assert.equal(progress.at(-1).paused, false);
+  player.casting.player.isMediaLoaded = false;
+  player.casting.player.currentTime = 0;
   player.stopCasting();
   await flush();
+  assert.equal(stops.at(-1).position, 612);
   assert.equal(requests.at(-1).cast, undefined);
   assert.equal(requests.at(-1).start, 612);
   assert.equal(player.playBtn.classList.contains('alternate'), false);

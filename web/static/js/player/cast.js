@@ -222,7 +222,13 @@ export const casting = {
     const p = c.player;
     switch (e.field) {
       case 'currentTime':
-        if (c.loaded) { this.renderTime(); this.checkSkip(); this.checkUpNext(); }
+        if (c.loaded && p.isMediaLoaded) {
+          // The SDK can clear the remote player before it reports a disconnect.
+          c.start = p.currentTime;
+          this.renderTime();
+          this.checkSkip();
+          this.checkUpNext();
+        }
         break;
       case 'isPaused':
         c.paused = p.isPaused;
@@ -306,7 +312,7 @@ export const casting = {
   // Closing the player stops the TV too: nothing would save its progress.
   endCast() {
     if (!this.casting) return;
-    this.offCast?.();
+    this.casting.ctl.removeEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, this.casting.onChange);
     try { context().endCurrentSession(true); } catch {}
     this.casting = null;
   },

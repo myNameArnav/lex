@@ -1282,17 +1282,12 @@ export class Player {
     };
   }
 
-  resumePoint() {
-    if (this.live || this.extra || !this.file?.id || !(this.curTime() >= 30)) return;
-    return { id: this.itemId, fileId: this.file.id, position: this.curTime(), time: Date.now() };
-  }
-
   async beat() {
     if (!this.sessionId || this.closed || !this.plan || this.stopped) return;
     const sessionId = this.sessionId;
     const startup = this.startup?.result;
     try {
-      const r = await api('/api/playback/progress', { resume: this.resumePoint(), method: 'POST', body: { sessionId, fileId: this.file?.id, method: this.plan.method, position: this.curTime(), paused: this.isPaused(), stats: { ...this.clientStats(), startup: this.startup?.sent ? undefined : startup } } });
+      const r = await api('/api/playback/progress', { method: 'POST', body: { sessionId, fileId: this.file?.id, method: this.plan.method, position: this.curTime(), paused: this.isPaused(), stats: { ...this.clientStats(), startup: this.startup?.sent ? undefined : startup } } });
       if (this.closed || sessionId !== this.sessionId) return;
       if (startup) this.startup.sent = true;
       this.lastJob = r.job || null;
@@ -1309,7 +1304,7 @@ export class Player {
     if (!this.sessionId || this.stopSent) return;
     this.stopSent = true;
     const body = { sessionId: this.sessionId, position: this.curTime() };
-    api('/api/playback/stop', { resume: this.resumePoint(), method: 'POST', body, keepalive: true }).catch(() => {});
+    api('/api/playback/stop', { method: 'POST', body, keepalive: true }).catch(() => {});
   }
 
   tickUI() {

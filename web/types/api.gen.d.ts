@@ -1236,7 +1236,6 @@ export type ApiRoutes = [
   ["GET", `/api/items/${string}/lines`, linesResult, any],
   ["POST", `/api/items/${string}/match`, { ok: boolean; }, { Provider: string; ID: string; }],
   ["GET", `/api/items/${string}/missing`, MissingEpisodes, any],
-  ["POST", `/api/items/${string}/offline`, { ok: boolean; }, { userId: number; watchlist?: boolean | null; fileId?: number; position?: number; recordedAt?: number; }],
   ["POST", `/api/items/${string}/played`, { ok: boolean; }, { Played: boolean; }],
   ["DELETE", `/api/items/${string}/progress`, { ok: boolean; }, any],
   ["POST", `/api/items/${string}/refresh`, { ok: boolean; }, any],

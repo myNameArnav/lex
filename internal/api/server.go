@@ -163,7 +163,6 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("DELETE /api/items/{id}/progress", u(s.clearProgress))
 	mux.Handle("POST /api/items/{id}/favorite", u(s.setFavorite))
 	mux.Handle("POST /api/items/{id}/watchlist", u(s.setWatchlist))
-	mux.Handle("POST /api/items/{id}/offline", u(s.syncOffline))
 	mux.Handle("GET /api/watchlist", u(s.watchlist))
 	mux.Handle("GET /api/favorites", u(s.favorites))
 	mux.Handle("GET /api/playlists", u(s.listPlaylists))
@@ -349,9 +348,8 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 }
 
 // castScripts are the script paths the Cast sender SDK loads from: its
-// loader, the framework and Chrome's own sender parts. No scheme: the SDK
-// uses the page's (http on a LAN address, https behind a proxy).
-const castScripts = "www.gstatic.com/cv/js/sender/v1/ www.gstatic.com/cast/sdk/libs/sender/ www.gstatic.com/eureka/clank/"
+// loader, the framework and Chrome's own sender parts.
+const castScripts = "https://www.gstatic.com/cv/js/sender/v1/ https://www.gstatic.com/cast/sdk/libs/sender/ https://www.gstatic.com/eureka/clank/"
 
 // compressibleFileRoute: /api/files/{id}/subs/{idx} and the fonts.
 func compressibleFileRoute(p string) bool {
@@ -481,10 +479,6 @@ func (s *Server) auth(next http.HandlerFunc, admin bool) http.Handler {
 		if admin && !u.IsAdmin {
 			writeErr(w, http.StatusForbidden, "admin only")
 			return
-		}
-		// Bind saved browse results to the cookie that actually served them.
-		if r.Method == http.MethodGet && !admin {
-			w.Header().Set("X-Lex-User", strconv.FormatInt(u.ID, 10))
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
 	})
