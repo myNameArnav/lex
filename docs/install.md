@@ -127,6 +127,30 @@ variables, which override discovery. The Pi archive includes the hardware
 codec patches. Hardware acceleration also requires compatible drivers and
 device permissions. Check **Settings → Transcoding** for availability.
 
+### Connecting from another device
+
+If you use [Tailscale Serve](https://tailscale.com/kb/1312/serve), its
+`https://…ts.net` address works while connected to your tailnet. You can
+turn off the exit node and keep Tailscale connected. Sharing Wi-Fi with the
+server does not make that address available when Tailscale is off.
+
+For direct access on a trusted LAN, bookmark the server's LAN address with
+the Lex port, for example `http://192.168.1.50:8420`. Reserve the address
+in your router so the bookmark stays valid. This is a separate sign-in.
+HTTP sends credentials and media unencrypted. Prefer a local HTTPS reverse
+proxy or keep Tailscale connected for encryption.
+
+If the LAN address times out, check the following before changing Lex.
+
+- With an exit node active, enable **Allow LAN access** on the client or
+  disconnect the exit node.
+- Check that the server firewall permits port 8420 from your LAN only.
+  Do not forward it on your router.
+- After [first login](#first-login), check the bind address. For Docker or
+  Compose, replace only the host IP in `127.0.0.1:8420:8420` with the
+  server's LAN IP and recreate the container. For the host-networked
+  Podman Quadlet, change `LEX_ADDR` as described for `-addr` above.
+
 ## From source
 
 Build with Go **1.26.12 or newer** and install FFmpeg/FFprobe:
