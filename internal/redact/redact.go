@@ -91,19 +91,22 @@ func New(k Known) *Redactor {
 }
 
 var (
-	ipv4     = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
-	ipv6     = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}\b|(?i)\b(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}\b`)
-	email    = regexp.MustCompile(`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`)
-	secret   = regexp.MustCompile(`(?i)\b((?:api_?key|apikey|token|key|password|pass|secret|sid|auth)=)[^&\s"']+`)
-	tailnet  = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b`)
-	homeDir  = regexp.MustCompile(`/(home|Users)/[^/\s"']+`)
-	quoteArg = regexp.MustCompile(`(failed login for )"[^"]*"`)
+	ipv4   = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+	ipv6   = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}\b|(?i)\b(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}\b`)
+	email  = regexp.MustCompile(`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`)
+	secret = regexp.MustCompile(`(?i)\b((?:api_?key|apikey|token|key|password|pass|secret|sid|auth)=)[^&\s"']+`)
+	// A media URL's stream key (?sid=…&k=…), which opens that stream.
+	streamKey = regexp.MustCompile(`([?&]k=)[^&\s"']+`)
+	tailnet   = regexp.MustCompile(`(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b`)
+	homeDir   = regexp.MustCompile(`/(home|Users)/[^/\s"']+`)
+	quoteArg  = regexp.MustCompile(`(failed login for )"[^"]*"`)
 )
 
 // Line returns s with personal details replaced.
 func (r *Redactor) Line(s string) string {
 	s = r.words.Replace(s)
 	s = secret.ReplaceAllString(s, "${1}<hidden>")
+	s = streamKey.ReplaceAllString(s, "${1}<hidden>")
 	s = email.ReplaceAllString(s, "<email>")
 	s = tailnet.ReplaceAllString(s, "<tailnet host>")
 	s = homeDir.ReplaceAllString(s, "/$1/<user>")
