@@ -20,8 +20,3 @@ export const skipIcon = (dir, n) => (n = Math.round(+n) || 0, `<svg viewBox="0 0
 export const secs = (s) => (s < 600 ? `${Math.round(s)}s` : fmtTime(s));
 // The server says "copy"; the UI says "copied".
 export const copied = (s) => (s || '').replace(/ \(copy\)$/, ' · copied');
-
-// Vendored libraries (static/vendor/), relative to this module so they come
-// from the same build prefix (and long-lived cache) as the code; see
-// buildPrefix in internal/api/server.go.
-export const vendorURL = (p) => new URL(`../../vendor/${p}`, import.meta.url).href;

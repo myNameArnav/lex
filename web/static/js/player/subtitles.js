@@ -15,8 +15,8 @@ import { prefs, lang1to3 } from '../prefs.js';
 import { subStyleVars } from '../substyle.js';
 import { subtitleURL } from './prepare.js';
 import { rememberTracks, subtitleChoice } from '../track-memory.js';
-import { toast, h, streamLabel, confirmDialog, run, clear, langName, modal, plural } from '../ui.js';
-import { vendorURL, LANG_CHOICES } from './format.js';
+import { toast, h, streamLabel, confirmDialog, run, clear, langName, modal, plural, vendorURL } from '../ui.js';
+import { LANG_CHOICES } from './format.js';
 import { fetchSub, styleASS, fetchSubBytes, canRemoveSub } from './tracks.js';
 
 // JASSUB (ASS subtitles) needs workers, OffscreenCanvas, WebAssembly and

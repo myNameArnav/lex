@@ -248,6 +248,31 @@ func TestIndexPreloadsTheModuleGraph(t *testing.T) {
 	}
 }
 
+func TestMinifiedModulePreloads(t *testing.T) {
+	s := &Server{Web: fstest.MapFS{
+		"index.html":       {Data: []byte(`<script type="module" src="/js/app.js"></script>`)},
+		"js/app.js":        {Data: []byte(`import{a as b}from"./shared.js";import"./offline.js";const play=()=>import("./player.js");`)},
+		"js/shared.js":     {Data: []byte(`export{c}from"../vendor/codecs.js";`)},
+		"js/offline.js":    {},
+		"vendor/codecs.js": {},
+		"js/player.js":     {Data: []byte(`import"./shared.js";import{p}from"./private.js";`)},
+		"js/private.js":    {},
+	}}
+	if err := s.loadStatic(); err != nil {
+		t.Fatal(err)
+	}
+	index := string(s.static["/index.html"].body)
+	for _, m := range []string{"/js/shared.js", "/js/offline.js", "/vendor/codecs.js"} {
+		if !strings.Contains(index, `<link rel="modulepreload" href="`+s.versioned(m)+`">`) {
+			t.Errorf("missing preload for %s in %s", m, index)
+		}
+	}
+	want := `<meta name="lex-player-modules" content="` + s.versioned(playerModule) + " " + s.versioned("/js/private.js") + `">`
+	if !strings.Contains(index, want) || strings.Count(index, `rel="modulepreload"`) != 3 {
+		t.Errorf("unexpected player preloads: %s", index)
+	}
+}
+
 // The real UI: the modules a page needs are preloaded from the build
 // prefix; the player and its helpers load on demand (player-loader.js), and
 // nothing imports a UI file by absolute path, which would leave the prefix.

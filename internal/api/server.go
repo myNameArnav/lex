@@ -795,10 +795,11 @@ func (s *Server) versionPages() {
 
 var (
 	// entryModuleRe finds the page's module script; staticImportRe the
-	// specifier of each static import (or re-export) in a module. Dynamic
-	// import() calls are left alone: those load on demand.
+	// specifier of each static import or re-export. In minified release
+	// bundles these can be adjacent, with no spaces around braces or quotes.
+	// Leave dynamic import() calls alone: those load on demand.
 	entryModuleRe  = regexp.MustCompile(`<script type="module" src="([^"]+)"></script>`)
-	staticImportRe = regexp.MustCompile(`(?m)^\s*(?:import|export)\s+(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]`)
+	staticImportRe = regexp.MustCompile(`(?m)(?:^|;)\s*(?:import|export)\b\s*(?:[^'";]*?\bfrom\s*)?['"]([^'"]+)['"]`)
 )
 
 // moduleGraph lists the modules entry imports statically, directly or
@@ -828,9 +829,8 @@ func (s *Server) moduleGraph(entry string) []string {
 }
 
 // preloadModules adds a modulepreload link to index.html for every module
-// the page's script imports. The UI is unbundled modules, which a browser
-// otherwise finds one import level per round trip; with the links it asks
-// for them all at once.
+// the page's script imports. The browser can request shared release chunks
+// or individual development modules in one round trip.
 //
 // The player loads on demand, so its modules can't be preloaded with the
 // page. Its graph goes in a <meta name="lex-player-modules"> instead (this

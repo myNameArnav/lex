@@ -3,16 +3,16 @@
 ## Setup
 
 Use Go 1.26.12 or newer (the `go` line in `go.mod`) and FFmpeg/FFprobe for
-playback. The UI is native JavaScript modules: no package install, no build
-step. Format Go code with `gofmt`.
+playback. In development Go embeds the UI's native JavaScript modules
+directly. You don't need to install packages or build the UI. Format Go
+code with `gofmt`.
 
-TypeScript checks the UI's JavaScript (`bun check`, Bun 1.4.3 or newer). Types
+CI uses Bun 1.5.0 to type-check the UI's JavaScript with `bun check`. Types
 come from JSDoc comments and from `.d.ts` files in `web/types/`. Annotate
 function parameters that take options objects, and cast where the DOM returns
 something too general, e.g. `/** @type {HTMLElement} */ (document.activeElement)`.
 Worker entry points (`web/static/js/*-worker.js`) and the service worker are
-checked with the worker globals (`web/tsconfig.worker.json`). Nothing is compiled: the browser runs
-the files as written.
+checked with the worker globals (`web/tsconfig.worker.json`).
 
 `api()` calls are typed from the Go handlers: `web/types/api.gen.d.ts` lists
 each route with the type its handler passes to `writeJSON` (and reads with
@@ -40,6 +40,36 @@ CI runs these plus secret and vulnerability scans on every pull request.
   Chromium and Firefox at phone and desktop widths: it fails when a scrolling
   box cuts off a keyboard focus ring.
 
+## Release UI
+
+The Dockerfile uses Bun 1.5.0 on the build host for both the container and
+Linux downloads. It bundles and minifies first-party JavaScript, minifies
+the separate stylesheets, then precompresses the assets before Go embeds
+them. The player, Settings and Pocket still load separately. The offline
+reconnect page needs a standalone script. Vendor libraries, fonts and Wasm
+keep their original paths under the build prefix. Bun isn't needed at runtime.
+
+To inspect the output, run `bun scripts/build-ui.mjs "$(mktemp -d)/static"`
+from the repo root, or pass any new directory outside `web/static`.
+Add new lazy entry points and workers to `scripts/build-ui.mjs` so they
+are present in the release too.
+
+### Comparing UI download sizes
+
+With Bun, Bash, Brotli and gzip on your path, run this from the repo root.
+
+```sh
+go test -tags=uisizes -run '^TestUISizes$' -count=1 -v ./internal/api
+```
+
+The test builds temporary variants, runs the release precompression script
+and asks Lex's static file handler for the response sizes in bytes. It
+compares the source modules, minification, split JS bundles and the
+release combination. The `+` rows count additional files after the initial
+page. The `all` row counts every first-party JS module and stylesheet once,
+including the media workers. It excludes vendor files, fonts, WebAssembly,
+the service worker and HTTP headers. Load time requires a browser test.
+
 ## Privacy
 
 Use synthetic usernames, media paths and fixtures, and keep data directories,
@@ -65,7 +95,7 @@ internal/api       HTTP API, auth, images, static files
 internal/logx      leveled logger with a recent-lines buffer for the UI
 internal/proc      child-process helpers
 internal/version   version number and build commit
-web/static         vanilla JavaScript UI (no build step, type-checked by TypeScript)
+web/static         vanilla JavaScript UI (bundled only for releases)
 web/types          TypeScript declarations for the UI (not served); api.gen.d.ts is generated
 internal/apitypes  generates web/types/api.gen.d.ts from internal/api (cmd/lex-apitypes)
 web/static/vendor  prebuilt third-party browser code (JASSUB subtitle renderer, FFmpeg audio converter)
