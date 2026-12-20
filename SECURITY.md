@@ -66,6 +66,12 @@ an administrator. Disable online metadata providers if these requests are unwant
 There is no bundled analytics or advertising service. Account/watch data stays
 in the local database unless an operator exports it.
 
+On supported browsers in a secure context, opening the player for a movie
+or episode loads the Cast sender SDK from Google, even if you never start
+a cast. When you cast, the receiver gets playback metadata and a URL with
+a key scoped to the active play session. Treat that URL as private. The
+receiver does not need your Lex sign-in cookie.
+
 Never include databases, real credentials, personal deployment URLs, account
 exports, logs, or screenshots of private libraries in issues or commits. Use
 synthetic examples. The included Raspberry Pi PGP files are public upstream
