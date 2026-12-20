@@ -35,6 +35,7 @@ export const DEFAULTS = {
   subEdge: 'auto',     // auto | none | outline | shadow | raised | depressed
   subEdgeColor: 'black',
   burnImageSubs: false, // burn PGS in on the server instead of drawing it (pgs.js)
+  hideSpoilers: false,
   autoSkipIntro: false,
   autoSkipCredits: false,
   autoplayNext: true,
@@ -64,7 +65,7 @@ const shared = new Set([
   'audioLang', 'subLang', 'subMode', 'subSize', 'subPos', 'subFont', 'subWeight',
   'subColor', 'subOpacity', 'subBg', 'subBgColor', 'subBgOpacity', 'subEdge',
   'subEdgeColor', 'autoSkipIntro', 'autoSkipCredits', 'autoplayNext', 'countdown',
-  'skipBack', 'skipFwd',
+  'skipBack', 'skipFwd', 'hideSpoilers',
 ]);
 
 function read(key) {

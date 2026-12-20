@@ -1,9 +1,10 @@
+import { episodeArt, protectedEpisode, spoilerControl, revealButton, episodeLabel, streamName } from '../spoilers.js';
 // Pocket: a phone view that only picks what to play. Playing hands a signed
 // link for the original file to a media player app (mpv, VLC, ...), which
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, timeLeft, plural, debounce } from '../ui.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, datedEpisode, fmtAirDate, timeLeft, plural, debounce } from '../ui.js';
 import { connectionButton } from '../connection.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
 import { transition } from '../motion.js';
@@ -134,17 +135,19 @@ async function render(dir = '') {
 // ---------- lists ----------
 
 /** One title as a tappable row: thumbnail, title, a line of detail, progress. */
-function row(/** @type {Item} */ it, { wide = false } = {}) {
+function row(/** @type {Item} */ it, { wide = false, revealed = false } = {}) {
   const ud = it.userData;
   const dur = it.duration || (it.runtime || 0) * 60;
   const pct = ud && ud.position > 0 && dur ? Math.min(100, (ud.position / dur) * 100) : 0;
-  const title = it.kind === 'episode' && it.showTitle ? it.showTitle : it.title;
-  const sub = it.kind === 'episode'
-    ? `${fmtEpisode(it)} · ${it.title}`
+  const hidden = !revealed && protectedEpisode(it);
+  const episodeTitle = datedEpisode(it) ? fmtEpisode(it) : `Episode ${it.episode}${it.episodeEnd ? '–' + it.episodeEnd : ''}`;
+  const title = it.kind === 'episode' && it.showTitle ? it.showTitle : hidden ? episodeTitle : it.title;
+  const sub = hidden && !it.showTitle ? [datedEpisode(it) ? '' : fmtAirDate(it.premiere), dur ? Math.round(dur / 60) + ' min' : ''].filter(Boolean).join(' · ')
+    : it.kind === 'episode' ? episodeLabel(it)
     : it.kind === 'show' ? [it.year, it.childCount ? plural(it.childCount, 'episode') : ''].filter(Boolean).join(' · ')
     : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
   const left = pct ? timeLeft(ud.position, dur) : '';
-  const thumb = h('img', { class: wide ? 'pk-thumb wide' : 'pk-thumb', src: img(it, wide ? 'thumb' : 'poster', wide ? 240 : 120), alt: '', loading: 'lazy', onerror: (e) => { e.target.style.visibility = 'hidden'; } });
+  const thumb = hidden ? episodeArt(it) : h('img', { class: wide ? 'pk-thumb wide' : 'pk-thumb', src: img(it, wide ? 'thumb' : 'poster', wide ? 240 : 120), alt: '', loading: 'lazy', onerror: (e) => { e.target.style.visibility = 'hidden'; } });
   return h('a', { class: 'pk-row', href: `#/pocket/item/${it.id}` },
     h('div', { class: 'pk-thumb-wrap' + (wide ? ' wide' : '') }, thumb, pct ? h('div', { class: 'pk-bar' }, h('i', { style: { width: pct + '%' } })) : null),
     h('div', { class: 'pk-row-text' },
@@ -226,11 +229,14 @@ async function showView(d, token) {
   let cur = list.find((s) => s.id === want) || list.find((s) => (s.unplayedCount || 0) > 0 && s.season > 0) || list[0];
   const eps = h('div', { class: 'pk-list' });
   const tabs = h('div', { class: 'pk-segs scroll', role: 'tablist' });
+  let currentEpisodes = [];
+  const redraw = () => eps.replaceChildren(...currentEpisodes.map(e => seasonRow(e)));
   const load = async (s) => {
     if (token !== ctxToken) return;
     cur = s;
     /** @type {HTMLElement[]} */ ([...tabs.children]).forEach((b) => { b.classList.toggle('on', +b.dataset.id === s.id); b.setAttribute('aria-selected', String(+b.dataset.id === s.id)); });
     history.replaceState(history.state, '', `#/pocket/item/${show.id}?season=${s.id}`);
+    currentEpisodes = [];
     eps.replaceChildren(spinner());
     let children;
     try { children = (await api(`/api/items/${s.id}/children`)).filter(Boolean); }
@@ -242,20 +248,31 @@ async function showView(d, token) {
       return;
     }
     if (cur !== s || token !== ctxToken) return;
-    eps.replaceChildren(...children.map((e) => {
-      const r = row({ ...e, showTitle: '' }, { wide: true });
-      r.querySelector('.pk-row-title').textContent = `${e.episode}. ${e.title}`;
-      r.querySelector('.pk-row-sub')?.remove();
-      return r;
-    }));
+    currentEpisodes = children;
+    redraw();
   };
+  function seasonRow(e, revealed = false) {
+    if (protectedEpisode(e) && !revealed) {
+      const box = h('div', { class: 'pk-protected' }, row({ ...e, showTitle: '' }, { wide: true }),
+        revealButton(fmtEpisode(e), () => {
+          const next = seasonRow(e, true);
+          box.replaceWith(next);
+          next.focus({ preventScroll: true });
+        }));
+      return box;
+    }
+    const r = row({ ...e, showTitle: '' }, { wide: true, revealed });
+    r.querySelector('.pk-row-title').textContent = `${e.episode}. ${e.title}`;
+    r.querySelector('.pk-row-sub')?.remove();
+    return r;
+  }
   for (const s of list) tabs.append(h('button', { class: 'pk-seg', role: 'tab', type: 'button', 'data-id': s.id, onclick: () => load(s) }, s.season === 0 ? 'Specials' : `Season ${s.season}`));
   // The list must have its full height before Back restores scroll.
   if (cur) await load(cur);
   return h('div', null,
     h('div', { class: 'pk-head' }, backLink('#/pocket'), h('h1', null, show.title)),
     show.overview ? h('p', { class: 'pk-overview' }, show.overview) : null,
-    list.length > 1 ? tabs : null, eps);
+    list.length > 1 ? tabs : null, spoilerControl(redraw), eps);
 }
 
 // ---------- play ----------
@@ -278,16 +295,26 @@ function subLabel(s) {
 // player sees the tracks inside the video, but not these.
 const sidecarSubs = (f) => f.subtitles.filter((s) => (s.external || s.downloaded) && !/pgs|dvd_sub|dvb_sub|vobsub/i.test(s.codec || ''));
 
-async function playView(d) {
+function playView(d) {
   const it = d.item;
   const files = (d.files || []).filter(Boolean);
-  const title = it.kind === 'episode' && d.show ? d.show.title : it.title;
-  const sub = it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
   const back = it.kind === 'episode' && d.show ? `#/pocket/item/${d.show.id}?season=${it.parentId}` : '#/pocket';
-  const head = h('div', { class: 'pk-hero' },
-    h('img', { class: 'pk-hero-img', src: img(it, it.kind === 'episode' ? 'thumb' : 'backdrop', 640), alt: '', onerror: (e) => { e.target.remove(); } }),
-    h('div', { class: 'pk-hero-text' }, backLink(back), h('h1', null, title), sub ? h('div', { class: 'pk-row-sub' }, sub) : null));
-  if (!files.length) return h('div', null, head, emptyState({ title: 'No file', text: 'This title has no playable file.', level: 'h2' }));
+  const head = h('div', { class: 'pk-hero' });
+  const details = h('div');
+  // Redraw metadata alone so Reveal keeps the selected file and resume point.
+  function metadata(revealed = false) {
+    const hidden = !revealed && protectedEpisode(it);
+    const title = it.kind === 'episode' && d.show ? d.show.title : hidden ? fmtEpisode(it) : it.title;
+    const sub = hidden ? fmtEpisode(it) : it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
+    head.replaceChildren();
+    if (!hidden) head.append(h('img', { class: 'pk-hero-img', src: img(it, it.kind === 'episode' ? 'thumb' : 'backdrop', 640), alt: '', onerror: e => e.target.remove() }));
+    head.append(h('div', { class: 'pk-hero-text' }, backLink(back), h('h1', null, title), sub ? h('div', { class: 'pk-row-sub' }, sub) : null));
+    details.replaceChildren();
+    if (hidden) details.append(revealButton(fmtEpisode(it), () => metadata(true), 'btn'));
+    else if (it.overview) details.append(h('p', { class: 'pk-overview' }, it.overview));
+  }
+  metadata();
+  if (!files.length) return h('div', null, head, details, emptyState({ title: 'No file', text: 'This title has no playable file.', level: 'h2' }));
 
   let file = files[0];
   const ud = it.userData;
@@ -318,7 +345,7 @@ async function playView(d) {
       const { query } = await getLink(selected.id);
       if (file !== selected || !playBtn.isConnected) return null;
       const base = `${location.origin}/api/files/${selected.id}`;
-      const video = `${base}/direct/${encodeURIComponent(selected.name || 'video.mkv')}?${query}`;
+      const video = `${base}/direct/${encodeURIComponent(streamName(it, selected.name))}?${query}`;
       const subtitle = (s) => `${base}/subs/${s.index}${/ass|ssa/i.test(s.codec) ? '.ass' : '.vtt'}?${query}`;
       return { video, subtitle };
     } catch (err) {
@@ -338,7 +365,7 @@ async function playView(d) {
   playBtn.addEventListener('click', async () => {
     const link = await ready();
     if (!link) return;
-    const fullTitle = it.kind === 'episode' ? `${title} – ${sub}` : title;
+    const fullTitle = it.kind === 'episode' ? [d.show?.title, episodeLabel(it)].filter(Boolean).join(' – ') : it.title;
     if (platform === 'android') { location.href = playIntent({ video: link.video, title: fullTitle, start: fromStart ? 0 : resumeAt }); return; }
     if (platform === 'ios' && navigator.share) {
       try { await navigator.share({ title: fullTitle, url: link.video }); } catch (err) { if (err.name !== 'AbortError') toast(err.message, 'error'); }
@@ -383,8 +410,14 @@ async function playView(d) {
   const setWatchedLabel = () => watchedBtn.replaceChildren(h('span', { html: icons.check }), played ? ' Watched' : ' Mark watched');
   setWatchedLabel();
   watchedBtn.onclick = async () => {
-    try { await api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }); played = !played; setWatchedLabel(); toast(played ? 'Marked watched' : 'Marked unwatched'); }
-    catch (err) { toast(err.message, 'error'); }
+    try {
+      await api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } });
+      played = !played;
+      it.userData = { ...ud, played };
+      setWatchedLabel();
+      if (it.kind === 'episode') metadata();
+      toast(played ? 'Marked watched' : 'Marked unwatched');
+    } catch (err) { toast(err.message, 'error'); }
   };
   const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const link = await ready(); if (link) copy(link.video, 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
   build();
@@ -392,8 +425,7 @@ async function playView(d) {
   const nav = it.kind === 'episode' ? h('div', { class: 'pk-prevnext' },
     d.prev ? h('a', { class: 'btn ghost', href: `#/pocket/item/${d.prev.id}` }, h('span', { html: icons.chevL }), ` E${d.prev.episode}`) : h('span'),
     d.next ? h('a', { class: 'btn ghost', href: `#/pocket/item/${d.next.id}` }, `E${d.next.episode} `, h('span', { html: icons.chevR })) : h('span')) : null;
-  const body = h('div', { class: 'pk-play' }, ...[fields, playBtn, note, actions, nav,
-    it.overview ? h('p', { class: 'pk-overview' }, it.overview) : null].filter(Boolean));
+  const body = h('div', { class: 'pk-play' }, fields, playBtn, note, actions, nav, details);
   return h('div', null, head, body);
 }
 

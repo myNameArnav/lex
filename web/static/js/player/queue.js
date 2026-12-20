@@ -56,8 +56,8 @@ export const queueNext = (q) => q?.items[q.pos + 1] || null;
  * another show (in a playlist) says which show.
  * @param {any} next @param {any} current @param {(it: any) => string} fmtEpisode
  */
-export function nextLabel(next, current, fmtEpisode) {
+export function nextLabel(next, current, fmtEpisode, hidden = false) {
   if (next.kind !== 'episode') return next.title;
-  const ep = `${fmtEpisode(next)} · ${next.title}`;
+  const ep = hidden ? fmtEpisode(next) : `${fmtEpisode(next)} · ${next.title}`;
   return next.showTitle && next.showTitle !== current?.showTitle ? `${next.showTitle} · ${ep}` : ep;
 }

@@ -47,6 +47,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
   const context = vm.createContext({
     performance: { now: () => now }, history, fetch: fetchImpl, navigator: {}, AbortController,
     MediaMetadata: class {},
+    chrome: { cast: { media: { TvShowMediaMetadata: class {} } } },
     cast: { framework: { RemotePlayerEventType: { ANY_CHANGE: 'change' } } },
     document: new EventTarget(), window: new EventTarget(),
     setInterval: () => 1, clearInterval() {},
@@ -54,7 +55,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
     clearTimeout: id => timers.delete(id),
   });
   const deps = {
-    './ui.js': Object.fromEntries(['h', 'resLabel', 'fmtTime', 'fmtLeft', 'fmtBitrate', 'fmtBytes', 'streamLabel', 'clear', 'langName', 'channelName', 'trackName', 'modal', 'containTab'].map(k => [k, () => {}])),
+    './ui.js': Object.fromEntries(['h', 'toggle', 'resLabel', 'lazyImg', 'fmtTime', 'fmtLeft', 'fmtBitrate', 'fmtBytes', 'streamLabel', 'clear', 'langName', 'channelName', 'trackName', 'modal', 'containTab'].map(k => [k, () => {}])),
     './api.js': {
       api: async (path, { body } = {}) => {
         if (path.startsWith('/api/items/')) now += latency;
@@ -137,7 +138,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
         for (const [name, value] of Object.entries(values)) this.setExport(name, value);
       }, { context, identifier: url.href });
     } else {
-      assert.ok(key.startsWith('./player/') || key === './playlist-order.js', `player.js imports ${key}: stub it in deps`);
+      assert.ok(key.startsWith('./player/') || key === './playlist-order.js' || key === './spoilers.js', `player.js imports ${key}: stub it in deps`);
       mod = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, identifier: url.href });
     }
     loaded.set(url.href, mod);
@@ -248,6 +249,19 @@ test('silent native startup falls back to remux once and preserves resume positi
   await f.advance(60000);
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.errors, []);
+});
+
+test('Cast metadata respects spoiler protection until the episode is watched', async () => {
+  const { player } = await fixture({ prefValues: { hideSpoilers: true } });
+  player.detail = { show: { title: 'Harbor Lights' } };
+  player.item = { kind: 'episode', season: 2, episode: 5, title: 'The return' };
+  const hidden = player.castMetadata();
+  assert.equal(hidden.seriesTitle, 'Harbor Lights');
+  assert.equal(hidden.title, 'S2 E5');
+  assert.equal(hidden.subtitle, 'S2 E5');
+  player.item.userData = { played: true };
+  assert.equal(player.castMetadata().title, 'The return');
+  assert.equal(player.castMetadata().subtitle, 'S2 E5 · The return');
 });
 
 // While a Cast device plays, plans are for it and its position is what

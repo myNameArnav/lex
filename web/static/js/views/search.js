@@ -2,6 +2,7 @@
 
 import { h, emptyState, plural } from '../ui.js';
 import { castImg, img } from '../api.js';
+import { protectedEpisode } from '../spoilers.js';
 import { searchImages, thumbnailWidth } from '../search-images.js';
 import { setSearchBox } from '../app.js';
 import { posterCard, landCard, scroller, rove } from './cards.js';
@@ -33,7 +34,7 @@ export async function searchView(ctx, q) {
   });
   const episode = it => landCard(it, {
     playOnClick: false, episodeFirst: true,
-    image: thumbnail(width => img(it, 'thumb', thumbnailWidth(width, 480))),
+    image: protectedEpisode(it) ? undefined : thumbnail(width => img(it, 'thumb', thumbnailWidth(width, 480))),
   });
   const t = r.totals;
   const total = t.movies + t.shows + t.episodes;

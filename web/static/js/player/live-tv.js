@@ -1,3 +1,4 @@
+import { programLabel } from '../spoilers.js';
 // Live TV: tuning in to a channel, following its schedule from one program
 // to the next, the LIVE / Go live button, and switching channels.
 //
@@ -5,7 +6,7 @@
 // this.live = { channelId, channels, token, channel, now, next, skew,
 // switching } and this.liveBtn; they call start(), resetForNext(), seekTo().
 
-import { h, clear, toast, fmtProgram, fmtClock } from '../ui.js';
+import { h, clear, toast, fmtClock } from '../ui.js';
 import { api } from '../api.js';
 import { retryApi } from './retry.js';
 import { prefs } from '../prefs.js';
@@ -160,7 +161,7 @@ export const liveTv = {
     this.seek.setAttribute('aria-disabled', 'true');
     this.seek.setAttribute('aria-valuemax', String(Math.max(0, Math.floor(slot))));
     this.seek.setAttribute('aria-valuenow', String(Math.max(0, Math.min(Math.floor(t), Math.floor(slot)))));
-    this.seek.setAttribute('aria-valuetext', now ? `${fmtProgram(now.item)}, ${fmtClock(now.start)} to ${fmtClock(now.end)}` : 'Live');
+    this.seek.setAttribute('aria-valuetext', now ? `${programLabel(now.item)}, ${fmtClock(now.start)} to ${fmtClock(now.end)}` : 'Live');
     for (const el of this.rail.querySelectorAll('.buf, .chap, .seg')) el.remove();
   },
 
@@ -245,7 +246,7 @@ export const liveTv = {
         const on = ch.id === channelId;
         return h('button', { class: `pm-opt pm-chan${on ? ' on' : ''}`, role: 'radio', 'aria-checked': String(on), 'data-key': `ch-${ch.id}`, onclick: () => this.chooseChannel(ch.id) },
           h('span', { class: 'pm-chan-n' }, ch.number),
-          h('span', { class: 'pm-opt-l' }, ch.name, now ? h('small', null, `${fmtProgram(now.item)} · until ${fmtClock(now.end)}`) : null));
+          h('span', { class: 'pm-opt-l' }, ch.name, now ? h('small', null, `${programLabel(now.item)} · until ${fmtClock(now.end)}`) : null));
       })));
   },
 

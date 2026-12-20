@@ -33,11 +33,11 @@ export function viewHistory() {
       scheduled = true;
       onChange(fresh);
     }
-    async function load(path, request) {
+    async function load(path, request, { freshOnly = false } = {}) {
       const key = keyOf(path);
       const previous = saved(path);
       used.add(path);
-      if (!previous) {
+      if (!previous || freshOnly) {
         const data = await request();
         if (current()) remember(key, JSON.stringify(data));
         return data;

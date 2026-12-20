@@ -12,6 +12,7 @@
 import { state } from '../app.js';
 import { castCapable, castState, context, loadCast, onCastChange } from '../cast.js';
 import { prefs } from '../prefs.js';
+import { protectedEpisode, episodeLabel } from '../spoilers.js';
 import { h, icons, streamLabel, toast, fmtEpisode } from '../ui.js';
 
 // Subtitle size on the TV for each of the viewer's sizes.
@@ -187,10 +188,10 @@ export const casting = {
     if (it.kind === 'episode') {
       md = new chrome.cast.media.TvShowMediaMetadata();
       md.seriesTitle = d.show?.title || it.showTitle || '';
-      md.title = it.title;
+      md.title = protectedEpisode(it) ? fmtEpisode(it) : it.title;
       md.season = it.season;
       md.episode = it.episode;
-      md.subtitle = `${fmtEpisode(it)} · ${it.title}`;
+      md.subtitle = episodeLabel(it);
     } else {
       md = new chrome.cast.media.MovieMediaMetadata();
       md.title = d.extra ? `${it.title}: ${d.extra.title}` : it.title;

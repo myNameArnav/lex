@@ -1,3 +1,4 @@
+import { protectedEpisode, episodeLabel, programLabel } from './spoilers.js';
 // Full-screen player: picks a playback plan from the server, plays it via
 // direct <video src> or the MSE engine, and renders controls + stats.
 // Self-contained pieces live in player/: features installed as Player
@@ -5,7 +6,7 @@
 // up-next.js, skip-segments.js, chapters.js, trickplay.js, cast.js) and plain
 // helpers (tracks.js, format.js, retry.js).
 
-import { h, icons, resLabel, fmtTime, fmtLeft, toast, releaseToasts, clear, containTab, METHOD_LABEL, reasonLabel, fmtEpisode, fmtProgram, fmtClock, leave } from './ui.js';
+import { h, icons, resLabel, fmtTime, fmtLeft, toast, releaseToasts, clear, containTab, METHOD_LABEL, reasonLabel, fmtEpisode, fmtClock, leave } from './ui.js';
 import { api, img } from './api.js';
 import { state } from './app.js';
 import { detectCaps } from './caps.js';
@@ -469,16 +470,16 @@ export class Player {
     clear(this.titleEl);
     if (this.live) {
       const { channel, next } = this.live;
-      const program = fmtProgram(it);
+      const program = programLabel(it);
       // No guide (the program is the channel itself): say the name once.
       const same = program.trim().toLowerCase() === channel.name.trim().toLowerCase();
       this.titleEl.append(h('b', null, program),
         h('span', null, same ? String(channel.number) : `${channel.number} · ${channel.name}`,
-          next ? h('span', { class: 'p-next' }, ` · Next at ${fmtClock(next.start)}: ${fmtProgram(next.item)}`) : null));
+          next ? h('span', { class: 'p-next' }, ` · Next at ${fmtClock(next.start)}: ${programLabel(next.item)}`) : null));
     } else if (this.detail.extra) {
       this.titleEl.append(h('b', null, it.title), h('span', null, this.detail.extra.title));
     } else if (it.kind === 'episode') {
-      this.titleEl.append(h('b', null, this.detail.show?.title || it.showTitle || ''), h('span', null, `${fmtEpisode(it)} · ${it.title}${this.queue?.label ? ` · ${this.queue.label}` : ''}`));
+      this.titleEl.append(h('b', null, this.detail.show?.title || it.showTitle || ''), h('span', null, `${episodeLabel(it)}${this.queue?.label ? ` · ${this.queue.label}` : ''}`));
     } else {
       this.titleEl.append(h('b', null, it.title), h('span', null, [it.year, resLabel(this.file?.width, this.file?.height), this.queue?.label].filter(Boolean).join(' · ')));
     }
@@ -1367,9 +1368,9 @@ export class Player {
     const it = this.item;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: this.detail.extra ? `${it.title}: ${this.detail.extra.title}` : it.title,
+        title: protectedEpisode(it) ? fmtEpisode(it) : this.detail.extra ? `${it.title}: ${this.detail.extra.title}` : it.title,
         artist: it.kind === 'episode' ? `${this.detail.show?.title || ''} · ${fmtEpisode(it)}` : String(it.year || ''),
-        artwork: [{ src: img(it, it.kind === 'episode' ? 'thumb' : 'poster', 480), sizes: '480x480' }],
+        artwork: protectedEpisode(it) ? [] : [{ src: img(it, it.kind === 'episode' ? 'thumb' : 'poster', 480), sizes: '480x480' }],
       });
       const ms = navigator.mediaSession;
       ms.setActionHandler('play', () => { if (this.casting) { if (this.isPaused()) this.castTogglePlay(); return; } this.video.play(); });

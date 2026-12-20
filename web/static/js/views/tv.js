@@ -1,8 +1,9 @@
+import { programLabel, protectedEpisode, episodeLabel } from '../spoilers.js';
 // The Live TV guide. On wide screens a grid: channels down the side, time
 // across, a line at now; the program on now tunes in, a later one opens its
 // details. On phones a list of each channel's program now and what's next.
 
-import { h, icons, lazyImg, fmtEpisode, fmtClock, fmtProgram, emptyState, modal } from '../ui.js';
+import { h, icons, lazyImg, fmtEpisode, fmtClock, emptyState, modal } from '../ui.js';
 import { api, img } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { state, renderNav, refreshSoft, refreshLater } from '../app.js';
@@ -27,13 +28,13 @@ function playChannel(id, channels) {
 // The guide's two lines for a program: the show or movie, then the episode.
 /** @param {Item} it */
 function programHead(it) {
-  return it.kind === 'episode' ? it.showTitle || it.title : it.title;
+  return it.kind === 'episode' ? it.showTitle || (protectedEpisode(it) ? fmtEpisode(it) : it.title) : it.title;
 }
 
 /** @param {Item} it */
 function programSub(it) {
   if (it.kind === 'live') return it.originalTitle || 'Live';
-  return it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : String(it.year || '');
+  return it.kind === 'episode' ? episodeLabel(it) : String(it.year || '');
 }
 
 // noGuide: a live channel without guide data. Its one "program" is the
@@ -41,7 +42,7 @@ function programSub(it) {
 const noGuide = (it, ch) => it.kind === 'live' && it.title === ch.name;
 
 // art is a program's picture: a live channel's logo, else the title's.
-const art = (it, logo, w) => (it.kind === 'live' ? (logo ? lazyImg(logo, '') : null) : lazyImg(img(it, 'thumb', w), ''));
+const art = (it, logo, w) => protectedEpisode(it) ? null : (it.kind === 'live' ? (logo ? lazyImg(logo, '') : null) : lazyImg(img(it, 'thumb', w), ''));
 
 const titleHref = (/** @type {Item} */ it) => `#/item/${it.kind === 'episode' && it.showId ? it.showId : it.id}`;
 
@@ -148,7 +149,7 @@ function programDialog(p, ch, channels, now) {
       h('div', { class: `art${ch.live ? ' logo' : ''}` }, placeholder(it), art(it, ch.logo, 640)),
       h('p', { class: 'muted', style: { margin: 0 } }, `${ch.number} · ${ch.name} · ${on ? 'on now' : when}`),
       programSub(it) ? h('p', { style: { margin: 0, fontWeight: 600 } }, programSub(it)) : null,
-      it.overview ? h('p', { class: 'tv-overview' }, it.overview) : null),
+      !protectedEpisode(it) && it.overview ? h('p', { class: 'tv-overview' }, it.overview) : null),
     actions: it.kind === 'live' ? [
       h('div', { class: 'spacer' }),
       on ? h('button', { class: 'btn primary', type: 'button', onclick: () => { m.close(); playChannel(ch.id, channels); } }, h('span', { html: icons.play }), 'Tune in')
@@ -214,10 +215,10 @@ async function gridView(ctx) {
         const on = p.start <= now && now < p.end;
         // A live channel without a guide: one block, always on.
         const whole = it.kind === 'live' && p.start <= from && p.end >= data.to;
-        const label = whole ? `${ch.name}, live: tune in` : `${fmtProgram(it)}, ${fmtClock(p.start)} to ${fmtClock(p.end)} on ${ch.name}${on ? ', on now: tune in' : ''}`;
+        const label = whole ? `${ch.name}, live: tune in` : `${programLabel(it)}, ${fmtClock(p.start)} to ${fmtClock(p.end)} on ${ch.name}${on ? ', on now: tune in' : ''}`;
         // A short slot at the window edge must not extend into its neighbour.
         const w = Math.min(r - l, Math.max(r - l - 2, 4));
-        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}${w < 40 ? ' tiny' : ''}`, role: 'gridcell', tabindex: '-1', 'aria-label': label, title: fmtProgram(it),
+        return h('button', { type: 'button', class: `tvg-prog${on ? ' now' : p.end <= now ? ' past' : ''}${w < 40 ? ' tiny' : ''}`, role: 'gridcell', tabindex: '-1', 'aria-label': label, title: programLabel(it),
           style: { left: `${l}px`, width: `${w}px` }, dataset: { start: String(p.start), end: String(p.end), focusKey: `tvg-${ch.id}-${p.start}`, whole: whole ? '1' : '' },
           onclick: () => (p.start <= Date.now() - skew && Date.now() - skew < p.end ? playChannel(ch.id, channels) : programDialog(p, ch, channels, Date.now() - skew)) },
           h('span', { class: 'tvg-t' }, noGuide(it, ch) ? 'No guide info' : programHead(it)),

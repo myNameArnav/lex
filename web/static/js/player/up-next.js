@@ -1,3 +1,4 @@
+import { protectedEpisode, episodeLabel } from '../spoilers.js';
 // What happens at the end of a title: the Up next card and its countdown,
 // playing the next episode, and the Finished card when nothing follows.
 //
@@ -35,11 +36,13 @@ export const upNext = {
     const label = h('span', null, autoplay ? `Play in ${n}s` : 'Play now');
     // Announced once, not on every tick of the countdown.
     const live = h('span', { class: 'sr-only', 'aria-live': 'polite' });
+    const hidden = protectedEpisode(next);
+    const name = nextLabel(next, this.item, fmtEpisode, hidden);
     const card = h('div', { class: 'upnext', role: 'region', 'aria-label': 'Up next', onclick: (e) => e.stopPropagation() },
-      h('img', { src: img(next, 'thumb', 480), alt: '' }),
+      hidden ? null : h('img', { src: img(next, 'thumb', 480), alt: '' }),
       h('div', { class: 'b' },
         h('div', { class: 'small muted' }, 'Up next'),
-        h('b', null, nextLabel(next, this.item, fmtEpisode)),
+        h('b', null, name),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary sm', onclick: () => this.playNext() }, h('span', { html: icons.play, style: { width: '16px', display: 'inline-flex' } }), label),
           h('button', { class: 'btn sm', onclick: () => { this.cancelUpNext(true); this.playBtn.focus(); } }, 'Cancel'))),
@@ -48,7 +51,7 @@ export const upNext = {
     this.closeMenu();
     this.root.appendChild(card);
     this.upNextEl = card;
-    setTimeout(() => { live.textContent = `Up next: ${nextLabel(next, this.item, fmtEpisode)}${autoplay ? `, playing in ${n} seconds` : ''}`; }, 100);
+    setTimeout(() => { live.textContent = `Up next: ${name}${autoplay ? `, playing in ${n} seconds` : ''}`; }, 100);
     if (autoplay) {
       this.cdTimer = setInterval(() => {
         if (this.isPaused()) return;
@@ -85,7 +88,7 @@ export const upNext = {
     const card = h('div', { class: 'upnext end-card', role: 'region', 'aria-label': 'Finished', onclick: (e) => e.stopPropagation() },
       h('div', { class: 'b' },
         h('div', { class: 'small muted' }, 'Finished'),
-        h('b', null, it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : it.title),
+        h('b', null, it.kind === 'episode' ? episodeLabel(it) : it.title),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary sm', onclick: () => this.close() }, 'Back to details'),
           h('button', { class: 'btn sm', onclick: () => { this.removeEndCard(); this.seekTo(0); this.video.play().catch(() => {}); } }, 'Play from start'),
