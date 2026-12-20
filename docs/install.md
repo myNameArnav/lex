@@ -134,11 +134,39 @@ If you use [Tailscale Serve](https://tailscale.com/kb/1312/serve), its
 turn off the exit node and keep Tailscale connected. Sharing Wi-Fi with the
 server does not make that address available when Tailscale is off.
 
-For direct access on a trusted LAN, bookmark the server's LAN address with
-the Lex port, for example `http://192.168.1.50:8420`. Reserve the address
-in your router so the bookmark stays valid. This is a separate sign-in.
-HTTP sends credentials and media unencrypted. Prefer a local HTTPS reverse
-proxy or keep Tailscale connected for encryption.
+#### Keep the same HTTPS address at home
+
+To use the same URL with Tailscale off **on the client**, leave Tailscale
+running on the server. Set up a second HTTPS listener and a local DNS
+override. This keeps the browser origin and existing sign-in. LAN requests
+bypass Tailscale access rules, so only do this on a trusted network with
+Lex authentication enabled. Keep Lex on loopback and restrict inbound
+TCP 443 to your LAN.
+
+1. Reserve the server's LAN IP. Run a dedicated Caddy instance on the
+   server with the [example Caddyfile](../deploy/Caddyfile.lan). Set
+   `LEX_HOST` to the full Serve hostname without a scheme, `LEX_LAN_IP`
+   to the reserved address and `LEX_LAN_CIDR` to your home subnet.
+   Binding only the LAN address leaves Serve's listener intact.
+2. Before starting Caddy, use [tailscale cert](https://tailscale.com/kb/1153/enabling-https)
+   on the server to obtain the certificate for that hostname. Make the
+   certificate and private key available to Caddy as `/certs/lex.crt` and
+   `/certs/lex.key` with read-only access. Automate renewal and restart
+   this dedicated instance when the files change.
+3. From a LAN client with Tailscale off, test the listener before changing
+   DNS. With the same variables set in your shell, run
+   `curl --resolve "$LEX_HOST:443:$LEX_LAN_IP" -I "https://$LEX_HOST/"`.
+   Expect HTTP 200 with a valid certificate.
+4. On your home DNS resolver or client, resolve only that hostname to
+   the LAN IP while at home with Tailscale off. Avoid a permanent hosts
+   entry on a laptop. Verify the original URL with Tailscale off and on.
+   Other services on the same hostname need their own LAN listeners.
+
+#### Direct HTTP access
+
+For a temporary test on a trusted LAN, use the server's LAN address and
+Lex port, for example `http://192.168.1.50:8420`. This is a separate
+sign-in. HTTP sends credentials and media unencrypted.
 
 If the LAN address times out, check the following before changing Lex.
 

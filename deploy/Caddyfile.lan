@@ -1,0 +1,19 @@
+# Optional second HTTPS listener alongside Tailscale Serve.
+# Run as a dedicated Caddy instance on the Lex host. See docs/install.md.
+{
+	admin off
+	auto_https off
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$LEX_HOST} {
+	bind {$LEX_LAN_IP}
+	tls /certs/lex.crt /certs/lex.key
+	@outside not remote_ip {$LEX_LAN_CIDR}
+	respond @outside 403
+	reverse_proxy 127.0.0.1:8420 {
+		header_up -Tailscale-*
+	}
+}
