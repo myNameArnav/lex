@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +37,17 @@ func TestUISizes(t *testing.T) {
 		s := &Server{Web: os.DirFS(v.Root)}
 		if err := s.loadStatic(); err != nil {
 			t.Fatal(err)
+		}
+		// Compare the server's hints against Bun's parsed static imports.
+		index := string(s.static["/index.html"].body)
+		for _, file := range v.Groups["JS"] {
+			if file == "js/app.js" {
+				continue
+			}
+			preload := strings.Contains(index, `rel="modulepreload" href="`+s.versioned("/"+file)+`"`)
+			if preload != slices.Contains(v.Groups["initial"], file) {
+				t.Errorf("%s: incorrect startup preload for %s", v.Name, file)
+			}
 		}
 		for _, group := range []string{"initial", "+player", "+admin", "+pocket", "JS", "CSS", "all"} {
 			files := v.Groups[group]

@@ -70,6 +70,8 @@ jobs:
         run: |
           bun check -p web/tsconfig.json
           bun check -p web/tsconfig.worker.json
+      - name: Build and validate release UI
+        run: bun scripts/build-ui.mjs "$RUNNER_TEMP/web/static"
   security:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest

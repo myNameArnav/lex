@@ -15,7 +15,9 @@ git tag -a v0.0.34 -m "lex v0.0.34" && git push origin v0.0.34
 ```
 
 The container image workflow checks the tag against the file, publishes the
-arm64 image and creates a GitHub Release (notes only).
+arm64 image and creates a GitHub Release with Linux downloads, corresponding
+sources and signed checksums. Both the image and downloads use the same
+[bundled UI](../CONTRIBUTING.md#release-ui).
 
 ## CI
 
@@ -23,7 +25,8 @@ CI runs on pull requests only (merging doesn't run it again; PRs that only
 change docs or the version number skip it). It checks formatting, module
 consistency, race tests, `go vet`, JavaScript/shell syntax, Compose
 configuration, publication privacy, secrets and vulnerabilities, as parallel
-jobs. PRs that change the Dockerfile or its inputs also build the arm64 image.
+jobs. PRs that change the Dockerfile or its packaging inputs also build the
+arm64 image and test the Linux downloads.
 To run the extra scans locally:
 
 ```sh

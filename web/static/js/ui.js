@@ -53,6 +53,10 @@ export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild);
 // replaceChildren() would print "null" for a `cond ? node : null` child.
 export function fill(el, ...children) { clear(el); append(el, children); return el; }
 
+// This module and the release build's shared chunks live directly in js/.
+// Keep subtitle workers, fonts and Wasm under the same /b/<build>/ prefix.
+export const vendorURL = (p) => new URL(`../vendor/${p}`, import.meta.url).href;
+
 // The parts that load on demand (Settings and the dashboard, the player,
 // Pocket) keep their styles in their own sheet next to app.css (#245), so a
 // page load only waits for the styles it shows. loadStyle adds the sheet

@@ -24,6 +24,7 @@ on:
       - scripts/linux-releases.sh
       - cmd/lex/service.sh
       - deploy/lex.service
+      - scripts/build-ui.mjs
       - scripts/precompress.sh
       - scripts/asset-sizes.py
       - .dockerignore
@@ -187,5 +188,12 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y brotli zstd
-      - run: BENCHMARK_ZSTD=1 bash scripts/precompress.sh
-      - run: python3 scripts/asset-sizes.py
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Measure the release assets
+        run: |
+          bun scripts/build-ui.mjs "$RUNNER_TEMP/web/static"
+          cd "$RUNNER_TEMP"
+          BENCHMARK_ZSTD=1 bash "$GITHUB_WORKSPACE/scripts/precompress.sh"
+          python3 "$GITHUB_WORKSPACE/scripts/asset-sizes.py"

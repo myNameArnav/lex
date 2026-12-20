@@ -3,7 +3,7 @@
 # lex
 
 A lightweight, self-hosted media server for small Linux hosts like a Raspberry
-Pi. One Go binary, SQLite, FFmpeg, and a web UI with no build step.
+Pi. One Go binary, SQLite, FFmpeg, and an embedded web UI.
 
 > [!NOTE]
 > Built by LLM coding agents under human direction. See

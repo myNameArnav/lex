@@ -12,6 +12,14 @@
 # Pi's hardware HEVC decoder (-hwaccel drm). Build with --build-arg
 # RPI_FFMPEG=no for plain upstream FFmpeg on other arm64 boards.
 
+# Both the container and Linux downloads embed this UI. Build it natively
+# even when cross-compiling the Go server for a different architecture.
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS ui
+WORKDIR /src
+COPY scripts/build-ui.mjs scripts/build-ui.mjs
+COPY web/static ./web/static
+RUN bun scripts/build-ui.mjs /out/static
+
 FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie AS build
 # COMMIT labels the build (the .git directory isn't part of the build context);
 # the version number itself comes from internal/version/VERSION.
@@ -20,7 +28,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 RUN apt-get update && apt-get install -y --no-install-recommends brotli
 COPY scripts/precompress.sh scripts/precompress.sh
-COPY web ./web
+COPY web/embed.go ./web/embed.go
+COPY --from=ui /out/static ./web/static
 RUN bash scripts/precompress.sh
 COPY cmd ./cmd
 COPY internal ./internal
