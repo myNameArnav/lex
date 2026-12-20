@@ -1,8 +1,9 @@
+import { programLabel } from '../spoilers.js';
 // Settings › Live TV: the switch, the lineup (every channel in order, each
 // on or off), and a dialog that edits one of your own channels with a
 // preview of what it airs. Every change saves on its own.
 
-import { h, icons, toggle, run, modal, confirmDialog, fmtClock, fmtProgram, plural, debounce, latest } from '../ui.js';
+import { h, icons, toggle, run, modal, confirmDialog, fmtClock, plural, debounce, latest } from '../ui.js';
 import { api } from '../api.js';
 import { state, renderNav } from '../app.js';
 import { heading, field, select, toggleRow, formErrors, submitInline } from './forms.js';
@@ -142,7 +143,7 @@ function channelDialog(ch, genres, { onSaved, onRemoved }) {
     }
     preview.replaceChildren(
       h('p', null, h('b', null, plural(r.titles, 'title')), r.programs.length ? h('span', { class: 'muted' }, ' · coming up:') : h('span', { class: 'muted' }, ' · nothing coming up')),
-      h('ol', { class: 'tv-preview-list' }, r.programs.map((p) => h('li', null, h('span', { class: 'tv-time' }, fmtClock(p.start)), h('span', { class: 'tv-title' }, fmtProgram(p.item))))));
+      h('ol', { class: 'tv-preview-list' }, r.programs.map((p) => h('li', null, h('span', { class: 'tv-time' }, fmtClock(p.start)), h('span', { class: 'tv-title' }, programLabel(p.item))))));
   }, 300);
   const form = h('form', { class: 'form tv-channel-form', novalidate: true, oninput: refresh, onchange: refresh, onsubmit: (e) => { e.preventDefault(); submit(); } },
     field('Channel name', name),

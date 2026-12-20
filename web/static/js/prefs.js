@@ -35,6 +35,7 @@ export const DEFAULTS = {
   subEdge: 'auto',     // auto | none | outline | shadow | raised | depressed
   subEdgeColor: 'black',
   burnImageSubs: false, // burn PGS in on the server instead of drawing it (pgs.js)
+  hideSpoilers: false,
   autoSkipIntro: false,
   autoSkipCredits: false,
   autoplayNext: true,
@@ -51,6 +52,7 @@ export const DEFAULTS = {
   skipBack: 10,
   skipFwd: 30,
   heartbeat: 10,
+  castDevices: {},     // Cast device name → its capability profile (player/cast.js)
   showMissing: true,   // show pages list missing and upcoming episodes (missing.js)
   shortcuts: true,     // single-key app shortcuts (p, /, ?, g then a key)
   theme: 'system',     // system | dark | light (theme.js)
@@ -63,7 +65,7 @@ const shared = new Set([
   'audioLang', 'subLang', 'subMode', 'subSize', 'subPos', 'subFont', 'subWeight',
   'subColor', 'subOpacity', 'subBg', 'subBgColor', 'subBgOpacity', 'subEdge',
   'subEdgeColor', 'autoSkipIntro', 'autoSkipCredits', 'autoplayNext', 'countdown',
-  'skipBack', 'skipFwd',
+  'skipBack', 'skipFwd', 'hideSpoilers',
 ]);
 
 function read(key) {

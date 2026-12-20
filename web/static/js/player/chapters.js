@@ -1,3 +1,4 @@
+import { protectedEpisode } from '../spoilers.js';
 // The file's chapters: listing them, which one is playing, and jumping
 // between them (PgUp / PgDn).
 //
@@ -10,10 +11,11 @@ export const chapters = {
   // when untitled) and named: false when that title is only a number.
   chapters() {
     const d = this.duration();
+    const hidden = protectedEpisode(this.item);
     return (this.file?.info?.chapters || [])
       .filter((c) => !d || c.start < d)
       .sort((a, b) => a.start - b.start)
-      .map((c, i) => ({ ...c, label: c.title || `Chapter ${i + 1}`, named: !!c.title && !/^chapter \d+$/i.test(c.title) }));
+      .map((c, i) => hidden ? { ...c, title: '', label: `Chapter ${i + 1}`, named: false } : { ...c, label: c.title || `Chapter ${i + 1}`, named: !!c.title && !/^chapter \d+$/i.test(c.title) });
   },
 
   // The index of the chapter playing at t, or -1 before the first one.
@@ -26,7 +28,7 @@ export const chapters = {
   jumpChapter(dir) {
     const list = this.chapters();
     if (list.length < 2) { this.osd('No chapters'); return; }
-    const t = this.video.currentTime, i = this.chapterAt(t, list);
+    const t = this.curTime(), i = this.chapterAt(t, list);
     const to = dir > 0 ? list[i + 1] : i >= 0 && t - list[i].start > 3 ? list[i] : list[i - 1];
     if (!to) { this.osd(dir > 0 ? 'Last chapter' : 'First chapter'); return; }
     this.seekTo(to.start);

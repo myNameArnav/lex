@@ -1,3 +1,4 @@
+import { programLabel } from '../spoilers.js';
 import { startupLabel, startupRows } from './startup.js';
 // Stats for nerds: the panel's model (statsModel), drawing it and the
 // buffer graph, copying it, and turning it on and off.
@@ -8,7 +9,7 @@ import { startupLabel, startupRows } from './startup.js';
 
 import { fxLabel } from '../audio-fx.js';
 import { prefs } from '../prefs.js';
-import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtProgram, fmtClock, plural } from '../ui.js';
+import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtClock, plural } from '../ui.js';
 import { secs, copied } from './format.js';
 import { diskLevel } from '../buffering.js';
 
@@ -344,7 +345,7 @@ export const stats = {
     sec('Channel');
     sum(`${live.channel?.name || ''}${playingFor ? ` · ${playingFor}` : ''}`);
     r('Channel', `${live.channel?.number ? `${live.channel.number} · ` : ''}${live.channel?.name || ''}`);
-    if (live.now) r('On now', fmtProgram(live.now.item), `until ${fmtClock(live.now.end)}`);
+    if (live.now) r('On now', programLabel(live.now.item), `until ${fmtClock(live.now.end)}`);
     if (si.host) r('From', si.host, 'through the server', '', si.host);
     r('Container', 'live stream → fragmented MP4', 'progressive, no seeking');
     if (playingFor) r('Playing for', playingFor);

@@ -51,7 +51,7 @@ export const skipSegments = {
   },
 
   checkSkip() {
-    const s = this.skippable(this.video.currentTime);
+    const s = this.skippable(this.curTime());
     const auto = s && (s.kind === 'intro' ? prefs.get('autoSkipIntro') && !this.introSkipped : prefs.get('autoSkipCredits') && !this.creditsSkipped);
     if (auto) {
       this.skipSegment(s);
@@ -71,7 +71,7 @@ export const skipSegments = {
       this.skipBtn = h('button', { class: 'btn skip-intro', 'aria-keyshortcuts': 's', title: `${label} (s)`, onclick: (e) => {
         e.stopPropagation();
         // The segment as it is now, not when the button appeared.
-        const cur = this.skippable(this.video.currentTime);
+        const cur = this.skippable(this.curTime());
         if (cur) this.skipSegment(cur);
       } }, label, h('span', { html: icons.next }));
       // Early in Tab order, right after Close (it's positioned, so it doesn't move).

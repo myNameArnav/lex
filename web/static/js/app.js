@@ -112,7 +112,13 @@ export function titleRequests(id, ctx) {
   const details = () => takeEarly(path, signal);
   const verdict = () => api(path + '/compat', { method: 'POST', body, signal });
   return {
-    data: ctx.load(path, () => hit ? hit.result.then(value => value ?? details()) : details()),
+    data: ctx.load(path, () => hit ? hit.result.then(value => {
+      // Recheck a cached watched flag before letting it expose details.
+      // Compatibility and safe metadata can still come from the prefetch.
+      if (prefs.get('hideSpoilers') && [value?.item, value?.prev, value?.next, value?.nextEpisode]
+        .some(it => it?.kind === 'episode' && it.userData?.played)) return details();
+      return value ?? details();
+    }) : details()),
     compat: hit?.compat ? hit.compat.then(value => value ?? verdict()) : verdict(),
   };
 }
@@ -608,7 +614,8 @@ export async function route({ soft = false, refreshed = null } = {}) {
     ...lifecycle, token, query, restore, refreshed: !!refreshed,
     hasSnapshot: path => refreshed?.has(path) || visit.has(path),
     load(path, request = () => takeEarly(path, ac.signal)) {
-      if (!refreshed?.has(path)) return visit.load(path, request);
+      // Keep expanded groups on Back, but recheck watch state before showing spoilers.
+      if (!refreshed?.has(path)) return visit.load(path, request, { freshOnly: prefs.get('hideSpoilers') });
       const data = refreshed.get(path);
       refreshed.delete(path);
       return visit.load(path, async () => data);

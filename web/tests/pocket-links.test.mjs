@@ -9,7 +9,7 @@ async function fixture() {
   const requests = [], copied = [], errors = [];
   let now = 0, select, play;
   const h = (tag, attrs) => {
-    const el = { ...attrs, isConnected: true, replaceChildren() {}, addEventListener(k, cb) { this[k] = cb; } };
+    const el = { ...attrs, isConnected: true, append() {}, replaceChildren() {}, addEventListener(k, cb) { this[k] = cb; } };
     if (tag === 'select') select = el;
     if (attrs?.class?.includes('pk-go')) play = el;
     return el;
@@ -24,7 +24,7 @@ async function fixture() {
   const source = await readFile(new URL('../static/js/views/pocket.js', import.meta.url), 'utf8');
   const mod = new vm.SourceTextModule(source + '\nexport { playView };', { context });
   await mod.link(async spec => {
-    const dep = spec.endsWith('/play-links.js') ? links : { h, api, icons: {}, toast: (msg) => errors.push(msg) };
+    const dep = spec.endsWith('/spoilers.js') ? { streamName: (_, name) => name } : spec.endsWith('/play-links.js') ? links : { h, api, icons: {}, toast: (msg) => errors.push(msg) };
     const names = source.match(/import \{[^}]+\} from '[^']+';/g).find(line => line.includes("'" + spec + "'")).split(/[{}]/)[1].split(',').map(s => s.trim());
     return new vm.SyntheticModule(names, function () {
       for (const name of names) this.setExport(name, dep[name] ?? (() => ''));

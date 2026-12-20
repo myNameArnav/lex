@@ -1,3 +1,4 @@
+import { episodeArt, protectedEpisode } from '../spoilers.js';
 // Poster and landscape cards, their ⋯ menus, and the scrolling shelves
 // they sit in. Shared by every page that lists titles.
 
@@ -24,7 +25,7 @@ function subtitleFor(it) {
 
 /** @param {Item} it */
 export function placeholder(it) {
-  return h('div', { class: 'ph', 'aria-hidden': 'true' }, it.title);
+  return h('div', { class: 'ph', 'aria-hidden': 'true' }, protectedEpisode(it) ? fmtEpisode(it) : it.title);
 }
 
 export const progressBar = (pos, dur) => h('div', { class: 'progress', 'aria-hidden': 'true' }, h('i', { style: { width: `${Math.min(100, (pos / dur) * 100)}%` } }));
@@ -34,14 +35,16 @@ export const progressBar = (pos, dur) => h('div', { class: 'progress', 'aria-hid
 export function posterCard(it, { sub, image } = {}) {
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
-  const art = h('div', { class: 'art' }, placeholder(it), image ?? lazyImg(img(it, 'poster', 320), ''));
+  const hidden = protectedEpisode(it);
+  if (hidden) it = { ...it, title: it.showTitle || fmtEpisode(it) };
+  const art = h('div', { class: 'art' }, placeholder(it), hidden ? null : image ?? lazyImg(img(it, 'poster', 320), ''));
   const parent = it.kind === 'show' || it.kind === 'season';
   const watched = parent ? !it.unplayedCount && it.childCount > 0 : !!ud.played;
   if (parent && it.unplayedCount > 0) art.appendChild(h('div', { class: 'badge', 'aria-hidden': 'true', title: plural(it.unplayedCount, 'unwatched episode') }, it.unplayedCount));
   else if (watched) art.appendChild(h('div', { class: 'badge check', 'aria-hidden': 'true', title: 'Watched', html: icons.check }));
   const left = timeLeft(ud.position, it.duration);
   if (left) art.appendChild(progressBar(ud.position, it.duration));
-  const line = sub ?? subtitleFor(it);
+  const line = hidden ? fmtEpisode(it) : sub ?? subtitleFor(it);
   const label = [it.title, line, parent && it.unplayedCount > 0 ? `${it.unplayedCount} unwatched` : watched ? 'watched' : '', ud.watchlist ? 'on your watchlist' : '', ud.favorite ? 'a favorite' : '', left].filter(Boolean).join(', ');
   const link = h('a', { class: 'card-link', href: `#/item/${it.id}`, 'aria-label': label, dataset: { focusKey: `card-${it.id}` } },
     art, h('div', { class: 'meta' }, h('div', { class: 't', title: it.title }, it.title), h('div', { class: 's' }, line)));
@@ -98,9 +101,10 @@ export function landCard(it, { playOnClick = true, episodeFirst = false, image }
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   const ep = it.kind === 'episode';
-  const title = ep ? (episodeFirst ? it.title : it.showTitle || it.title) : it.title;
-  const sub = ep ? (episodeFirst ? [it.showTitle, fmtEpisode(it)].filter(Boolean).join(' · ') : `${fmtEpisode(it)} · ${it.title}`) : [it.year, timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ');
-  const kids = [placeholder(it), image ?? lazyImg(img(it, 'thumb', 480), ''), h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
+  const hidden = protectedEpisode(it);
+  const title = hidden ? it.showTitle || fmtEpisode(it) : ep ? (episodeFirst ? it.title : it.showTitle || it.title) : it.title;
+  const sub = hidden ? [fmtEpisode(it), timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ') : ep ? (episodeFirst ? [it.showTitle, fmtEpisode(it)].filter(Boolean).join(' · ') : `${fmtEpisode(it)} · ${it.title}`) : [it.year, timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ');
+  const kids = [hidden ? episodeArt(it) : [placeholder(it), image ?? lazyImg(img(it, 'thumb', 480), '')], h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
     ud.position > 0 && it.duration ? progressBar(ud.position, it.duration) : null];
   // The card's own click handler covers taps beside the art, so the button
   // stops its click there to play only once.

@@ -31,6 +31,17 @@ test('Back and Forward restore Home, searches, expanded groups and titles before
   assert.deepEqual(changes, []);
 });
 
+test('spoiler protection restores expanded groups but waits for current watched flags', async () => {
+  const { visit, changes } = session();
+  const path = '/api/search?q=ice&all=episodes';
+  await visit(1).load(path, async () => ({ played: true }));
+  const back = visit(1, true);
+  assert.ok(back.has(path));
+  const data = await back.load(path, async () => ({ played: false }), { freshOnly: true });
+  assert.equal(data.played, false);
+  assert.deepEqual(changes, []);
+});
+
 test('changed details and season data feed a single refresh with fresh responses', async () => {
   const { visit, changes } = session();
   const paths = ['/api/items/1', '/api/items/2/children', '/api/items/1/missing'];
