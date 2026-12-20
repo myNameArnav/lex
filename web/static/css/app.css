@@ -1181,19 +1181,3 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 }
 .connection-notice span { font-weight: 600; margin-right: 6px; }
 .offline #retry-status { font-size: 14px; color: var(--text2); min-height: 1.5em; }
-
-.offline.compact { padding: 20px 12px; }
-.offline.compact .offline-logo, .offline.compact h1 + p { display: none; }
-.offline.compact h1 { font-size: 18px; margin: 0; }
-.offline.compact #retry-status, .offline.compact .empty-actions { margin: 6px auto; }
-#saved-library { max-width: 980px; margin: auto; padding: 0 16px 40px; }
-#saved-heading { margin: 0 0 12px; font-size: 22px; }
-#saved-search { flex: 1; min-width: 0; }
-#saved-library [aria-pressed=true] { background: var(--accent-fill); color: var(--accent-ink); }
-#saved-count, #saved-list small, #saved-list details { color: var(--text2); font-size: 14px; }
-#saved-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-bottom: 16px; }
-#saved-list article { display: flex; gap: 12px; padding: 12px; background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; overflow-wrap: anywhere; }
-#saved-list img { width: 88px; height: 132px; border-radius: 8px; object-fit: cover; }
-#saved-list h3 { font-size: 16px; margin: 0; }
-#saved-list summary { cursor: pointer; margin: 6px 0; }
-#saved-list button { margin-top: 6px; }

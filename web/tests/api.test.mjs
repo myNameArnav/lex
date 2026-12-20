@@ -3,9 +3,10 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 
-async function loadAPI(respond) {
+async function loadAPI(respond, storage = {}) {
   const events = [];
   const context = vm.createContext({
+    ...storage,
     fetch: async (path, opts) => respond(path, opts),
     window: { dispatchEvent: (e) => events.push(e.type) },
     CustomEvent: class { constructor(type) { this.type = type; } },
@@ -15,7 +16,7 @@ async function loadAPI(respond) {
   const module = new vm.SourceTextModule(source, { context });
   await module.link(() => { throw new Error('api.js has no imports'); });
   await module.evaluate();
-  return { api: module.namespace.api, events };
+  return { api: module.namespace.api, clearPreviousLibrary: module.namespace.clearPreviousLibrary, events };
 }
 
 const reply = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
@@ -68,5 +69,24 @@ test('only connectivity failures signal a reconnect check', async () => {
     });
     await assert.rejects(api('/api/home'));
     assert.deepEqual(events, [0, 502, 503, 504].includes(status) ? ['lex:unreachable'] : []);
+  }
+});
+
+test('legacy library is cleared on account switch, sign-out or expiry', async () => {
+  for (const action of ['switch', 'logout', 'expiry']) {
+    const removed = [];
+    const { api, clearPreviousLibrary } = await loadAPI(() => reply(action === 'expiry' ? 401 : 200, {}), {
+      localStorage: {
+        getItem: key => key === 'lex.offline.user' ? '7' : null,
+        removeItem: key => removed.push(key),
+      },
+      indexedDB: { deleteDatabase: name => removed.push(name) },
+    });
+    clearPreviousLibrary(7);
+    assert.deepEqual(removed, []);
+    if (action === 'switch') clearPreviousLibrary(8);
+    if (action === 'logout') await api('/api/auth/logout', { method: 'POST' });
+    if (action === 'expiry') await assert.rejects(api('/api/home'));
+    assert.deepEqual(removed, ['lex.offline.user', 'lex-offline']);
   }
 });
