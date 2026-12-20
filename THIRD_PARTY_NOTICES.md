@@ -48,6 +48,12 @@ License (Copyright (c) 2025 DeepTeams), with libwebp's BSD 3-Clause License
 (Copyright (c) 2010, Google Inc.) for the ported code; both texts ship with
 the module source.
 
+## Cast icon
+
+The [Lucide Cast icon](https://lucide.dev/icons/cast) in the player is
+derived from Feather. The [ISC and MIT notices](web/static/vendor/lucide/LICENSE)
+ship with the embedded UI, including in minified release builds.
+
 ## JASSUB 2.5.16 (`web/static/vendor/jassub/`)
 
 Browser subtitle renderer, bundled unmodified from the npm package

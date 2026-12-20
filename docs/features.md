@@ -83,6 +83,10 @@ can reach too (not, for example, a Tailscale name the TV can't resolve).
   Uploads go into Lex's image cache, so read-only media folders are fine.
   Edited fields survive metadata refreshes and Fix match until you reset them.
 - Search covers titles and people.
+- **Hide spoilers** beside the season tabs keeps titles, descriptions and
+  thumbnails hidden for unwatched or partly watched episodes across your
+  account. Choose **Reveal details** to see one episode in the current view.
+  The same control is available in Phone view.
 - Show pages list missing episodes (dimmed) and upcoming ones with their air
   date, from the show's TMDB or TVmaze episode guide (renewed daily for airing
   shows). Specials are left out; turn it off in Settings → Interface.
