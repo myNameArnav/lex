@@ -84,7 +84,7 @@ test('cards, Pocket and season rows hide details until a local reveal', async ()
 
 test('Up next uses the same safe name in its announcement and visible card', async () => {
   await prefs.connect(1, { hideSpoilers: true, autoplayNext: false }, assert.fail, assert.fail);
-  const player = { detail: { next: episode }, video: { currentTime: 98 }, duration: () => 100,
+  const player = { detail: { next: episode }, curTime: () => 98, isPaused: () => false, duration: () => 100,
     credits: () => null, prepareNext() {}, closeMenu() {}, root: new Element('div') };
   upNext.checkUpNext.call(player);
   await new Promise(resolve => setTimeout(resolve, 120));

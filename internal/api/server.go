@@ -184,24 +184,29 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("POST /api/playback/progress", u(s.progress))
 	mux.Handle("POST /api/playback/stop", u(s.stopPlayback))
 	mux.Handle("POST /api/playback/event", u(s.playbackEvent))
-	mux.Handle("GET /api/files/{id}/direct", u(s.direct))
-	mux.Handle("HEAD /api/files/{id}/direct", u(s.direct))
+	// Media a Cast receiver loads: by stream key too (keyAuth).
+	mux.Handle("GET /api/files/{id}/direct", s.keyAuth(s.direct))
+	mux.Handle("HEAD /api/files/{id}/direct", s.keyAuth(s.direct))
+	mux.HandleFunc("OPTIONS /api/files/{id}/direct", mediaPreflight)
 	// Play links for outside players (playlink.go). {name} is the file's
 	// name, so the player can show it and tell the format from it.
 	mux.Handle("POST /api/files/{id}/link", u(s.playLink))
 	mux.Handle("GET /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("HEAD /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("GET /api/files/{id}/stream", u(s.streamFile))
-	mux.Handle("GET /api/files/{id}/subs/{idx}", s.linkAuth(s.subtitle))
+	mux.Handle("GET /api/files/{id}/subs/{idx}", s.subtitleAuth(s.subtitle))
+	mux.HandleFunc("OPTIONS /api/files/{id}/subs/{idx}", mediaPreflight)
 	mux.Handle("GET /api/files/{id}/subsearch", u(s.subSearch))
 	mux.Handle("POST /api/files/{id}/subsearch", u(s.subDownload))
 	mux.Handle("DELETE /api/files/{id}/subs/{idx}", u(s.subDelete))
 	mux.Handle("GET /api/files/{id}/fonts", u(s.fonts))
 	mux.Handle("GET /api/files/{id}/trickplay", u(s.trickMeta))
 	mux.Handle("GET /api/files/{id}/thumb", u(s.extraThumb))
-	mux.Handle("GET /api/files/{id}/hls/index.m3u8", s.hlsAuth(s.hlsPlaylist))
-	mux.Handle("GET /api/files/{id}/hls/init.mp4", s.hlsAuth(s.hlsSegment))
-	mux.Handle("GET /api/files/{id}/hls/seg/{n}", s.hlsAuth(s.hlsSegment))
+	mux.Handle("GET /api/files/{id}/hls/index.m3u8", s.keyAuth(s.hlsPlaylist))
+	mux.Handle("GET /api/files/{id}/hls/master.m3u8", s.keyAuth(s.hlsMaster))
+	mux.Handle("GET /api/files/{id}/hls/init.mp4", s.keyAuth(s.hlsSegment))
+	mux.Handle("GET /api/files/{id}/hls/seg/{n}", s.keyAuth(s.hlsSegment))
+	mux.HandleFunc("OPTIONS /api/files/{id}/hls/{rest...}", mediaPreflight)
 	mux.Handle("GET /api/files/{id}/trickplay/{n}", u(s.trickSheet))
 	mux.Handle("GET /api/files/{id}/fonts/{name}", u(s.font))
 
@@ -307,7 +312,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
+		// The Google Cast sender SDK (web/static/js/cast.js) is the only
+		// outside script: its loader and the framework it pulls in.
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' "+castScripts+"; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
 		defer func() {
 			if rec := recover(); rec != nil {
 				if rec == http.ErrAbortHandler {
@@ -339,6 +346,10 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		}
 	})
 }
+
+// castScripts are the script paths the Cast sender SDK loads from: its
+// loader, the framework and Chrome's own sender parts.
+const castScripts = "https://www.gstatic.com/cv/js/sender/v1/ https://www.gstatic.com/cast/sdk/libs/sender/ https://www.gstatic.com/eureka/clank/"
 
 // compressibleFileRoute: /api/files/{id}/subs/{idx} and the fonts.
 func compressibleFileRoute(p string) bool {

@@ -23,6 +23,8 @@ func TestLine(t *testing.T) {
 		{`scan /mnt/media/tv/Other Show: done`, `scan <library 1>/Other Show: done`},
 		{`failed login for "someone" from 192.168.0.12`, `failed login for "<name>" from <lan ip 1>`},
 		{`login: guest from 100.101.102.103`, `login: <user 2> from <tailnet ip 1>`},
+		{`GET /api/files/7/hls/seg/3.ts?ac=1&k=AbC123xyz&sid=s1 404`, `GET /api/files/7/hls/seg/3.ts?ac=1&k=<hidden>&sid=<hidden> 404`},
+		{`chunk=4 bulk k=v`, `chunk=4 bulk k=v`},
 		{`webhook http://host.containers.internal:8420/api/webhook/scan?token=abc123&x=1`, `webhook http://host.containers.internal:8420/api/webhook/scan?token=<hidden>&x=1`},
 		{"served at https://box.tail0000" + ".ts.net and /ho" + "me/alexandra/lex", `served at https://<tailnet host> and /home/<user>/lex`},
 		{`mail a@example.com on mediabox`, `mail <email> on <host 1>`},
