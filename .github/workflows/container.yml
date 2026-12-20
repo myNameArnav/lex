@@ -113,6 +113,28 @@ jobs:
           BUNDLE_CACHE: ${{ steps.meta.outputs.bundle_cache }}
           WRITE_CACHE: ${{ github.event_name == 'push' }}
         run: bash scripts/linux-releases.sh "${{ matrix.target }}"
+      - name: Exercise the packaged UI in Chromium and Firefox
+        if: github.event_name == 'pull_request' && matrix.target == 'amd64'
+        env:
+          LEX_URL: http://127.0.0.1:18420
+          LEX_USER: demo
+        run: |
+          tar -xzf dist/lex-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          npm install --no-save --ignore-scripts playwright@1.66.1
+          ./node_modules/.bin/playwright install --with-deps chromium firefox
+          ./lex/lex -addr 127.0.0.1:18420 -data "$RUNNER_TEMP/ui-data" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          export LEX_PASS="$(openssl rand -hex 20)"
+          curl --fail --retry 8 --retry-connrefused --retry-delay 1 -sS -o /dev/null \
+            -H 'Content-Type: application/json' --data "$(jq -nc '{name:env.LEX_USER,password:env.LEX_PASS}')" "$LEX_URL/api/setup"
+          node "$GITHUB_WORKSPACE/scripts/test-release-ui.mjs"
+          for engine in chromium firefox; do
+            for width in 375 1440; do
+              node "$GITHUB_WORKSPACE/scripts/focus-ring-audit.mjs" "$engine" "$width"
+            done
+          done
       - name: Pass tested archives to release staging
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -191,6 +213,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Compare final release UI variants
+        run: go test -tags=uisizes -run '^TestUISizes$' -count=1 -v ./internal/api
       - name: Measure the release assets
         run: |
           bun scripts/build-ui.mjs "$RUNNER_TEMP/web/static"
