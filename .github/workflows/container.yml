@@ -25,6 +25,10 @@ on:
       - cmd/lex/service.sh
       - deploy/lex.service
       - scripts/build-ui.mjs
+      - scripts/test-release-ui.mjs
+      - scripts/focus-ring-audit.mjs
+      - scripts/ui-sizes.mjs
+      - internal/api/ui_sizes_test.go
       - scripts/precompress.sh
       - scripts/asset-sizes.py
       - .dockerignore

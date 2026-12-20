@@ -26,17 +26,31 @@ async function check(engine, width) {
     page.setDefaultTimeout(12000);
     const errors = [];
     page.on('pageerror', e => { console.error(e); errors.push(e.message); });
+    const assets = new Set();
     page.on('response', r => {
-      if (new URL(r.url()).pathname.startsWith('/b/') && !r.ok() && r.status() !== 304) errors.push(r.status() + ' ' + r.url());
+      const path = new URL(r.url()).pathname;
+      if (!path.startsWith('/b/')) return;
+      if (r.ok() || r.status() === 304) assets.add(path);
+      else errors.push(r.status() + ' ' + r.url());
     });
-    await page.goto(base + '/#/');
+    const home = await page.goto(base + '/#/');
     await page.locator('#main h1').first().waitFor({ state: 'attached' });
     const entry = await page.locator('script[type=module]').getAttribute('src');
     assert.match(entry, /^\/b\/[0-9a-f]+\/js\/app\.js$/);
     const prefix = entry.slice(0, -'/js/app.js'.length);
-    const preloads = await page.locator('link[rel=modulepreload]').evaluateAll(links => links.map(l => l.href));
-    assert.ok(preloads.some(l => l.includes('/js/chunk-')), 'Missing shared chunk preloads: ' + preloads);
-    assert.ok(!preloads.some(l => l.endsWith('/js/admin.js') || l.endsWith('/views/pocket.js')));
+    // Inspect the response before warmPlayer() adds its own links. Bun can
+    // name shared chunks after any entry. Check what the browser loaded.
+    const preloads = await page.evaluate(html => {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      return [...doc.querySelectorAll('link[rel=modulepreload]')].map(l => l.getAttribute('href'));
+    }, await home.text());
+    assert.ok(preloads.some(p => p.startsWith(prefix + '/js/') && p !== prefix + '/js/offline.js'),
+      'Missing shared module preloads: ' + preloads);
+    for (const path of preloads) {
+      assert.ok(path.startsWith(prefix + '/') && assets.has(path), 'Missing versioned preload: ' + path);
+      assert.ok(!['app.js', 'admin.js', 'player.js', 'views/pocket.js', 'audio-worker.js', 'remux-worker.js']
+        .some(file => path === prefix + '/js/' + file), 'Unexpected startup preload: ' + path);
+    }
     // Resolve the actual player and the two media workers, including their
     // separate Wasm downloads. A favicon must fail at the media reader.
     await page.evaluate(async prefix => {
@@ -79,12 +93,11 @@ async function check(engine, width) {
     await page.goto(base + '/?fixture=search#/search?q=harbor');
     await page.locator('.search-group .card').first().waitFor();
     assert.doesNotMatch(await page.locator('#main').innerHTML(), /The surprise|The finale|items\/1[34]\/image/);
-    for (const prefix of ['#/', '#/pocket/']) {
-      await page.goto(base + '/' + prefix + 'item/10');
-      if (prefix === '#/pocket/') {
-        await page.reload();
-        await page.locator('.pk-protected').first().waitFor();
-      }
+    // Enter each view on a fresh navigation. Pocket selects its router at boot.
+    for (const view of ['full', 'pocket']) {
+      const route = view === 'pocket' ? '#/pocket/item/10' : '#/item/10';
+      await page.goto(base + '/?fixture=' + view + route);
+      if (view === 'pocket') await page.locator('.pk-protected').first().waitFor();
       const reveal = page.locator('.reveal-details');
       await reveal.first().waitFor();
       assert.equal(await reveal.count(), 2);
@@ -106,5 +119,8 @@ async function check(engine, width) {
 }
 
 for (const engine of [chromium, firefox]) {
-  for (const width of [375, 1440]) await check(engine, width);
+  for (const width of [375, 1440]) {
+    try { await check(engine, width); }
+    catch (err) { console.error(engine.name(), width, err); process.exitCode = 1; }
+  }
 }
