@@ -3,7 +3,6 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { prefs } from '../static/js/prefs.js';
-import { savedPresentation } from '../static/js/offline-library.js';
 
 // Inspect the first render, including tooltips, accessible names and image URLs.
 class Element {
@@ -41,8 +40,6 @@ test('only an explicit watched flag lifts protection for this account', async ()
   assert.match(spoilers.episodeLabel({ ...episode, userData: { played: true } }), leaks);
   const daily = { ...episode, premiere: '2025-03-05', season: 2025, episode: 305 };
   assert.equal(spoilers.episodeLabel(daily), ui.fmtAirDate(daily.premiere));
-  assert.doesNotMatch(JSON.stringify(savedPresentation(daily, true)), leaks);
-  assert.equal(savedPresentation(episode, false), episode);
   await prefs.connect(2, {}, assert.fail, assert.fail);
   assert.match(spoilers.episodeLabel(episode), leaks);
 });
@@ -70,7 +67,7 @@ test('cards, Pocket and season rows hide details until a local reveal', async ()
   const entry = episodeRow(structuredClone(episode), null, '/items/10/image/backdrop');
   assert.match(JSON.stringify(entry), /items\/10\/image\/backdrop/);
   const neighbor = episodeRow(episode);
-  for (const node of [landCard(episode), landCard(episode, { episodeFirst: true }), row(episode), entry]) {
+  for (const node of [landCard(episode), landCard(episode, { episodeFirst: true, image: { src: '/items/42/image' } }), row(episode), entry]) {
     assert.doesNotMatch(JSON.stringify(node), leaks);
     assert.match(JSON.stringify(node), /S2 E5–6/);
   }

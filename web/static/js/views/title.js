@@ -56,9 +56,8 @@ export function extrasRow(it, extras) {
 }
 
 export async function itemView(ctx, id) {
-  // How it plays here is asked for alongside the title, so the verdict is
-  // there when the page first draws: arriving later, it moved the Play row.
-  const { data, compat } = titleRequests(id, ctx.signal);
+  // Start both requests together. Only details are needed to render.
+  const { data, compat } = titleRequests(id, ctx);
   compat.catch(() => {});
   const d = await data;
   const it = d.item;
@@ -67,9 +66,7 @@ export async function itemView(ctx, id) {
     return h('div');
   }
   if (it.kind === 'show') return showView(ctx, d);
-  // A slow verdict doesn't hold the page up for long; it fills in later.
-  const early = await Promise.race([compat.catch(() => null), new Promise((r) => setTimeout(r, 800))]);
-  return mediaView(ctx, d, compat, early);
+  return mediaView(ctx, d, compat);
 }
 
 /** @param {Item} it */
@@ -290,7 +287,7 @@ export function retryWhileFetching(ctx, it) {
   refreshLater(ctx, 8000, () => { metaRetried = it.id; });
 }
 
-function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
+function mediaView(ctx, d, compatReq, revealed = false) {
   const hidden = !revealed && protectedEpisode(d.item);
   const it = d.item;
   const isEp = it.kind === 'episode';
@@ -309,7 +306,7 @@ function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
   // Play plays the version last chosen on this device (see versions.js).
   const files = orderFiles(d.files || []);
   const file = files.length ? chosenFile(it.id, files) : null;
-  const compat = file ? compatBadge(file.id, compatReq, compatNow) : null;
+  const compat = file ? compatBadge(file.id, compatReq, null) : null;
   const info = [];
   if (isEp && d.show) {
     info.push(h('a', { class: 'kicker', href: `#/item/${d.show.id}?season=${it.parentId}` }, `${d.show.title} · Season ${it.season}`));
@@ -318,10 +315,14 @@ function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
   info.push(facts(it, [
     isEp && !hidden && !datedEpisode(it) ? h('span', null, fmtEpisode(it)) : null, // a dated one's code is its air date, already shown
     file && !file.unreadable ? h('span', { class: 'pill' }, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
-    compat?.pill,
     file?.cached ? h('span', { class: 'pill', title: 'Plays from the SSD cache' }, 'SSD') : null,
     d.segments?.find((s) => s.kind === 'intro') ? h('span', { class: 'pill pill-ic', title: 'Intro detected' }, h('span', { 'aria-hidden': 'true', html: icons.check }), 'Intro') : null,
     d.segments?.find((s) => s.kind === 'credits') ? h('span', { class: 'pill pill-ic', title: 'End credits detected' }, h('span', { 'aria-hidden': 'true', html: icons.check }), 'Credits') : null,
+    // Size the final slot with the longest verdict. A late response must
+    // never wrap the facts onto a new line and move Play under the pointer.
+    compat ? h('span', { class: 'title-compat' },
+      h('button', { class: 'pill play-tier', type: 'button', disabled: true, 'aria-hidden': 'true' }, TIERS.browser.label),
+      compat.pill) : null,
   ]));
   if (it.genres?.length) info.push(genreLinks(it));
   if (d.collection) info.push(h('p', { class: 'collection-link' }, 'Part of ', h('a', { href: `#/collection/${d.collection.id}` }, d.collection.name)));
@@ -331,7 +332,7 @@ function mediaView(ctx, d, compatReq, compatNow, revealed = false) {
   info.push(h('div', { class: 'actions' },
     file && !file.unreadable ? playButtons(it) : null,
     hidden ? revealButton(fmtEpisode(it), () => {
-      const next = mediaView(ctx, d, compatReq, compatNow, true);
+      const next = mediaView(ctx, d, compatReq, true);
       view.replaceWith(next);
       next.querySelector('h1').tabIndex = -1;
       next.querySelector('h1').focus({ preventScroll: true });

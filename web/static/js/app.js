@@ -3,15 +3,14 @@ import { prefs } from './prefs.js';
 import { h, clear, icons, toast, spinner, popupMenu, closePopupMenu, confirmDialog, emptyState, loadStyle, debounce } from './ui.js';
 import { compatRequest } from './caps.js';
 import { titlePrefetch } from './title-prefetch.js';
-import { api } from './api.js';
-import { offlineAccount, offlineSettings } from './offline-sync.js';
+import { api, clearPreviousLibrary } from './api.js';
 import { installRecovery } from './recovery.js';
 import { opensPocket } from './play-links.js';
 import { connectionButton } from './connection.js';
 import { openPlayer, isPlayerOpen, closePlayer, warmPlayer } from './player-loader.js';
 import { installShortcuts, showShortcuts, MOD } from './shortcuts.js';
 import { transition, prepareMorph, morphPending, ink } from './motion.js';
-import { homeHistory } from './home-history.js';
+import { viewHistory } from './view-history.js';
 import { homeView } from './views/home.js';
 import { libraryView, earlyItemsPath } from './views/library.js';
 import { myListView, collectionView, personView } from './views/lists.js';
@@ -56,7 +55,9 @@ installShortcuts({
 window.addEventListener('lex:unauthorized', () => {
   if (!state.me) return;
   titles.clear();
-  home.clear();
+  routeAbort?.abort();
+  snapshots.clear();
+  early.clear();
   state.me = null;
   routeToken++; // invalidates the current view, so its pollers and pending loads stop
   leaveGuard = null;
@@ -103,20 +104,21 @@ export function takeEarly(path, signal) {
   return api(path, { signal });
 }
 
-export function titleRequests(id, signal) {
+export function titleRequests(id, ctx) {
+  const { signal } = ctx;
   const path = '/api/items/' + id;
   const body = compatRequest();
-  const hit = titles.take(path, signal, body);
+  const hit = ctx.refreshed ? null : titles.take(path, signal, body);
   const details = () => takeEarly(path, signal);
   const verdict = () => api(path + '/compat', { method: 'POST', body, signal });
   return {
-    data: hit ? hit.result.then(value => {
+    data: ctx.load(path, () => hit ? hit.result.then(value => {
       // Recheck a cached watched flag before letting it expose details.
       // Compatibility and safe metadata can still come from the prefetch.
       if (prefs.get('hideSpoilers') && [value?.item, value?.prev, value?.next, value?.nextEpisode]
         .some(it => it?.kind === 'episode' && it.userData?.played)) return details();
       return value ?? details();
-    }) : details(),
+    }) : details()),
     compat: hit?.compat ? hit.compat.then(value => value ?? verdict()) : verdict(),
   };
 }
@@ -131,6 +133,7 @@ function earlyViewPath() {
 }
 
 function signedIn(me) {
+  clearPreviousLibrary(me.user.id);
   state.me = me.user;
   state.caps = me.caps || {};
   prefs.connect(me.user.id, me.prefs,
@@ -233,7 +236,6 @@ async function startPocket() {
 }
 
 async function startApp() {
-  offlineAccount(state.me.id);
   history.scrollRestoration = 'manual';
   // Phones open Pocket instead of the home page, unless they chose the full
   // app; anything else opens it only after choosing it from the user menu.
@@ -458,7 +460,6 @@ function userMenu(anchor) {
   ];
   if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
   if (installPrompt) items.push({ label: 'Install app', icon: 'download', onClick: async () => { const p = installPrompt; installPrompt = null; await p.prompt(); } });
-  items.push({ label: 'Offline browsing', icon: 'download', onClick: offlineSettings });
   items.push({ label: 'Phone view', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
   // Phones have no keyboard; iPads with one (or a trackpad) keep the entry.
   if (matchMedia('(any-pointer: fine)').matches) items.push({ label: 'Keyboard shortcuts', icon: 'keyboard', onClick: showShortcuts });
@@ -515,7 +516,7 @@ let leaveShown = () => {};
 // cancelled leave guard can return to the entry it left instead of
 // rewriting the one it moved to.
 let histIdx = -1;
-const home = homeHistory();
+const snapshots = viewHistory();
 
 // replaceHash records in-page state in the address (e.g. the season tabs)
 // without routing. Use it instead of history.replaceState, so the entry
@@ -531,11 +532,11 @@ export function replaceHash(hash) {
 // scroll saved in the history entry (Back/Forward) or starts at the top, and
 // moves focus to the new page's h1. soft re-renders in place: no spinner,
 // same scroll and shelf positions, focus back on the same data-focus-key.
-// Views get ctx = { token, query, restore, isCurrent(), onLeave(fn) }; onLeave
+// ctx.load opts a JSON request into Back/Forward restoration. ctx.onLeave
 // registers a cleanup (timers, listeners) run once the view is replaced or
 // abandoned. restore is the saved
 // { y, shelves, loaded } (or null) so a view can load enough to reach it.
-export async function route({ soft = false } = {}) {
+export async function route({ soft = false, refreshed = null } = {}) {
   if (!state.me) return;
   closePopupMenu();
   if (!soft && leaveGuard?.()) {
@@ -571,7 +572,7 @@ export async function route({ soft = false } = {}) {
     }
   }
   leaveGuard = null;
-  const goingBack = !soft && history.state?.idx < histIdx;
+  const restoring = !soft && typeof history.state?.idx === 'number' && history.state.idx !== histIdx;
   if (!soft) {
     const st = history.state;
     if (typeof st?.idx === 'number') histIdx = st.idx;
@@ -584,6 +585,7 @@ export async function route({ soft = false } = {}) {
   leavingSearch = false;
   const { parts, query } = parseHash();
   const [section, id] = parts;
+  if (lastSection === 'search' && section !== 'item') titles.clear();
   // Refining a search keeps the old results up until the new ones arrive.
   soft ||= section === 'search' && lastSection === 'search' && shownHash !== null;
   lastHash = location.hash;
@@ -600,7 +602,26 @@ export async function route({ soft = false } = {}) {
   pendingFocusKey = null;
   /** @type {(() => void)[]} */
   const cleanups = [];
-  const ctx = { token, query, restore, signal: ac.signal, isCurrent: () => token === routeToken, onLeave: (/** @type {() => void} */ fn) => { cleanups.push(fn); } };
+  const lifecycle = { signal: ac.signal, isCurrent: () => token === routeToken };
+  const visit = snapshots.visit(histIdx, restoring, lifecycle, fresh => {
+    refreshLater(ctx, 350, undefined, () => {
+      // Don't overwrite a new query during the input debounce.
+      if (section === 'search' && searchInput.value.trim() !== query.get('q')) return;
+      return route({ soft: true, refreshed: fresh });
+    });
+  });
+  const ctx = {
+    ...lifecycle, token, query, restore, refreshed: !!refreshed,
+    hasSnapshot: path => refreshed?.has(path) || visit.has(path),
+    load(path, request = () => takeEarly(path, ac.signal)) {
+      // Keep expanded groups on Back, but recheck watch state before showing spoilers.
+      if (!refreshed?.has(path)) return visit.load(path, request, { freshOnly: prefs.get('hideSpoilers') });
+      const data = refreshed.get(path);
+      refreshed.delete(path);
+      return visit.load(path, async () => data);
+    },
+    onLeave: (/** @type {() => void} */ fn) => { cleanups.push(fn); },
+  };
   const leave = () => { for (const fn of cleanups.splice(0)) try { fn(); } catch {} };
   // A view can stay up while the next one loads (Settings keeps its side
   // column and dims its page) instead of being swapped for a spinner.
@@ -628,13 +649,7 @@ export async function route({ soft = false } = {}) {
   }
   async function render() {
     switch (section) {
-      case undefined: {
-        // Never paint a stale watched episode while Home revalidates.
-        const data = await home.load(histIdx, goingBack && !prefs.get('hideSpoilers'), ctx,
-          () => takeEarly('/api/home', ctx.signal),
-          fresh => refreshLater(ctx, 350, () => early.set('/api/home', Promise.resolve(fresh))));
-        return homeView(ctx, data);
-      }
+      case undefined: return homeView(ctx, await ctx.load('/api/home'));
       case 'library': return libraryView(ctx, +id);
       case 'item': return itemView(ctx, +id);
       case 'search': return searchView(ctx, query.get('q') || '');
@@ -778,14 +793,14 @@ export function refreshSoft() { return route({ soft: true }); }
 // only once nothing is open over it: a re-render closes the open menu and
 // leaves a dialog's opener detached. onRefresh runs just before.
 // It waits while the tab is hidden, and is dropped with the view.
-export function refreshLater(ctx, ms, onRefresh) {
+export function refreshLater(ctx, ms, onRefresh, refresh = refreshSoft) {
   let timer = 0;
   const tick = () => {
     if (!ctx.isCurrent()) return;
     if (document.hidden) { document.addEventListener('visibilitychange', tick, { once: true }); return; }
     if (isPlayerOpen() || document.querySelector('dialog[open], .menu.popup')) { timer = setTimeout(tick, 1000); return; }
     onRefresh?.();
-    refreshSoft();
+    refresh();
   };
   timer = setTimeout(tick, ms);
   ctx.onLeave?.(() => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); });

@@ -122,11 +122,6 @@ function flush(session) {
   return session.saving;
 }
 
-// The offline shell starts without /api/me or the app bundle.
-function syncOfflinePreference() {
-  try { localStorage.setItem(deviceKey('lex.hideSpoilers'), String(cache.hideSpoilers)); } catch {}
-}
-
 export const prefs = {
   // Called on both sign-in and reload. The first account to use an old
   // browser inherits its local settings. Existing account choices win.
@@ -145,7 +140,6 @@ export const prefs = {
     }
     current = { id, key, pending, save, failed, saving: null };
     cache = { ...DEFAULTS, ...device, ...account, ...pending };
-    syncOfflinePreference();
     if (Object.keys(legacy).length && persist(current, (local, queued) => {
       Object.assign(local, device);
       Object.assign(queued, pending);
@@ -170,7 +164,6 @@ export const prefs = {
   set(k, v) {
     cache[k] = v;
     if (!current) return Promise.resolve(false);
-    if (k === 'hideSpoilers') syncOfflinePreference();
     if (shared.has(k)) {
       current.pending[k] = v;
       persist(current, (_, pending) => { pending[k] = v; });
@@ -181,7 +174,6 @@ export const prefs = {
   reset() {
     cache = { ...DEFAULTS };
     if (!current) return Promise.resolve(false);
-    syncOfflinePreference();
     current.pending = personal(DEFAULTS);
     persist(current, (device, pending) => {
       for (const k of Object.keys(device)) delete device[k];

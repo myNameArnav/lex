@@ -5,7 +5,6 @@ import { episodeArt, protectedEpisode, spoilerControl, revealButton, episodeLabe
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
 import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, datedEpisode, fmtAirDate, timeLeft, plural, debounce } from '../ui.js';
-import { offlineSettings } from '../offline-sync.js';
 import { connectionButton } from '../connection.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
 import { transition } from '../motion.js';
@@ -175,7 +174,6 @@ async function homeView() {
     ...home.rows.filter((r) => r.id.startsWith('lib-')).map((r) => section(r.title.replace('Recently Added in ', 'New in '), r.items.filter(Boolean).slice(0, 8))),
   ].filter(Boolean));
   if (out.childElementCount === 2) out.append(emptyState({ level: 'h2', title: 'Nothing here yet', text: 'Add a library in the full app.' }));
-  out.append(h('button', { class: 'pk-chip', type: 'button', onclick: offlineSettings }, 'Offline browsing'));
   return out;
 }
 

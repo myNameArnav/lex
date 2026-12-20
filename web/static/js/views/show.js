@@ -73,7 +73,7 @@ export async function showView(ctx, d) {
   /** @type {GuideEpisode[]} */
   let missing = [];
   const missingP = prefs.get('showMissing') && it.metaStatus === 1
-    ? api(`/api/items/${it.id}/missing`).then((r) => { missing = r.episodes || []; }, () => {})
+    ? ctx.load(`/api/items/${it.id}/missing`).then((r) => { missing = r.episodes || []; }, () => {})
     : Promise.resolve();
   const summary = h('p', { class: 'missing-summary muted small', hidden: true });
 
@@ -181,7 +181,7 @@ export async function showView(ctx, d) {
     else clear(list).appendChild(spinner());
     list.setAttribute('aria-busy', 'true');
     try {
-      const [eps] = await Promise.all([api(`/api/items/${s.id}/children`), missingP]);
+      const [eps] = await Promise.all([ctx.load(`/api/items/${s.id}/children`), missingP]);
       if (active !== s || !ctx.isCurrent()) return;
       clearTimeout(spin);
       list.classList.remove('stale');
@@ -244,7 +244,7 @@ export function seasonEpisodes(ctx, it, onCurrentChange, backdrop = '') {
   const list = h('div', { class: 'episodes', role: 'region', 'aria-label': `Season ${it.season} episodes`, 'aria-busy': 'true' }, spinner());
   const sec = h('section', { class: 'page season-eps', style: { paddingTop: 0 } },
     h('h2', { class: 'section-title' }, it.season ? `Season ${it.season}` : 'Specials'), list);
-  api(`/api/items/${it.parentId}/children`).then((eps) => {
+  ctx.load(`/api/items/${it.parentId}/children`).then((eps) => {
     if (!ctx.isCurrent()) return;
     if (eps.length < 2) { sec.remove(); return; }
     clear(list).append(...eps.map((e) => {
