@@ -131,9 +131,11 @@ the same `-data` path.
 
 ### First login
 
-The installer defaults to port 8420. If busy, it offers the first available
-port through 8519. Declining or running without a terminal during a conflict
-stops installation. Use the accepted port in place of 8420 below.
+For a managed install, press Enter to use **8240** or type a port from
+1024 to 65535. If the port is busy, enter another one. Without a terminal,
+installation stops if 8240 is busy. Updates preserve your configured port.
+Use your chosen port in place of 8420 in the examples below. Portable and
+container installs still default to 8420.
 
 Open <http://localhost:8420> on the server. For a headless server, forward
 the port from your computer with `ssh -L 8420:127.0.0.1:8420 user@server`

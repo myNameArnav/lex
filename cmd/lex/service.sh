@@ -29,20 +29,6 @@ if [[ $action == install ]]; then
     elif id lex >/dev/null 2>&1 || getent group lex >/dev/null; then
         die "Existing lex user or group. Use the manual service instructions."
     fi
-    if [[ $port != 8420 ]]; then
-        echo "Port 8420 is already in use." >&2
-        # The bootstrap script may be piped into bash.
-        if ! { exec 3<>/dev/tty; } 2>/dev/null; then
-            die "Run interactively to choose port $port or free port 8420 and retry."
-        fi
-        printf 'Use port %s instead? [Y/n] ' "$port" >&3
-        read -r answer <&3 || die "Installation cancelled."
-        exec 3>&-
-        case ${answer,,} in
-            ''|y|yes) ;;
-            *) die "Installation cancelled." ;;
-        esac
-    fi
     mkdir -p /opt /usr/local/bin
     mkdir "$root"
 else

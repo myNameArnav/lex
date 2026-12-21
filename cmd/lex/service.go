@@ -1,15 +1,19 @@
 package main
 
 import (
+	"bufio"
 	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
+	"golang.org/x/term"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -142,9 +146,18 @@ func runCommand(args []string) error {
 		}
 		dir = filepath.Join(tmp, "lex")
 	}
-	port := 8420
+	port := defaultInstallPort
 	if action == "install" {
-		port, err = installPort(port, net.Listen)
+		// The bootstrap may be piped into bash. Never read answers from the script.
+		var input io.Reader
+		output := io.Writer(os.Stderr)
+		if term.IsTerminal(int(os.Stdout.Fd())) {
+			if tty, openErr := os.OpenFile("/dev/tty", os.O_RDWR, 0); openErr == nil {
+				defer tty.Close()
+				input, output = tty, tty
+			}
+		}
+		port, err = installPort(input, output, net.Listen)
 		if err != nil {
 			return err
 		}
@@ -189,11 +202,39 @@ func serviceControl(action string) error {
 	return cmd.Run()
 }
 
+const defaultInstallPort = 8240
+
 // Probe the same loopback address as the managed unit before installing files.
-func installPort(first int, listen func(string, string) (net.Listener, error)) (int, error) {
-	for port := first; port < first+100; port++ {
+func installPort(input io.Reader, output io.Writer, listen func(string, string) (net.Listener, error)) (int, error) {
+	var scanner *bufio.Scanner
+	if input != nil {
+		scanner = bufio.NewScanner(input)
+	}
+	for {
+		port := defaultInstallPort
+		if scanner != nil {
+			fmt.Fprintf(output, "Lex HTTP port [%d]: ", defaultInstallPort)
+			if !scanner.Scan() {
+				if err := scanner.Err(); err != nil {
+					return 0, err
+				}
+				return 0, errors.New("installation cancelled")
+			}
+			if raw := strings.TrimSpace(scanner.Text()); raw != "" {
+				n, err := strconv.ParseUint(raw, 10, 16)
+				if err != nil || n < 1024 {
+					fmt.Fprintln(output, "Enter a port from 1024 to 65535.")
+					continue
+				}
+				port = int(n)
+			}
+		}
 		l, err := listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if errors.Is(err, unix.EADDRINUSE) {
+			if scanner == nil {
+				return 0, fmt.Errorf("port %d is in use. Run interactively to choose another port", port)
+			}
+			fmt.Fprintf(output, "Port %d is in use. Choose another port.\n", port)
 			continue
 		}
 		if err != nil {
@@ -201,5 +242,4 @@ func installPort(first int, listen func(string, string) (net.Listener, error)) (
 		}
 		return port, l.Close()
 	}
-	return 0, fmt.Errorf("all Lex ports %d–%d are in use", first, first+99)
 }
