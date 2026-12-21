@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -137,4 +138,45 @@ func downloadUpdate(dir, target, current, tag string, get fetchFunc, key []byte)
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	cmd.Stderr = os.Stderr
 	return tag, cmd.Run()
+}
+
+const updateSocket = "/run/lex-update.sock"
+
+func updateMode() string {
+	exe, err := os.Executable()
+	current, resolveErr := filepath.EvalSymlinks("/opt/lex/current/lex")
+	if err != nil || resolveErr != nil || exe != current {
+		return "manual"
+	}
+	if _, err := os.Stat("/opt/lex/managed"); err != nil {
+		return "manual"
+	}
+	if info, err := os.Stat(updateSocket); err == nil && info.Mode()&os.ModeSocket != 0 {
+		return "enabled"
+	}
+	return "managed"
+}
+
+func requestUpdate(tag string) error {
+	return sendUpdate(updateSocket, tag)
+}
+
+func sendUpdate(socket, tag string) error {
+	c, err := net.DialTimeout("unix", socket, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.SetDeadline(time.Now().Add(21 * time.Minute)); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(c, tag); err != nil {
+		return err
+	}
+	if err := c.(*net.UnixConn).CloseWrite(); err != nil {
+		return err
+	}
+	var b [1]byte
+	_, err = c.Read(b[:])
+	return err
 }

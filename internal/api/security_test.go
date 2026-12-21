@@ -58,6 +58,8 @@ func TestAPIAuthenticationAndCSRF(t *testing.T) {
 		{name: "query token rejected", method: "GET", path: "/api/me?token=" + adminToken, want: 401},
 		{name: "cookie authenticated", method: "GET", path: "/api/me", token: adminToken, want: 200},
 		{name: "viewer cannot restart", method: "POST", path: "/api/admin/restart", token: viewerToken, origin: "http://lex.test", fetchSite: "same-origin", want: 403},
+		{name: "viewer cannot check updates", method: "POST", path: "/api/admin/update/check", token: viewerToken, origin: "http://lex.test", fetchSite: "same-origin", want: 403},
+		{name: "viewer cannot install updates", method: "POST", path: "/api/admin/update", token: viewerToken, origin: "http://lex.test", fetchSite: "same-origin", want: 403},
 		{name: "admin protected", method: "GET", path: "/api/admin/config", token: viewerToken, want: 403},
 		{name: "cross site prefs", method: "PUT", path: "/api/me/prefs", token: adminToken, origin: "https://example.org", fetchSite: "cross-site", want: 403},
 		{name: "cross origin without fetch metadata", method: "PUT", path: "/api/me/prefs", token: adminToken, origin: "https://example.org", want: 403},

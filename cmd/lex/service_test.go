@@ -11,10 +11,12 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDownloadUpdate(t *testing.T) {
@@ -118,5 +120,38 @@ func TestDoctorData(t *testing.T) {
 	}
 	if err := checkData(dir); err == nil || !strings.Contains(err.Error(), "expected a directory") {
 		t.Fatalf("file accepted as library: %v", err)
+	}
+}
+
+func TestUpdateSocketHandoff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "update.sock")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	l.SetDeadline(deadline)
+	done := make(chan error, 1)
+	go func() { done <- sendUpdate(path, "v1.2.3") }()
+	c, err := l.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(deadline)
+	b, err := io.ReadAll(c)
+	if err != nil || string(b) != "v1.2.3" {
+		t.Fatalf("request %q: %v", b, err)
+	}
+	// A failed worker exits while the requesting server is still alive.
+	c.Close()
+	select {
+	case err := <-done:
+		if err != io.EOF {
+			t.Fatalf("worker exit: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("missed worker exit")
 	}
 }

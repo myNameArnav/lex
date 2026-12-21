@@ -893,6 +893,12 @@ func (s *Server) probeFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) restartServer(w http.ResponseWriter, r *http.Request) {
+	s.Updates.mu.Lock()
+	defer s.Updates.mu.Unlock()
+	if s.Updates.running {
+		writeErr(w, 409, "An update is in progress.")
+		return
+	}
 	if s.Restart == nil {
 		writeErr(w, 503, "Restart unavailable on this server")
 		return

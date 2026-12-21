@@ -218,7 +218,7 @@ const INDEX = {
     ['Cached files', 'clear cache remove', []],
   ],
   server: [
-    ['General', '', [['Server name', 'title name branding'], ['Restart server', 'restart lex reboot']]],
+    ['General', '', [['Server name', 'title name branding'], ['Server updates', 'check for updates update server version upgrade'], ['Restart server', 'restart lex reboot']]],
     ['Playback history', 'stats', [['Keep history for (days)', 'retention delete history stats']]],
   ],
   users: [

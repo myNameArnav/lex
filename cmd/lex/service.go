@@ -38,6 +38,7 @@ Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
 Choose LAN access during interactive setup or keep Lex on localhost. A reinstall reuses retained data.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
+sudo lex update --enable-web | --disable-web controls updates from Settings.
 Check without downloading a bundle, or install a newer stable version.
 Download and verify the latest stable release for this installation.
 An active service restarts, interrupting playback. Back up /var/lib/lex first.
@@ -71,6 +72,21 @@ func runCommand(args []string) error {
 		return nil
 	}
 	requested := ""
+	if action == "update" && len(args) == 2 {
+		switch args[1] {
+		case "--enable-web", "--disable-web":
+			action = strings.TrimPrefix(args[1], "--")
+			args = []string{action}
+		case "--from-socket":
+			// The socket can request only a newer stable tag. Reuse all CLI
+			// checks, including the install lock and signature verification.
+			b, err := io.ReadAll(io.LimitReader(os.Stdin, 65))
+			if err != nil || len(b) > 64 || !validTag(string(b)) {
+				return fmt.Errorf("invalid update request")
+			}
+			args = []string{"update", "--version", string(b)}
+		}
+	}
 	if action == "update" && len(args) == 2 && args[1] == "--check" {
 		tag, err := latestRelease(fetchRelease)
 		if err != nil {

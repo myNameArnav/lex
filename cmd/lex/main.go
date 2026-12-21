@@ -226,6 +226,7 @@ Server and maintenance flags:`)
 	})
 
 	srv := &api.Server{
+		Updates: api.Updates{Latest: func() (string, error) { return latestRelease(fetchRelease) }, Mode: updateMode, Install: requestUpdate},
 		Version: version, DataDir: abs, St: st, Log: log, Scanner: scanner, Agent: agent, Images: images,
 		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, Quiet: gate, HLS: hls,
 		ListenAddr: *addr, Watch: watcher,
