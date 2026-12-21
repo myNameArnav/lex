@@ -41,6 +41,9 @@ import (
 )
 
 type Server struct {
+	Restart     chan struct{} // closed on an admin restart request
+	restartOnce sync.Once
+
 	Version    string
 	DataDir    string
 	St         *store.Store
@@ -212,6 +215,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	a := func(h http.HandlerFunc) http.Handler { return s.auth(h, true) }
 	mux.Handle("GET /api/admin/config", a(s.getConfig))
 	mux.Handle("PUT /api/admin/config", a(s.putConfig))
+	mux.Handle("POST /api/admin/restart", a(s.restartServer))
+	mux.Handle("GET /api/admin/restart", a(s.restartStatus))
 	mux.Handle("GET /api/admin/info", a(s.adminInfo))
 	mux.Handle("POST /api/admin/arr/{app}/status", a(s.arrStatus))
 	mux.Handle("POST /api/admin/arr/{app}/connect", a(s.arrConnect))

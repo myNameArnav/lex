@@ -100,10 +100,29 @@ export function arrPage() {
   });
 }
 
+function restartButton() {
+  const btn = h('button', { class: 'btn', type: 'button' }, 'Restart server');
+  btn.onclick = async () => {
+    if (!await confirmDialog('Restarting Lex stops playback for everyone and interrupts background jobs.', 'Restart', true, 'Restart server?')) return;
+    await run(btn, async () => {
+      await api('/api/admin/restart', { method: 'POST', body: {} });
+      const deadline = Date.now() + 60000;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        try {
+          if ((await api('/api/admin/restart', { timeout: 3000 })).ready) return;
+        } catch { /* The listener is offline during restart. */ }
+      }
+      throw new Error('Could not confirm the restart. Check the Lex server logs.');
+    }, 'Lex restarted', { busyLabel: 'Restarting…' });
+  };
+  return h('div', { class: 'field' }, btn);
+}
+
 export function generalSection() {
   return configForm(({ num, text }) => [
     h('div', { class: 'form-section' }, h('h2', null, 'General'),
-      field('Server name', text('serverName'))),
+      field('Server name', text('serverName')), restartButton()),
     h('div', { class: 'form-section' }, h('h2', null, 'Playback history'),
       field('Keep history for (days)', num('historyRetentionDays', { min: 0, max: 36500 }), '0 keeps it forever. Older plays are deleted hourly, and the Playback dashboard only covers what is kept.')),
   ]);

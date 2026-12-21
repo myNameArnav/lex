@@ -446,3 +446,28 @@ func TestMyDevices(t *testing.T) {
 		t.Fatal("another user's session was signed out")
 	}
 }
+
+func TestAdminRestart(t *testing.T) {
+	s, h := securityServer(t)
+	admin, err := s.St.CreateInitialAdmin("admin", "test-password-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := s.St.CreateToken(admin.ID, "Test", "127.0.0.1")
+	s.Restart = make(chan struct{})
+	const path = "/api/admin/restart"
+	checkReady := func(want bool) {
+		t.Helper()
+		w := adminRequest(t, h, token, "GET", path, "")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"ready":`+strconv.FormatBool(want)) {
+			t.Fatalf("ready=%v: %d %s", want, w.Code, w.Body.String())
+		}
+	}
+	checkReady(true)
+	for i := 0; i < 2; i++ {
+		if w := adminRequest(t, h, token, "POST", path, "{}"); w.Code != 200 {
+			t.Fatalf("restart: %d %s", w.Code, w.Body.String())
+		}
+		checkReady(false)
+	}
+}
