@@ -548,6 +548,10 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 		if err != nil {
 			return nil
 		}
+		if d.Gate.Constrained() || !d.CanRun(ep.file) || !d.quietOK() {
+			release()
+			continue
+		}
 		// Resolved now: the file may have reached the SSD cache meanwhile.
 		path := d.Path(ep.file)
 		args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, proc.ProgressArgs...)
@@ -595,7 +599,7 @@ var pollEvery = 20 * time.Second
 
 // waitTurn waits until f may be read (see store.Source.CanRun); false if ctx ended.
 func (d *Detector) waitTurn(ctx context.Context, f *store.File) bool {
-	for !d.CanRun(f) {
+	for d.Gate.Constrained() || !d.CanRun(f) {
 		d.setPaused(true)
 		select {
 		case <-ctx.Done():

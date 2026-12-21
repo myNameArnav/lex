@@ -12,11 +12,17 @@ import (
 )
 
 type recorder struct {
-	mu  sync.Mutex
-	ids []int64
+	mu     sync.Mutex
+	ids    []int64
+	folder string
 }
 
-func (r *recorder) add(id int64) { r.mu.Lock(); r.ids = append(r.ids, id); r.mu.Unlock() }
+func (r *recorder) add(id int64, folder string) {
+	r.mu.Lock()
+	r.ids = append(r.ids, id)
+	r.folder = folder
+	r.mu.Unlock()
+}
 func (r *recorder) take() []int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -72,6 +78,13 @@ func TestWatchLibraryFolders(t *testing.T) {
 	r.wait(t, false)
 	os.Rename(part, filepath.Join(season, "Show S01E01.mkv"))
 	r.wait(t, true)
+
+	r.mu.Lock()
+	got := r.folder
+	r.mu.Unlock()
+	if got != filepath.Join(root, "Show") {
+		t.Fatalf("import requested folder %q", got)
+	}
 
 	// Sidecars don't scan; a new folder is watched, along with what's in it.
 	os.WriteFile(filepath.Join(season, "Show S01E01.en.srt"), []byte("x"), 0o644)

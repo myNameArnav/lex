@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,4 +67,57 @@ func (s *Server) ArrWebhooksConnected(ctx context.Context) bool {
 	}
 	webhookState.key, webhookState.checked, webhookState.ok = key, time.Now(), ok
 	return ok
+}
+
+type scanEvent struct {
+	EventType string `json:"eventType"`
+	Movie     struct {
+		FolderPath string `json:"folderPath"`
+	} `json:"movie"`
+	Series struct {
+		Path string `json:"path"`
+	} `json:"series"`
+}
+
+// Only narrow unambiguous imports. Different container mounts, nested
+// libraries, renames and older payloads retain full reconciliation.
+func (s *Server) importScope(ev scanEvent) (int64, string) {
+	if ev.EventType != "Download" {
+		return 0, ""
+	}
+	folder := ev.Movie.FolderPath
+	if folder == "" {
+		folder = ev.Series.Path
+	} else if ev.Series.Path != "" {
+		return 0, ""
+	}
+	if !filepath.IsAbs(folder) {
+		return 0, ""
+	}
+	folder = filepath.Clean(folder)
+	libs, err := s.St.Libraries()
+	if err != nil {
+		return 0, ""
+	}
+	var id int64
+	for _, lib := range libs {
+		for _, root := range lib.Paths {
+			root = filepath.Clean(root)
+			if root == folder || strings.HasPrefix(root, folder+string(filepath.Separator)) {
+				return 0, ""
+			}
+			if filepath.Dir(folder) == root {
+				if id != 0 {
+					return 0, ""
+				}
+				id = lib.ID
+			} else if strings.HasPrefix(folder, root+string(filepath.Separator)) {
+				return 0, ""
+			}
+		}
+	}
+	if id == 0 {
+		return 0, ""
+	}
+	return id, folder
 }

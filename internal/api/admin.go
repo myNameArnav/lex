@@ -430,7 +430,7 @@ func (s *Server) scan(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
 	remux, tx := s.Sess.ActiveJobs()
-	writeJSON(w, map[string]any{"scan": s.Scanner.Status(), "metadata": s.Agent.Status(), "intro": s.Intro.Status(), "cache": s.Cache.Status(), "trickplay": s.Trick.Status(), "quiet": s.Quiet.Status(), "remuxJobs": remux, "transcodeJobs": tx})
+	writeJSON(w, map[string]any{"scan": s.Scanner.Status(), "metadata": s.Agent.Status(), "intro": s.Intro.Status(), "cache": s.Cache.Status(), "trickplay": s.Trick.Status(), "quiet": s.Quiet.Status(), "overloaded": s.Quiet.Constrained(), "remuxJobs": remux, "transcodeJobs": tx})
 }
 
 func (s *Server) refreshAllMetadata(w http.ResponseWriter, r *http.Request) {

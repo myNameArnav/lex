@@ -60,10 +60,13 @@ type Scanner struct {
 	// item's thumbnail) can be dropped.
 	OnFileChanged func(f *store.File)
 
-	run    sync.Mutex // one scan at a time
-	mu     sync.Mutex
-	status Status
-	queued bool
+	run          sync.Mutex // one scan at a time
+	mu           sync.Mutex
+	status       Status
+	queued       bool
+	queuedID     int64
+	queuedFolder string
+	lastFull     int64
 }
 
 func NewScanner(st *store.Store, ffprobe string, log *logx.Logger) *Scanner {
@@ -83,18 +86,40 @@ func (s *Scanner) update(fn func(*Status)) {
 }
 
 // Trigger starts a background scan. If one is running, another pass is queued.
-func (s *Scanner) Trigger(libID int64) {
+func (s *Scanner) Trigger(libID int64) { s.TriggerFolder(libID, "") }
+
+// TriggerFolder coalesces overlapping requests, widening the scope only
+// when the requests cover different folders or libraries.
+func (s *Scanner) TriggerFolder(libID int64, folder string) {
 	s.mu.Lock()
 	if s.status.Running {
+		if !s.queued {
+			s.queuedID, s.queuedFolder = libID, folder
+		} else if s.queuedID != libID {
+			s.queuedID, s.queuedFolder = 0, ""
+		} else if s.queuedFolder != folder {
+			s.queuedFolder = ""
+		}
 		s.queued = true
 		s.mu.Unlock()
 		return
 	}
+	s.status.Running = true
 	s.mu.Unlock()
-	go s.ScanAll(context.Background(), libID)
+	go s.scan(context.Background(), libID, folder)
 }
 
-func (s *Scanner) ScanAll(ctx context.Context, libID int64) {
+// LastFull excludes folder updates so a busy watcher cannot postpone
+// reconciliation of missed events indefinitely.
+func (s *Scanner) LastFull() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Unix(s.lastFull, 0)
+}
+
+func (s *Scanner) ScanAll(ctx context.Context, libID int64) { s.scan(ctx, libID, "") }
+
+func (s *Scanner) scan(ctx context.Context, libID int64, folder string) {
 	s.run.Lock()
 	defer s.run.Unlock()
 	for {
@@ -111,7 +136,7 @@ func (s *Scanner) ScanAll(ctx context.Context, libID int64) {
 				continue
 			}
 			s.update(func(st *Status) { st.Library = lib.Name })
-			if err := s.scanLibrary(ctx, lib); err != nil {
+			if err := s.scanFolder(ctx, lib, folder); err != nil {
 				s.log.Errorf("scan library %q: %v", lib.Name, err)
 				s.update(func(st *Status) { st.LastError = err.Error() })
 			}
@@ -120,22 +145,25 @@ func (s *Scanner) ScanAll(ctx context.Context, libID int64) {
 		s.log.Infof("scan finished in %s: found=%d added=%d changed=%d removed=%d", time.Since(start).Round(time.Millisecond), st.Found, st.Added, st.Changed, st.Removed)
 		s.probeAll(ctx)
 		s.update(func(st *Status) {
-			st.Running = false
 			st.Phase = "idle"
 			st.Current = ""
 			st.FinishedAt = time.Now().Unix()
+			if folder == "" && libID == 0 {
+				s.lastFull = st.FinishedAt
+			}
 		})
 		if s.OnDone != nil {
 			s.OnDone(s.Status().changed())
 		}
 		s.mu.Lock()
 		again := s.queued
+		s.status.Running = again
 		s.queued = false
+		libID, folder = s.queuedID, s.queuedFolder
 		s.mu.Unlock()
 		if !again {
 			return
 		}
-		libID = 0
 	}
 }
 
@@ -171,7 +199,32 @@ type target struct {
 }
 
 func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
-	existing, err := s.st.LibraryFiles(lib.ID)
+	return s.scanFolder(ctx, lib, "")
+}
+
+// Keep the original root for classification. Only descend into a direct
+// child of a current library root, never a stale watch or a symlink.
+func (s *Scanner) scanFolder(ctx context.Context, lib store.Library, folder string) error {
+	roots := lib.Paths
+	var existing []*store.File
+	var err error
+	if folder != "" {
+		valid := false
+		for _, root := range lib.Paths {
+			if filepath.Dir(folder) == filepath.Clean(root) && folder != filepath.Clean(root) {
+				fi, e := os.Lstat(folder)
+				valid = e == nil && fi.IsDir() && filepath.Clean(folder) == folder
+				break
+			}
+		}
+		if !valid {
+			return s.scanLibrary(ctx, lib)
+		}
+		roots = []string{folder}
+		existing, err = s.st.FolderFiles(lib.ID, folder)
+	} else {
+		existing, err = s.st.LibraryFiles(lib.ID)
+	}
 	if err != nil {
 		return err
 	}
@@ -186,17 +239,21 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 	// deleted — removing them would also drop watch progress and favorites.
 	var unreadableDirs []string
 	unreadable := map[string]bool{}
-	for _, root := range lib.Paths {
-		root = filepath.Clean(root)
-		fi, err := os.Stat(root)
+	for _, start := range roots {
+		start = filepath.Clean(start)
+		root := start
+		if folder != "" {
+			root = filepath.Dir(start)
+		}
+		fi, err := os.Stat(start)
 		if err != nil || !fi.IsDir() {
-			s.log.Warnf("library %q: path %s unavailable (%v); keeping existing items", lib.Name, root, err)
+			s.log.Warnf("library %q: path %s unavailable (%v); keeping existing items", lib.Name, start, err)
 			continue
 		}
 		n := 0
-		walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		walkErr := filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				if p == root {
+				if p == start {
 					return err
 				}
 				s.log.Warnf("scan: %s: %v", p, err)
@@ -209,6 +266,9 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 				}
 				unreadable[p] = true
 				return nil
+			}
+			if p == start && !d.IsDir() {
+				return fs.ErrInvalid
 			}
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -254,7 +314,7 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 			return nil
 		})
 		if walkErr != nil {
-			s.log.Warnf("library %q: walking %s failed: %v", lib.Name, root, walkErr)
+			s.log.Warnf("library %q: walking %s failed: %v", lib.Name, start, walkErr)
 			continue
 		}
 		// An empty root while we still have files there usually means an
@@ -262,22 +322,36 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 		if n == 0 {
 			had := false
 			for p := range byPath {
-				if strings.HasPrefix(p, root+string(filepath.Separator)) {
+				if strings.HasPrefix(p, start+string(filepath.Separator)) {
 					had = true
 					break
 				}
 			}
 			if had {
-				s.log.Warnf("library %q: %s is empty; assuming it is unmounted and keeping items", lib.Name, root)
+				s.log.Warnf("library %q: %s is empty; assuming it is unmounted and keeping items", lib.Name, start)
 				continue
 			}
 		}
-		okRoots[root] = true
+		okRoots[start] = true
+	}
+	// Never treat an unexpected disappearance as a deletion on the
+	// evidence of a single folder. A missed rename may have moved the
+	// file (and its watch history) anywhere in this library.
+	seen := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		seen[e.path] = true
+	}
+	if folder != "" && okRoots[folder] {
+		for _, f := range existing {
+			if f.Extra == "" && !seen[f.Path] && !unreadable[f.Path] && !underAny(f.Path, unreadableDirs) {
+				return s.scanLibrary(ctx, lib)
+			}
+		}
 	}
 	s.update(func(st *Status) { st.Found += len(entries) })
 	// A file can only be in one library: files another library (nested in
 	// this one's folders, or enclosing them) already has stay there.
-	others, err := s.st.OtherLibraryFiles(lib.ID, lib.Paths)
+	others, err := s.st.OtherLibraryFiles(lib.ID, roots)
 	if err != nil {
 		return err
 	}
@@ -287,10 +361,6 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 	oneMovie := movieFolders(entries)
 	hints := &hintCache{m: map[string]store.Hint{}}
 	cache := map[string]int64{}
-	seen := map[string]bool{}
-	for _, e := range entries {
-		seen[e.path] = true
-	}
 	// Files that vanished, keyed by size+mtime: a new file with the same key
 	// is the same file moved or renamed (e.g. by Sonarr/Radarr).
 	type fkey struct{ size, mtime int64 }
@@ -406,12 +476,18 @@ func (s *Scanner) scanLibrary(ctx context.Context, lib store.Library) error {
 			removed++
 		}
 	}
+	s.update(func(st *Status) { st.Removed += removed })
+	if folder != "" && removed == 0 && !s.Status().touched {
+		return nil
+	}
 	if n, err := s.st.PruneEmpty(lib.ID); err != nil {
 		return err
 	} else if n > 0 {
 		s.update(func(st *Status) { st.touched = true })
 	}
-	s.update(func(st *Status) { st.Removed += removed })
+	if folder != "" {
+		return nil
+	}
 	return s.st.SetLibraryScanned(lib.ID)
 }
 
@@ -917,17 +993,17 @@ func readNFO(p string, h *store.Hint) {
 // ---- probing ----
 
 func (s *Scanner) probeAll(ctx context.Context) {
-	files, err := s.st.FilesNeedingProbe()
+	total, err := s.st.ProbeCount()
 	if err != nil {
 		s.log.Errorf("probe: %v", err)
 		return
 	}
-	if len(files) == 0 {
+	if total == 0 {
 		return
 	}
 	workers := s.st.Config().ProbeWorkers
-	s.update(func(st *Status) { st.Phase = "probing"; st.ProbeTotal = len(files); st.ProbeDone = 0 })
-	s.log.Infof("probing %d files with %d worker(s)", len(files), workers)
+	s.update(func(st *Status) { st.Phase = "probing"; st.ProbeTotal = total; st.ProbeDone = 0 })
+	s.log.Infof("probing %d files with %d worker(s)", total, workers)
 	ch := make(chan *store.File)
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -939,7 +1015,7 @@ func (s *Scanner) probeAll(ctx context.Context) {
 				info, err := s.ProbeFile(ctx, f.Path)
 				if err != nil {
 					// Failures are retried later with a growing delay (see
-					// FilesNeedingProbe); shutting down isn't the file's fault.
+					// ProbePage); shutting down isn't the file's fault.
 					if ctx.Err() == nil {
 						s.log.Warnf("probe %s: %v", f.Path, err)
 						s.st.SaveProbe(f.ID, nil, err.Error())
@@ -954,11 +1030,26 @@ func (s *Scanner) probeAll(ctx context.Context) {
 			}
 		}()
 	}
-	for _, f := range files {
-		if ctx.Err() != nil {
+	const batch = 128
+	var before int64
+pages:
+	for ctx.Err() == nil {
+		files, err := s.st.ProbePage(before, batch)
+		if err != nil {
+			s.log.Errorf("probe: %v", err)
 			break
 		}
-		ch <- f
+		for _, f := range files {
+			select {
+			case <-ctx.Done():
+				break pages
+			case ch <- f:
+			}
+		}
+		if len(files) < batch {
+			break
+		}
+		before = files[len(files)-1].ID
 	}
 	close(ch)
 	wg.Wait()

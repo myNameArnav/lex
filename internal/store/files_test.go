@@ -82,7 +82,7 @@ func TestFailedProbesAreRetriedWithBackoff(t *testing.T) {
 	st, _, _, _, fileID := movieFixture(t)
 	needs := func() bool {
 		t.Helper()
-		files, err := st.FilesNeedingProbe()
+		files, err := st.ProbePage(0, 128)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +175,7 @@ func TestOpenAddsLateColumns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.FilesNeedingProbe(); err != nil {
+		if _, err := st.ProbePage(0, 128); err != nil {
 			t.Fatal(err)
 		}
 		st.Close()
@@ -248,7 +248,7 @@ func TestVideoFiles(t *testing.T) {
 			want[id] = f.path
 		}
 	}
-	got, err := st.VideoFiles(60)
+	got, err := st.VideoPage(60, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,5 +290,28 @@ func TestStartupHistoryReopen(t *testing.T) {
 	g := stats.Startup
 	if len(g) != 3 || g[0].Median != 200.5 || g[0].P95 != 301 || g[0].Count != 2 || !g[1].Estimated || g[2].Count != 1 {
 		t.Fatalf("groups %+v", g)
+	}
+}
+
+func TestProbePagesSurviveChangingQueue(t *testing.T) {
+	st := testStore(t)
+	lib, _ := st.CreateLibrary("Movies", "movies", []string{"/m"})
+	item, _ := st.InsertItem(&Item{LibraryID: lib.ID, Kind: "movie", Title: "Film", Path: "/m/film"})
+	for _, path := range []string{"/m/a.mkv", "/m/b.mkv", "/m/c.mkv"} {
+		if _, err := st.InsertFile(&File{LibraryID: lib.ID, ItemID: item, Path: path}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := st.ProbePage(0, 2)
+	if err != nil || len(first) != 2 {
+		t.Fatalf("first page %v %v", first, err)
+	}
+	// A successful write removes a row, while a failed write leaves it pending.
+	if err := st.SaveProbe(first[0].ID, &MediaInfo{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	next, err := st.ProbePage(first[1].ID, 2)
+	if err != nil || len(next) != 1 || next[0].Path != "/m/a.mkv" {
+		t.Fatalf("next page %v %v", next, err)
 	}
 }

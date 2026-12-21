@@ -28,6 +28,9 @@ type AgentStatus struct {
 }
 
 type Agent struct {
+	// Wait is only used by the background queue. Individual interactive
+	// refreshes and matches bypass it.
+	Wait    func(context.Context) bool
 	st      *store.Store
 	Images  *ImageCache
 	log     *logx.Logger
@@ -81,6 +84,10 @@ func (a *Agent) Trigger() {
 	go a.Run(context.Background())
 }
 
+func (a *Agent) ready(ctx context.Context) bool {
+	return ctx.Err() == nil && (a.Wait == nil || a.Wait(ctx))
+}
+
 func (a *Agent) Run(ctx context.Context) {
 	a.run.Lock()
 	defer a.run.Unlock()
@@ -98,7 +105,7 @@ func (a *Agent) Run(ctx context.Context) {
 		}
 		doneShows := map[int64]bool{}
 		for _, it := range items {
-			if ctx.Err() != nil {
+			if !a.ready(ctx) {
 				break
 			}
 			a.mu.Lock()
@@ -522,6 +529,9 @@ func (a *Agent) refreshStaleGuides(ctx context.Context) {
 		}
 		if !guideDue(g, time.Now()) {
 			continue
+		}
+		if !a.ready(ctx) {
+			return
 		}
 		show, err := a.st.Item(g.ShowID)
 		if err != nil {

@@ -294,3 +294,86 @@ func TestOnDoneReportsChanges(t *testing.T) {
 		t.Fatalf("OnDone changed = %v, want [true false]", got)
 	}
 }
+
+func TestFolderScanKeepsRootAndSkipsSiblings(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Silo (2023)")
+	season := filepath.Join(show, "Season 01")
+	other := filepath.Join(root, "Silo Side Story (2024)")
+	for _, dir := range []string{season, other} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkvideo(t, filepath.Join(season, "Silo S01E01.mkv"))
+	mkvideo(t, filepath.Join(other, "Side Story S01E01.mkv"))
+	st, s, lib := newLib(t, "shows", root)
+	if err := s.scanLibrary(t.Context(), *lib); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := st.LibraryFiles(lib.ID)
+	if len(before) != 2 {
+		t.Fatal(before)
+	}
+
+	mkvideo(t, filepath.Join(season, "Silo S01E02.mkv"))
+	mkvideo(t, filepath.Join(other, "Side Story S01E02.mkv"))
+	s.update(func(st *Status) { *st = Status{} })
+	if err := s.scanFolder(t.Context(), *lib, show); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Status(); got.Found != 2 || got.Added != 1 || got.Removed != 0 {
+		t.Fatalf("folder scan %+v", got)
+	}
+	files, _ := st.LibraryFiles(lib.ID)
+	if len(files) != 3 {
+		t.Fatalf("got %d files", len(files))
+	}
+	for _, f := range before {
+		got, err := st.File(f.ID)
+		if err != nil || got.ItemID != f.ItemID || got.Path != f.Path {
+			t.Fatalf("changed identity %v: %v", got, err)
+		}
+	}
+	if err := s.scanLibrary(t.Context(), *lib); err != nil {
+		t.Fatal(err)
+	}
+	files, _ = st.LibraryFiles(lib.ID)
+	shows, _ := st.ItemsByKind(lib.ID, "show")
+	if len(files) != 4 || len(shows) != 2 {
+		t.Fatalf("reconciliation got %d files and %d shows", len(files), len(shows))
+	}
+}
+
+func TestFolderScanReconcilesUnexpectedMove(t *testing.T) {
+	root := t.TempDir()
+	from, to := filepath.Join(root, "First"), filepath.Join(root, "Second")
+	for _, dir := range []string{from, to} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldPath, newPath := filepath.Join(from, "First S01E01.mkv"), filepath.Join(to, "Second S01E01.mkv")
+	mkvideo(t, oldPath)
+	mkvideo(t, filepath.Join(from, "First S01E02.mkv"))
+	st, s, lib := newLib(t, "shows", root)
+	if err := s.scanLibrary(t.Context(), *lib); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := st.LibraryFiles(lib.ID)
+	var id int64
+	for _, f := range files {
+		if f.Path == oldPath {
+			id = f.ID
+		}
+	}
+	if err := os.Rename(oldPath, newPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.scanFolder(t.Context(), *lib, from); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := st.File(id); err != nil || f.Path != newPath {
+		t.Fatalf("lost moved file %d: %v %v", id, f, err)
+	}
+}

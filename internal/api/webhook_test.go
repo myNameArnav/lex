@@ -2,8 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -108,5 +111,38 @@ func TestLexBasesOrder(t *testing.T) {
 	}
 	if got = lexBases("javascript:alert(1)", "127.0.0.1:8420", nil); strings.Join(got, " ") != "http://127.0.0.1:8420" {
 		t.Fatalf("lexBases = %v", got)
+	}
+}
+
+func TestImportScope(t *testing.T) {
+	s, _ := securityServer(t)
+	root := t.TempDir()
+	lib, err := s.St.CreateLibrary("Movies", "movies", []string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "Film")
+	if err := os.Mkdir(folder, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body string
+		want int64
+	}{
+		{fmt.Sprintf(`{"eventType":"Download","movie":{"folderPath":%q}}`, folder), lib.ID},
+		{fmt.Sprintf(`{"eventType":"Download","series":{"path":%q}}`, folder), lib.ID},
+		{fmt.Sprintf(`{"eventType":"Rename","series":{"path":%q}}`, folder), 0},
+		{fmt.Sprintf(`{"eventType":"Download","series":{"path":%q}}`, root), 0},
+		{`{"eventType":"Download","movie":{"folderPath":"/different/mount"}}`, 0},
+		{`{"eventType":"Download"}`, 0},
+	} {
+		var ev scanEvent
+		if err := json.Unmarshal([]byte(tc.body), &ev); err != nil {
+			t.Fatal(err)
+		}
+		id, path := s.importScope(ev)
+		if id != tc.want || (id == 0 && path != "") || (id != 0 && path != folder) {
+			t.Fatalf("%s -> %d %q", tc.body, id, path)
+		}
 	}
 }

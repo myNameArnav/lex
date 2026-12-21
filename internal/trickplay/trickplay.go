@@ -78,9 +78,7 @@ type Generator struct {
 
 func New(st *store.Store, log *logx.Logger, ffmpeg, dir string) *Generator {
 	os.MkdirAll(dir, 0o755)
-	g := &Generator{st: st, log: log, ffmpeg: ffmpeg, dir: dir, wake: make(chan struct{}, 1), failed: map[int64]time.Time{}}
-	go g.loop()
-	return g
+	return &Generator{st: st, log: log, ffmpeg: ffmpeg, dir: dir, wake: make(chan struct{}, 1), failed: map[int64]time.Time{}}
 }
 
 func (g *Generator) fileDir(f *store.File) string {
@@ -157,77 +155,113 @@ func (g *Generator) Trigger() {
 // Prioritize moves a file to the front of the queue (it's being watched).
 func (g *Generator) Prioritize(fileID int64) {
 	g.mu.Lock()
-	g.priority = append([]int64{fileID}, g.priority...)
+	g.priority = append([]int64{fileID}, removeID(g.priority, fileID)...)
+	if len(g.priority) > previewBatch {
+		g.priority = g.priority[:previewBatch]
+	}
 	g.mu.Unlock()
 	g.Trigger()
 }
 
-// pending returns files that still need previews, prioritised ones first.
-// They come without their Info: loop loads the one it picks.
-func (g *Generator) pending() []*store.File {
-	files, err := g.st.VideoFiles(60)
-	if err != nil {
-		return nil
-	}
-	// Forget (from API requests) changes failed, so read a copy.
+const previewBatch = 64
+
+// pending counts missing previews but only keeps the next batch in memory.
+// Page by ID so SQLite is free for playback requests between directory checks.
+func (g *Generator) pending() ([]*store.File, int) {
 	g.mu.Lock()
 	failed := maps.Clone(g.failed)
-	g.mu.Unlock()
-	var out []*store.File
-	for _, f := range files {
-		if _, err := os.Stat(filepath.Join(g.fileDir(f), "meta.json")); err == nil {
-			continue
-		}
-		if t, ok := failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
-			continue
-		}
-		out = append(out, f)
-	}
-	g.mu.Lock()
 	prio := map[int64]int{}
 	for i, id := range g.priority {
-		if _, ok := prio[id]; !ok {
-			prio[id] = i
-		}
+		prio[id] = i
 	}
 	g.mu.Unlock()
-	sort.SliceStable(out, func(i, j int) bool {
-		pi, iok := prio[out[i].ID]
-		pj, jok := prio[out[j].ID]
-		if iok != jok {
-			return iok
+	var out []*store.File
+	total := 0
+	var after int64
+	const pageSize = 256
+	for {
+		files, err := g.st.VideoPage(60, after, pageSize)
+		if err != nil {
+			g.log.Warnf("trickplay queue: %v", err)
+			return nil, 0
 		}
-		if iok {
-			return pi < pj
+		for _, f := range files {
+			if t, ok := failed[f.ID]; ok && time.Since(t) < 24*time.Hour {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(g.fileDir(f), "meta.json")); err == nil {
+				continue
+			}
+			total++
+			if g.CanRun(f) {
+				out = append(out, f)
+			}
 		}
-		return out[i].AddedAt > out[j].AddedAt
-	})
-	return out
+		sort.SliceStable(out, func(i, j int) bool {
+			pi, iok := prio[out[i].ID]
+			pj, jok := prio[out[j].ID]
+			if iok != jok {
+				return iok
+			}
+			if iok {
+				return pi < pj
+			}
+			return out[i].AddedAt > out[j].AddedAt
+		})
+		if len(out) > previewBatch {
+			clear(out[previewBatch:])
+			out = out[:previewBatch]
+		}
+		if len(files) < pageSize {
+			return out, total
+		}
+		after = files[len(files)-1].ID
+	}
 }
 
-func (g *Generator) loop() {
-	time.Sleep(30 * time.Second) // let startup scans settle
+// Run starts the single worker after its callbacks are configured.
+func (g *Generator) Run() {
+	<-g.wake // initial idle pass, an import, or a playback priority
+	var files []*store.File
 	for {
+		// Imports, configuration changes and new priorities invalidate a batch.
+		select {
+		case <-g.wake:
+			files = nil
+		default:
+		}
 		if !g.st.Config().TrickplayEnabled {
+			files = nil
 			g.waitWake(10 * time.Minute)
 			continue
 		}
-		files := g.pending()
-		g.mu.Lock()
-		g.status.Pending = len(files)
-		g.mu.Unlock()
-		if len(files) == 0 {
-			g.waitWake(30 * time.Minute)
+		if g.Gate.Constrained() {
+			g.set(func(s *Status) { s.Paused = true; s.Waiting = false })
+			files = nil
+			g.waitWake(10 * time.Second)
 			continue
 		}
 		if !g.Gate.Open() {
-			g.set(func(s *Status) { s.Waiting, s.Paused = true, false })
-			g.waitWake(time.Minute)
+			g.set(func(s *Status) { s.Waiting = true; s.Paused = false })
+			if g.waitWake(time.Minute) {
+				files = nil
+			}
 			continue
+		}
+		if len(files) == 0 {
+			var total int
+			files, total = g.pending()
+			g.set(func(s *Status) { s.Pending = total; s.Paused = false; s.Waiting = false })
+			if total == 0 {
+				g.waitWake(30 * time.Minute)
+				continue
+			}
 		}
 		g.set(func(s *Status) { s.Waiting = false })
 		var f *store.File
-		for _, c := range files {
+		for len(files) > 0 {
+			c := files[0]
+			files = files[1:]
 			if g.CanRun(c) {
 				f = c
 				break
@@ -235,12 +269,15 @@ func (g *Generator) loop() {
 		}
 		if f == nil {
 			g.set(func(s *Status) { s.Paused = true })
-			time.Sleep(20 * time.Second)
+			g.waitWake(20 * time.Second)
 			continue
 		}
 		// pending leaves Info out; generate needs it.
 		full, ferr := g.st.File(f.ID)
-		if ferr != nil || full.Info == nil || full.Info.Video() == nil {
+		if ferr != nil || full.Mtime != f.Mtime || full.Size != f.Size || full.Path != f.Path || full.ProbedAt == 0 || full.Extra != "" || full.Duration < 60 {
+			continue
+		}
+		if full.Info == nil || full.Info.Video() == nil {
 			// Removed or re-probed meanwhile: don't pick it again at once.
 			g.mu.Lock()
 			g.failed[f.ID] = time.Now()
@@ -254,6 +291,7 @@ func (g *Generator) loop() {
 		g.mu.Lock()
 		g.status.Running, g.status.Current = false, ""
 		if err == errPaused {
+			files = nil
 			g.mu.Unlock()
 			continue
 		}
@@ -263,6 +301,7 @@ func (g *Generator) loop() {
 		} else {
 			g.status.Done++
 		}
+		g.status.Pending--
 		g.priority = removeID(g.priority, f.ID)
 		g.mu.Unlock()
 		if err != nil {
@@ -289,12 +328,14 @@ func (g *Generator) set(fn func(*Status)) {
 	g.mu.Unlock()
 }
 
-func (g *Generator) waitWake(d time.Duration) {
+func (g *Generator) waitWake(d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-g.wake:
+		return true
 	case <-t.C:
+		return false
 	}
 }
 
@@ -350,6 +391,10 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 	release, err := proc.AcquireDisk(context.Background())
 	if err != nil {
 		return err
+	}
+	if g.Gate.Constrained() || !g.CanRun(f) || !g.Gate.Open() {
+		release()
+		return errPaused
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), runLimit)
 	cmd := exec.CommandContext(ctx, g.ffmpeg, args...)

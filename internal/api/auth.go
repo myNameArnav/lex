@@ -289,15 +289,17 @@ func (s *Server) webhookScan(w http.ResponseWriter, r *http.Request) {
 	}
 	// Sonarr/Radarr's Test button (and Lex's own Connect) send a Test
 	// event: answer it without starting a scan.
-	var ev struct {
-		EventType string `json:"eventType"`
+	var ev scanEvent
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&ev); err != nil {
+		ev = scanEvent{}
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&ev) == nil && ev.EventType == "Test" {
+	if ev.EventType == "Test" {
 		writeJSON(w, map[string]bool{"ok": true})
 		return
 	}
 	s.Log.Infof("webhook: scan requested from %s", s.clientIP(r))
-	s.Scanner.Trigger(0)
+	id, folder := s.importScope(ev)
+	s.Scanner.TriggerFolder(id, folder)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

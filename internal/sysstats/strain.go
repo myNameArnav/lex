@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // Strain is something overloading the host right now, which can make
@@ -131,4 +132,31 @@ func (w *StrainWatch) Update(s Snapshot) (line string, warn bool) {
 		return "host: load back to normal (" + s.Summary() + ")", false
 	}
 	return "host: overloaded — " + strings.Join(texts, " ") + " (" + s.Summary() + ")", true
+}
+
+// Pressure uses the same thresholds as the playback diagnostics. One
+// sampler updates it. Workers only read the flag, even inside copy loops.
+type Pressure struct {
+	high          atomic.Bool
+	busy, healthy int
+}
+
+func (p *Pressure) High() bool { return p.high.Load() }
+
+// Observe pauses new work after two strained samples (even if the cause
+// changes) and requires three healthy samples in a row before resuming.
+func (p *Pressure) Observe(s Snapshot) {
+	if len(s.Strains()) > 0 {
+		p.healthy = 0
+		p.busy++
+		if p.busy >= 2 {
+			p.high.Store(true)
+		}
+	} else {
+		p.busy = 0
+		p.healthy++
+		if p.healthy >= 3 {
+			p.high.Store(false)
+		}
+	}
 }

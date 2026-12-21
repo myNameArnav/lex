@@ -305,9 +305,19 @@ func (s *Store) ItemsByKind(libID int64, kind string) ([]*Item, error) {
 	return s.queryItems(q, args...)
 }
 
-func (s *Store) ItemsNeedingMetadata() ([]*Item, error) {
+// MetadataJob omits the cast, artwork and other metadata. The agent loads
+// the current item when it reaches it, since a manual match can supersede it.
+type MetadataJob struct {
+	ID, ShowID  int64
+	Kind, Title string
+}
+
+func (s *Store) ItemsNeedingMetadata() ([]MetadataJob, error) {
 	// Parents first so children can reuse the parent's provider ids.
-	return s.queryItems(`SELECT ` + itemCols + ` FROM items i WHERE i.meta_status=0 ORDER BY CASE i.kind WHEN 'show' THEN 0 WHEN 'movie' THEN 1 WHEN 'season' THEN 2 ELSE 3 END, i.id`)
+	return queryAll(s.db, func(r scanner) (j MetadataJob, err error) {
+		err = r.Scan(&j.ID, &j.ShowID, &j.Kind, &j.Title)
+		return
+	}, `SELECT id, COALESCE(show_id,0), kind, title FROM items WHERE meta_status=0 ORDER BY CASE kind WHEN 'show' THEN 0 WHEN 'movie' THEN 1 WHEN 'season' THEN 2 ELSE 3 END, id`)
 }
 
 func (s *Store) queryItems(q string, args ...any) ([]*Item, error) {
