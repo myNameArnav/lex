@@ -167,7 +167,7 @@ function updateRow(restart) {
   }, null, { busyLabel: 'Checking…' });
   install.onclick = async () => {
     const tag = target;
-    if (!await confirmDialog(`Install Lex ${tag}? Back up your data first. Restarting interrupts playback and background jobs.`, 'Update server', true, 'Update server?')) return;
+    if (!await confirmDialog(`Install Lex ${tag}? Back up your data first. Restarting interrupts playback and background jobs.`, 'Update server', false, 'Update server?')) return;
     await run(install, async () => {
       await api('/api/admin/update', { method: 'POST', body: { tag } });
       restart.disabled = check.disabled = true;
