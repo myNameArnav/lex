@@ -42,3 +42,17 @@ func TestSeasonFetchErrorKeepsEpisodesPending(t *testing.T) {
 		}
 	}
 }
+
+func TestMovieSearchYear(t *testing.T) {
+	search := func(_ context.Context, _ string, year int) ([]Candidate, error) {
+		results := []Candidate{{Title: "Belle", Year: 2013}}
+		if year == 0 {
+			results = append(results, Candidate{Title: "Belle", Year: 2021})
+		}
+		return results, nil
+	}
+	got, err := searchMovie(context.Background(), search, "Belle", 2021)
+	if err != nil || got == nil || got.Year != 2021 {
+		t.Fatalf("wanted Belle (2021), got %+v, %v", got, err)
+	}
+}
