@@ -320,6 +320,11 @@ func (c *Cache) request(f *store.File, reason string, ended <-chan struct{}) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	select {
+	case <-ended: // A stop can race the plan that queues this request.
+		return
+	default:
+	}
 	if ci, ok := c.ready[f.ID]; ok && ci.matches(f) {
 		return
 	}

@@ -212,7 +212,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		s.Trick.Prioritize(f.ID)
 		segments = s.segments(it.ID)
 	}
-	s.prefetchSubs(f)
+	s.prefetchSubs(f, session.Ended())
 	// The receiver of a native HLS player or a Cast device has no cookie:
 	// its URLs carry the session's stream key.
 	if plan.HLS || cast != nil {
@@ -814,8 +814,14 @@ func (s *Server) serveSup(w http.ResponseWriter, r *http.Request, f *store.File,
 // then reads the copy: three readers (playback, the copy and ffmpeg) on one
 // hard drive make it seek constantly and playback stall. Subtitles turned
 // on meanwhile are still extracted at once (Subs.Serve).
-func (s *Server) prefetchSubs(f *store.File) {
+func (s *Server) prefetchSubs(f *store.File, ended <-chan struct{}) {
 	s.subsAfterCacheMu.Lock()
+	select {
+	case <-ended:
+		s.subsAfterCacheMu.Unlock()
+		return
+	default:
+	}
 	if s.Cache != nil && s.Cache.Pending(f.ID) {
 		if s.subsAfterCache == nil {
 			s.subsAfterCache = map[int64]bool{}
