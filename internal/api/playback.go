@@ -295,16 +295,19 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 	// it's buffering instead of blaming the viewer's connection. Only while
 	// this stream itself is struggling: a host that's busy but keeps this
 	// player fed isn't news to the viewer.
-	if s.Stats != nil {
+	slow := streamSlow(req.Stats, req.Paused, diskWait, job)
+	if s.Stats != nil && (slow || userOf(r).IsAdmin) {
 		snap := s.Stats.Snapshot()
-		// High I/O wait may be another drive's: judge the disk by the one
-		// this stream reads from (the SSD cache copy or the original).
-		dev := ""
-		if sess.File != nil {
-			dev = sysstats.Device(s.Cache.Peek(sess.File))
-		}
-		if strains := snap.StrainsReading(dev); len(strains) > 0 && streamSlow(req.Stats, req.Paused, diskWait, job) {
-			resp["host"] = strains
+		if slow {
+			// High I/O wait may be another drive's: judge the disk by the one
+			// this stream reads from (the SSD cache copy or the original).
+			dev := ""
+			if sess.File != nil {
+				dev = sysstats.Device(s.Cache.Peek(sess.File))
+			}
+			if strains := snap.StrainsReading(dev); len(strains) > 0 {
+				resp["host"] = strains
+			}
 		}
 		// Admins see the server's load in stats for nerds.
 		if userOf(r).IsAdmin {

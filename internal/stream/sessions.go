@@ -87,21 +87,22 @@ type Session struct {
 	File      *store.File `json:"-"`
 	streamKey string
 
-	bytes     int64
-	lastBytes int64
-	io        *sessionIO // disk and network timing (ioclock.go)
-	lastDisk  int64
-	lastNet   int64
-	lastTick  time.Time
-	job       *Job
-	playedSet bool
-	wasPlayed bool // the item's watched state before this session marked it
-	lastPos   float64
-	lastBeat  time.Time
-	beats     int         // heartbeats received
-	active    int         // open HTTP responses
-	jobMu     *sync.Mutex // serialises seeks/replacements for this session
-	ended     chan struct{}
+	bytes       int64
+	lastBytes   int64
+	io          *sessionIO // disk and network timing (ioclock.go)
+	lastDisk    int64
+	lastNet     int64
+	lastTick    time.Time
+	job         *Job
+	playedSet   bool
+	wasPlayed   bool // the item's watched state before this session marked it
+	lastPos     float64
+	resumeSaved bool // lastPos was successfully persisted for this heartbeat sequence
+	lastBeat    time.Time
+	beats       int         // heartbeats received
+	active      int         // open HTTP responses
+	jobMu       *sync.Mutex // serialises seeks/replacements for this session
+	ended       chan struct{}
 
 	// The no-progress watchdog (Heartbeat): when the position last moved
 	// (or playback paused), the bytes delivered by then, and whether this
@@ -430,8 +431,13 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 		}
 	}
 	stuck, resumed := s.watchProgress(now, pos, paused)
+	// Keep heartbeats and watchdog updates live during a pause or stall.
+	// Only consecutive identical, successfully saved positions can skip SQL.
+	saved := s.resumeSaved && pos == s.lastPos
+	s.resumeSaved = false
 	s.lastPos, s.lastBeat = pos, now
 	s.beats++
+	beat := s.beats
 	if s.Client_.Startup != nil || !cs.Startup.Valid() {
 		cs.Startup = s.Client_.Startup
 	} else {
@@ -448,8 +454,9 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 	if resumed != "" {
 		m.log.Infof("playback moving again: %s — %s: %s", user, title, resumed)
 	}
-	m.savePosition(s, pos)
+	saved = saved || m.savePosition(s, pos)
 	m.mu.Lock()
+	s.resumeSaved = saved && s.beats == beat && s.lastPos == pos
 	copy := *s
 	copy.Job = s.progress()
 	m.mu.Unlock()
@@ -459,7 +466,8 @@ func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs C
 // savePosition saves pos as the session's resume point, or marks the title
 // watched when pos is at the end after enough real playback (or unmarks it
 // when the viewer went back).
-func (m *Manager) savePosition(s *Session, pos float64) {
+// It reports whether it saved an ordinary resume point.
+func (m *Manager) savePosition(s *Session, pos float64) bool {
 	m.mu.Lock()
 	uid, itemID, dur, credits, playedSet, live, watched := s.UserID, s.ItemID, s.Duration, s.CreditsAt, s.playedSet, s.Live || s.Extra, s.Watched
 	m.mu.Unlock()
@@ -485,8 +493,9 @@ func (m *Manager) savePosition(s *Session, pos float64) {
 		m.mu.Unlock()
 		m.st.UndoPlayed(uid, itemID, wasPlayed, pos)
 	case pos >= 30:
-		m.st.SaveProgress(uid, itemID, pos)
+		return m.st.SaveProgress(uid, itemID, pos) == nil
 	}
+	return false
 }
 
 // ExternalRead starts estimating the position of an outside player from a
@@ -525,6 +534,7 @@ func (s *Session) estimateTick(now time.Time, force bool) (float64, bool) {
 	if dp, dt := pos-s.lastPos, now.Sub(s.lastBeat).Seconds(); dp > 0 && dt > 0 {
 		s.Watched += min(dp, dt+2)
 	}
+	s.resumeSaved = false
 	s.lastPos, s.lastBeat, s.estAt = pos, now, now
 	s.Position = pos
 	// Saved a little early: resuming just before the point left off beats
