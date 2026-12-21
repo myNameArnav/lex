@@ -63,15 +63,20 @@ if [[ $action == lan || $action == check-lan ]]; then
 fi
 
 wait_ready() {
+    echo "Waiting for Lex to respond on port 8420…"
     for attempt in {1..30}; do
         if "$cli" -healthcheck 2>/dev/null && systemctl is-active --quiet lex.service; then
             return 0
+        fi
+        if (( attempt % 5 == 0 && attempt < 30 )); then
+            echo "Still waiting for Lex (health check $attempt of 30)…"
         fi
         sleep 1
     done
     return 1
 }
 if [[ $action == lan ]]; then
+    echo "Restarting Lex with home network access…"
     sed -i 's/-addr 127\.0\.0\.1:8420 /-addr :8420 /' "$unit"
     if systemctl daemon-reload && systemctl restart lex.service && wait_ready; then exit 0; fi
     sed -i 's/-addr :8420 /-addr 127.0.0.1:8420 /' "$unit"
@@ -122,6 +127,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+echo "Copying Lex and media tools to $root…"
 chmod 755 "$next"
 install -m 755 "$src/lex" "$next/"
 install -m 644 "$src"/{target,lex.service,LICENSE,THIRD_PARTY_NOTICES.md} "$next/"
@@ -129,6 +135,7 @@ mkdir "$next"/{lib,bin,licenses}
 install -m 755 "$src"/bin/{ffmpeg,ffprobe} "$next/bin/"
 install -m 644 "$src"/lib/* "$next/lib/"
 install -m 644 "$src"/licenses/* "$next/licenses/"
+echo "Checking that FFmpeg, FFprobe and Lex can run…"
 "$next/bin/ffmpeg" -version >/dev/null
 "$next/bin/ffprobe" -version >/dev/null
 "$next/lex" -version
@@ -136,6 +143,7 @@ ln -s "${next##*/}" "$root/pending"
 running=yes
 if [[ $action == install ]]; then
     if [[ $reuse == no ]]; then
+        echo "Creating the lex service account and $data…"
         useradd --system --user-group --no-create-home --home-dir "$data" --shell /usr/sbin/nologin lex
         created=yes
         install -d -m 700 -o lex -g lex "$data"
@@ -144,6 +152,7 @@ if [[ $action == install ]]; then
         done
     fi
     switched=yes
+    echo "Configuring the systemd service…"
     sed -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
     ln -s "$root/current/lex" "$cli"
     touch "$root/managed"
@@ -158,6 +167,7 @@ fi
 mv -Tf "$root/pending" "$root/current"
 switched=yes
 if [[ $action == install ]]; then
+    echo "Enabling and starting lex.service…"
     systemctl enable --now lex.service
 elif [[ $running == yes ]]; then
     systemctl restart lex.service

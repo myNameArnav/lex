@@ -10,7 +10,12 @@ cat >/usr/bin/systemctl <<'MOCK'
 set -eu
 echo "$*" >> /tmp/actions
 case "$1" in
-    show) echo not-found ;;
+    show)
+        case "$3" in
+            LoadState) echo not-found ;;
+            FragmentPath) echo /etc/systemd/system/lex.service ;;
+            DropInPaths) echo "" ;;
+        esac ;;
     enable)
         cd /
         setpriv --reuid=lex --regid=lex --init-groups /opt/lex/current/lex -data /var/lib/lex >/tmp/server.log 2>&1 &
