@@ -14,6 +14,8 @@ func TestCleanTitle(t *testing.T) {
 		{"www.Torrenting.com - Venom Let There Be Carnage 2021 1080p WebRip EAC3 5 1 x265-Lootera", "Venom Let There Be Carnage", 2021},
 		{"Dune Part Two 2024 REPACK 1080p AMZN WEB-DL DDP5 1 Atmos H 264-FLUX", "Dune Part Two", 2024},
 		{"Dune (2021) [1080p] [WEBRip] [5.1] [YTS.MX]", "Dune", 2021},
+		{"[Group] Belle [2021] [1080p]", "Belle", 2021},
+		{"Belle [tmdb-2013]", "Belle", 0},
 		{"Mad Max (1979)", "Mad Max", 1979},
 		{"Mad Max - Fury Road (2015)", "Mad Max - Fury Road", 2015},
 		{"Everything.Everywhere.All.At.Once.2022.1080p.WEBRip.DDP5.1.x264-NOGRP", "Everything Everywhere All At Once", 2022},

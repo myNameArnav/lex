@@ -125,7 +125,14 @@ func yearPositions(s string) []int {
 func CleanTitle(name string) (string, int) {
 	s := reSite.ReplaceAllString(name, "")
 	s = normalizeSeparators(s)
-	s = reBrackets.ReplaceAllString(s, " ")
+	s = reBrackets.ReplaceAllStringFunc(s, func(group string) string {
+		// Keep standalone release years, but discard tags such as [tmdb-2013].
+		inner := strings.TrimSpace(group[1 : len(group)-1])
+		if len(inner) == 4 && len(yearPositions(inner)) == 1 {
+			return " " + inner + " "
+		}
+		return " "
+	})
 	year := 0
 	// Use the last plausible year that isn't at the very start.
 	locs := yearPositions(s)

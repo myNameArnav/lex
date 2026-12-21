@@ -252,6 +252,21 @@ func best(cands []Candidate, title string, year int) *Candidate {
 
 type searcher func(ctx context.Context, title string, year int) ([]Candidate, error)
 
+// searchMovie allows regional release dates a year apart. Keep checking
+// the original year even when retrying without a provider year filter.
+func searchMovie(ctx context.Context, fn searcher, title string, year int) (*Candidate, error) {
+	return searchBest(ctx, func(ctx context.Context, q string, y int) ([]Candidate, error) {
+		results, err := fn(ctx, q, y)
+		var matches []Candidate
+		for _, c := range results {
+			if year == 0 || c.Year == 0 || (c.Year >= year-1 && c.Year <= year+1) {
+				matches = append(matches, c)
+			}
+		}
+		return matches, err
+	}, title, year)
+}
+
 // searchBest tries a few query variants until something scores well.
 func searchBest(ctx context.Context, fn searcher, title string, year int) (*Candidate, error) {
 	queries := []string{library.SearchTitle(title)}
@@ -328,7 +343,7 @@ func (a *Agent) refreshMovie(ctx context.Context, it *store.Item, g *store.Match
 		}
 		if id == "" {
 			var c *Candidate
-			if c, err = searchBest(ctx, t.Search2("movie"), title, year); c != nil {
+			if c, err = searchMovie(ctx, t.Search2("movie"), title, year); c != nil {
 				id = c.ID
 			}
 		}
@@ -348,7 +363,7 @@ func (a *Agent) refreshMovie(ctx context.Context, it *store.Item, g *store.Match
 		if id == "" {
 			var c *Candidate
 			var e2 error
-			if c, e2 = searchBest(ctx, r.Search, title, year); c != nil {
+			if c, e2 = searchMovie(ctx, r.Search, title, year); c != nil {
 				id = c.ID
 			} else if err == nil {
 				err = e2
