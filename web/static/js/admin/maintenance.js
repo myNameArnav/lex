@@ -80,7 +80,7 @@ export async function cacheSection(ctx) {
         field('Keep free on disk (GB)', num('cacheMinFreeGb', { min: 0 })),
         field('Largest file to cache (GB)', num('cacheMaxFileGb', { min: 1 })),
         field('Copy speed limit (MB/s)', num('cacheSpeedMbs', { min: 0 }), '0 = unlimited. Keeps the hard drive responsive for playback.')),
-      tg('cacheOnPlay', 'Cache what\'s being played', 'The rest of the file is read from the SSD after the copy finishes (after the next seek for remux/transcode).'),
+      tg('cacheOnPlay', 'Cache what\'s being played', 'Direct playback can use the partial SSD copy. Remux and transcode switch on a seek after copying. If you watch less than 30 seconds and the copy is under halfway done, Lex stops it. Manual and shared copies continue.'),
       field('Prefetch upcoming episodes', h('select', { onchange: (e) => { draft.cachePrefetch = +e.target.value; } }, [0, 1, 2, 3, 5].map((v) => h('option', { value: v, selected: draft.cachePrefetch === v }, v ? `Next ${v}` : 'Off'))))),
   ]);
   await render();

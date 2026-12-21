@@ -40,17 +40,19 @@ type Entry struct {
 }
 
 type Job struct {
-	FileID  int64         `json:"fileId"`
-	Name    string        `json:"name"`
-	Size    int64         `json:"size"`
-	Done    int64         `json:"done"`
-	Speed   float64       `json:"speed"` // bytes/s
-	Reason  string        `json:"reason"`
-	Started int64         `json:"started"`
-	paused  time.Duration // spent waiting for playback (yield)
-	mtime   int64         // the source's mtime when queued
-	state   *copyState    // what's copied (order.go); set when the copy starts
-	dur     float64       // the file's duration in seconds, 0 if unknown
+	FileID   int64           `json:"fileId"`
+	Name     string          `json:"name"`
+	Size     int64           `json:"size"`
+	Done     int64           `json:"done"`
+	Speed    float64         `json:"speed"` // bytes/s
+	Reason   string          `json:"reason"`
+	Started  int64           `json:"started"`
+	preview  <-chan struct{} // sole playback session that requested this copy; nil for shared or explicit requests
+	stopping bool            // a cancelled preview can be queued again before the worker exits
+	paused   time.Duration   // spent waiting for playback (yield)
+	mtime    int64           // the source's mtime when queued
+	state    *copyState      // what's copied (order.go); set when the copy starts
+	dur      float64         // the file's duration in seconds, 0 if unknown
 }
 
 type Status struct {
@@ -271,7 +273,7 @@ func (c *Cache) Peek(f *store.File) string {
 func (c *Cache) Pending(fileID int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.current != nil && c.current.FileID == fileID {
+	if c.current != nil && !c.current.stopping && c.current.FileID == fileID {
 		return true
 	}
 	for _, j := range c.queue {
@@ -293,6 +295,16 @@ func (c *Cache) IsCached(fileID int64) bool {
 // Request queues a file for caching. It's a no-op if the cache is off, the
 // file is cached/queued already, or it is too large.
 func (c *Cache) Request(f *store.File, reason string) {
+	c.request(f, reason, nil)
+}
+
+// RequestPlayback starts copying immediately so the first stream can read
+// the partial copy. A re-plan of the same session keeps its identity.
+func (c *Cache) RequestPlayback(f *store.File, ended <-chan struct{}) {
+	c.request(f, "playing", ended)
+}
+
+func (c *Cache) request(f *store.File, reason string, ended <-chan struct{}) {
 	cfg := c.st.Config()
 	if !cfg.CacheEnabled || f == nil || f.Size <= 0 {
 		return
@@ -308,6 +320,11 @@ func (c *Cache) Request(f *store.File, reason string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	select {
+	case <-ended: // A stop can race the plan that queues this request.
+		return
+	default:
+	}
 	if ci, ok := c.ready[f.ID]; ok && ci.matches(f) {
 		return
 	}
@@ -315,15 +332,23 @@ func (c *Cache) Request(f *store.File, reason string) {
 	if fl, ok := c.failed[f.ID]; ok && reason != "manual" && fl.size == f.Size && fl.mtime == f.Mtime && time.Now().Before(fl.until) {
 		return
 	}
-	if c.current != nil && c.current.FileID == f.ID {
+	// A second viewer, manual request or prefetch also wants this file.
+	if j := c.current; j != nil && !j.stopping && j.FileID == f.ID {
+		if j.preview != ended {
+			j.preview = nil
+		}
 		return
 	}
-	for _, j := range c.queue {
+	for i := range c.queue {
+		j := &c.queue[i]
 		if j.FileID == f.ID {
+			if j.preview != ended {
+				j.preview = nil
+			}
 			return
 		}
 	}
-	job := Job{FileID: f.ID, Name: filepath.Base(f.Path), Size: f.Size, Reason: reason, mtime: f.Mtime}
+	job := Job{preview: ended, FileID: f.ID, Name: filepath.Base(f.Path), Size: f.Size, Reason: reason, mtime: f.Mtime}
 	// What's being watched right now jumps ahead of prefetches.
 	if reason == "playing" {
 		c.queue = append([]Job{job}, c.queue...)
@@ -334,6 +359,29 @@ func (c *Cache) Request(f *store.File, reason string) {
 	case c.wake <- struct{}{}:
 	default:
 	}
+}
+
+// CancelPreview drops work owned solely by a short-lived session. Keep
+// a copy once at least half is written: retrying would cost more than
+// finishing it. Never remove a completed entry or penalize a future retry.
+func (c *Cache) CancelPreview(fileID int64, ended <-chan struct{}) bool {
+	if ended == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if j := c.current; j != nil && j.FileID == fileID && j.preview == ended && !j.stopping && j.Done < j.Size-j.Done {
+		j.stopping = true
+		c.cancel()
+		return true
+	}
+	for i, j := range c.queue {
+		if j.FileID == fileID && j.preview == ended {
+			c.queue = append(c.queue[:i], c.queue[i+1:]...)
+			return true
+		}
+	}
+	return false
 }
 
 // Remove deletes a cached copy (or cancels its copy job). The scanner calls
@@ -556,6 +604,9 @@ func (c *Cache) copy(ctx context.Context, job *Job) error {
 	if had {
 		os.Remove(old.path)
 		c.db().Exec(`DELETE FROM cache_entries WHERE file_id=?`, f.ID)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := c.makeRoom(f.Size); err != nil {
 		return err

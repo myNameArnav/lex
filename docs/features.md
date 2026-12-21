@@ -174,7 +174,9 @@ can reach too (not, for example, a Tailscale name the TV can't resolve).
   one from there.
 - Optional SSD cache that copies what you're watching off a slow hard drive.
   The copy starts at the play position, playback switches to it once it's
-  ahead, and it pauses while another stream waits on the drive. When space
+  ahead, and it pauses while another stream waits on the drive. If you stop
+  before watching 30 seconds and less than half the file has been copied,
+  Lex cancels the automatic copy. Manual and shared copies continue. When space
   runs low, Lex keeps copies used in the last four hours and prefers to
   keep titles with a resume point updated in the last seven days.
 - Sustained server load delays periodic scans, cache copies and new analysis

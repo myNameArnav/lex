@@ -222,6 +222,7 @@ Server and maintenance flags:`)
 	// whatever that missed.
 	scanner.OnFileChanged = srv.FileChanged
 	mediaCache.OnCached = srv.FileCached
+	sessions.OnPreviewEnd = srv.PreviewEnded
 	// The copy waits while another file plays from the hard drive, and
 	// follows the position of a remux or HLS stream of the file it copies.
 	mediaCache.Contended = func(fileID int64) bool {
