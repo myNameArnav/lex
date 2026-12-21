@@ -71,6 +71,7 @@ type Generator struct {
 
 	mu       sync.Mutex
 	status   Status
+	pause    context.CancelFunc
 	priority []int64
 	wake     chan struct{}
 	failed   map[int64]time.Time
@@ -150,6 +151,19 @@ func (g *Generator) Trigger() {
 	case g.wake <- struct{}{}:
 	default:
 	}
+}
+
+// ScheduleChanged interrupts the current file as well as waking the queue.
+// The worker may be waiting for disk access or already decoding.
+func (g *Generator) ScheduleChanged() {
+	if !g.Gate.Open() {
+		g.mu.Lock()
+		if g.pause != nil {
+			g.pause()
+		}
+		g.mu.Unlock()
+	}
+	g.Trigger()
 }
 
 // Prioritize moves a file to the front of the queue (it's being watched).
@@ -348,6 +362,24 @@ func (g *Generator) waitWake(d time.Duration) bool {
 // next run starts after the last of them (see resumeFrom), so a long film
 // on a busy server still gets there.
 func (g *Generator) generate(f *store.File, hw bool) error {
+	run, pause := context.WithCancel(context.Background())
+	g.mu.Lock()
+	g.pause = pause
+	g.mu.Unlock()
+	defer func() {
+		pause()
+		g.mu.Lock()
+		g.pause = nil
+		g.mu.Unlock()
+	}()
+	return g.generateAttempt(run, f, hw)
+}
+
+func (g *Generator) generateAttempt(run context.Context, f *store.File, hw bool) error {
+	// Recheck after registering pause in case the schedule just changed.
+	if run.Err() != nil || !g.Gate.Open() {
+		return errPaused
+	}
 	cfg := g.st.Config()
 	v := f.Info.Video()
 	interval, width := cfg.TrickplayInterval, cfg.TrickplayWidth
@@ -388,7 +420,10 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 		"-vf", fmt.Sprintf("fps=1/%d,scale=%d:%d:flags=fast_bilinear,tile=%dx%d", interval, width, height, cols, rows),
 		"-q:v", "7", "-start_number", strconv.Itoa(done+1), "-f", "image2", filepath.Join(tmp, "%d.jpg"))
 	// One whole-file background read at a time (see proc.AcquireDisk).
-	release, err := proc.AcquireDisk(context.Background())
+	release, err := proc.AcquireDisk(run)
+	if errors.Is(err, context.Canceled) {
+		return errPaused
+	}
 	if err != nil {
 		return err
 	}
@@ -396,7 +431,7 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 		release()
 		return errPaused
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), runLimit)
+	ctx, cancel := context.WithTimeout(run, runLimit)
 	cmd := exec.CommandContext(ctx, g.ffmpeg, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -407,7 +442,7 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 	cancel()
 	// Released before a software retry, which takes the slot again.
 	release()
-	if errors.Is(err, proc.ErrYielded) {
+	if errors.Is(err, proc.ErrYielded) || (err != nil && run.Err() != nil) {
 		return errPaused
 	}
 	if cmd.Process == nil { // didn't start
@@ -424,7 +459,7 @@ func (g *Generator) generate(f *store.File, hw bool) error {
 		}
 		os.RemoveAll(tmp)
 		if stream.HWDecodeAborted(args, stderr.String()) {
-			return g.generate(f, false)
+			return g.generateAttempt(run, f, false)
 		}
 		return fmt.Errorf("%v %s", err, strings.TrimSpace(stderr.String()))
 	}
