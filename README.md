@@ -70,6 +70,7 @@ Details: [features and how playback works](docs/features.md).
 ## Docs
 
 - [Install](docs/install.md): Linux downloads, from source (Go 1.26.12+), Docker, or as a service
+- [Linux performance tuning](https://gist.github.com/myNameArnav/280545b877fbff619b46482145e795c4) — benchmarks, monitoring scripts and rollback steps for small servers
 - [Backups](docs/backups.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md): read before exposing lex beyond your LAN
