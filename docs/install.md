@@ -283,6 +283,11 @@ Apply it without a reboot with `sudo udevadm control --reload && sudo udevadm
 trigger -s block -c change`, then check the scheduler file again. Leave SSDs on
 their default.
 
+To check whether a scheduler change helps, use the
+[Linux performance guide](https://gist.github.com/myNameArnav/280545b877fbff619b46482145e795c4)
+to compare disk latency and playback stalls before and after the change.
+The guide also covers memory pressure and how to undo tuning changes.
+
 See [backups](backups.md) for backing up and restoring the database.
 
 ## Lost the admin password
