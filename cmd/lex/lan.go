@@ -15,16 +15,25 @@ import (
 	"golang.org/x/term"
 )
 
+var errLocalOnly = errors.New("keeping Lex on localhost")
+
 func confirmLAN() error {
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return errors.New("run sudo lex lan in an interactive terminal")
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return errLocalOnly
 	}
-	fmt.Print("Lex will restart and listen on all interfaces. HTTP sends passwords and media unencrypted. Only continue behind a firewall on a trusted network. Continue? [y/N] ")
-	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil || !strings.EqualFold(strings.TrimSpace(answer), "y") {
-		return errors.New("cancelled")
+	fmt.Println("Only enable this on a trusted network behind a firewall.")
+	fmt.Println("Lex will restart on all interfaces. HTTP sends passwords and media unencrypted.")
+	fmt.Print("Allow other devices on your home network to connect to Lex? [y/N] ")
+	return readLANChoice(bufio.NewReader(os.Stdin))
+}
+
+func readLANChoice(in *bufio.Reader) error {
+	answer, err := in.ReadString('\n')
+	answer = strings.TrimSpace(answer)
+	if err == nil && (strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")) {
+		return nil
 	}
-	return nil
+	return errLocalOnly
 }
 
 func adminCredentials() (string, string, error) {

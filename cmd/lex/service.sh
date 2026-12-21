@@ -171,9 +171,6 @@ if [[ $action == update ]]; then
     echo "Lex updated."
 else
     if [[ $reuse == yes ]]; then rm -- "$retained"; fi
-    echo "Lex installed. Open http://localhost:8420 on the server."
-    echo "Headless on a trusted home network? Run sudo lex lan here to set up access."
-    echo "For localhost-only setup, run on your computer: ssh -N -L 8420:127.0.0.1:8420 user@server"
-    echo "Replace user@server with your SSH login and open the same URL on your computer."
+    echo "Lex installed."
     echo "Grant the lex user read and directory traversal access to your media."
 fi

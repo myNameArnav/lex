@@ -75,7 +75,15 @@ KEY
     fetch "$repo/download/$tag/$name" "$name"
     sha256sum "$name" | grep -Fxf - checksums.txt >/dev/null || { echo "Archive checksum mismatch." >&2; exit 1; }
     tar -xzf "$name" --no-same-owner
-    if (( EUID == 0 )); then ./lex/lex install; else sudo ./lex/lex install; fi
+    # With curl | bash, stdin belongs to the script. Give only the verified
+    # installer the terminal, and never consume script bytes as answers.
+    local -a installer=(./lex/lex install)
+    if (( EUID != 0 )); then installer=(sudo "${installer[@]}"); fi
+    if [[ -t 1 ]] && { exec 3</dev/tty; } 2>/dev/null; then
+        "${installer[@]}" <&3 3<&-
+    else
+        "${installer[@]}" </dev/null
+    fi
 )
 
 main() {

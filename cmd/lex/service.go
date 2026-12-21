@@ -30,7 +30,7 @@ var commandHelp = map[string]string{
 	"install": `Usage: sudo ./lex install
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
-Open http://localhost:8420 or run sudo lex lan for a trusted home network. A reinstall reuses retained data.`,
+Choose LAN access during interactive setup or keep Lex on localhost. A reinstall reuses retained data.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
 Check without downloading a bundle, or install a newer stable version.
 Download and verify the latest stable release for this installation.
@@ -141,25 +141,35 @@ func runCommand(args []string) error {
 		}
 		dir = filepath.Join(tmp, "lex")
 	}
-	cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", action, dir, target)
-	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if action == "lan" {
-		check := exec.Command("/bin/bash", "-ec", serviceScript, "lex", "check-lan", dir, target)
-		check.Env, check.Stderr = cmd.Env, os.Stderr
-		if err := check.Run(); err != nil {
-			return err
-		}
-		if err := prepareLAN("http://127.0.0.1:8420", confirmLAN, adminCredentials); err != nil {
-			return err
-		}
-		if err := cmd.Run(); err != nil {
-			return err
-		}
-		printLANAddresses()
-		return nil
+	runService := func(step string) error {
+		cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", step, dir, target)
+		cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		return cmd.Run()
 	}
-	return cmd.Run()
+	if action != "lan" {
+		if err := runService(action); err != nil || action != "install" {
+			return err
+		}
+	}
+	if err := runService("check-lan"); err != nil {
+		return err
+	}
+	if err := prepareLAN("http://127.0.0.1:8420", confirmLAN, adminCredentials); err != nil {
+		if action == "install" {
+			if err != errLocalOnly {
+				fmt.Fprintln(os.Stderr, "LAN setup skipped:", err)
+			}
+			fmt.Println("Open http://localhost:8420 on the server. To enable home network access later, run sudo lex lan.")
+			return nil
+		}
+		return err
+	}
+	if err := runService("lan"); err != nil {
+		return err
+	}
+	printLANAddresses()
+	return nil
 }
 
 func managedInstall() bool {

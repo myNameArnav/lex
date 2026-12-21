@@ -21,7 +21,7 @@ stops before downloading a bundle. Run `lex update --check` to check for updates
 
 The installer from the main branch detects the CPU and Raspberry Pi model, verifies the release using
 its embedded public key, then calls `sudo ./lex install`. It starts Lex on
-localhost. Continue with [first login](#first-login) and grant the service
+localhost and offers LAN access in interactive terminals. Continue with [first login](#first-login) and grant the service
 account [media access](#install-a-systemd-service).
 
 The installer selects the latest stable release by default. To install a
@@ -131,9 +131,12 @@ the same `-data` path.
 
 ### First login
 
-For a headless server installed with `lex install` on a trusted home network,
-run **`sudo lex lan`** in your SSH session. Confirm the restart and, if this
-is your first login, choose an administrator name and password. Lex creates
+On a trusted home network, answer **yes** when the installer asks whether
+other devices should be able to connect. Press Enter to stay on localhost.
+Unattended installs without a terminal stay local. To enable access later,
+run **`sudo lex lan`** over SSH.
+
+If this is your first login, choose an administrator name and password. Lex creates
 the account while still on localhost, then restarts on all interfaces.
 Open the printed URL matching your server's LAN IP and sign in.
 HTTP is unencrypted. Restrict port 8420 to your LAN with a firewall and

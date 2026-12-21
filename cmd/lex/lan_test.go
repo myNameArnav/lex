@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -50,5 +52,13 @@ func TestPrepareLAN(t *testing.T) {
 				t.Fatalf("posted=%t err=%v", posted.Load(), err)
 			}
 		})
+	}
+}
+
+func TestReadLANChoice(t *testing.T) {
+	for input, want := range map[string]bool{"Y\n": true, " yes \n": true, "\n": false, "n\n": false, "": false, "yes": false, "unknown\n": false} {
+		if got := readLANChoice(bufio.NewReader(strings.NewReader(input))) == nil; got != want {
+			t.Errorf("answer %q: got %v", input, got)
+		}
 	}
 }
