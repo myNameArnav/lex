@@ -291,7 +291,13 @@ func chapterIntro(f *store.File) *Segment {
 // CreditsStart is where an item's end credits start for file f: the
 // detected (or stored chapter) segment, else a Credits chapter of f, else 0.
 func CreditsStart(db *sql.DB, itemID int64, f *store.File) float64 {
-	for _, s := range Segments(db, itemID) {
+	return CreditsFromSegments(Segments(db, itemID), f)
+}
+
+// CreditsFromSegments uses the same segments sent to the player, falling
+// back to the selected file's chapters when no credits were detected.
+func CreditsFromSegments(segments []Segment, f *store.File) float64 {
+	for _, s := range segments {
 		if s.Kind == "credits" && s.Start > 0 {
 			return s.Start
 		}
