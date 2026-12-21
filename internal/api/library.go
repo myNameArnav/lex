@@ -115,7 +115,9 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	if nu, err := s.St.NextUp(uid, 20); err == nil && len(nu) > 0 {
 		rows = append(rows, homeRow{ID: "nextup", Title: "Next Up", Kind: "landscape", Items: nu})
 	}
-	if wl, err := s.St.Watchlist(uid, 24); err == nil && len(wl) > 0 {
+	const watchlistLimit = 24
+	wl, wlErr := s.St.Watchlist(uid, watchlistLimit)
+	if wlErr == nil && len(wl) > 0 {
 		rows = append(rows, homeRow{ID: "watchlist", Title: "Watchlist", Kind: "poster", Items: wl})
 	}
 	if fav, err := s.St.Favorites(uid, 24); err == nil && len(fav) > 0 {
@@ -129,18 +131,30 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, homeRow{ID: "lib-" + strconv.FormatInt(l.ID, 10), Title: "Recently Added in " + l.Name, Kind: "poster", LibraryID: l.ID, Items: items})
 		}
 	}
-	for _, row := range rows {
-		for _, item := range row.Items {
-			if item.Backdrop != "" {
-				select {
-				case s.artQueue <- item.Backdrop:
-				default:
+	// A short shelf already contains every visible watchlist ID. If it
+	// filled up, check the other rows together for titles beyond the limit.
+	if wlErr == nil && len(wl) < watchlistLimit {
+		if len(wl) > 0 {
+			listed := make(map[int64]bool, len(wl))
+			for _, it := range wl {
+				listed[it.ID] = true
+			}
+			for _, row := range rows {
+				for _, it := range row.Items {
+					if listed[it.ID] {
+						it.UserData.Watchlist = true
+					}
 				}
 			}
 		}
-		if row.ID != "watchlist" {
-			s.withWatchlist(uid, row.Items...)
+	} else {
+		var cards []*store.Item
+		for _, row := range rows {
+			if row.ID != "watchlist" {
+				cards = append(cards, row.Items...)
+			}
 		}
+		s.withWatchlist(uid, cards...)
 	}
 	writeJSON(w, map[string]any{"rows": nonNil(rows), "libraries": libraryViews(libs, u.IsAdmin)})
 }

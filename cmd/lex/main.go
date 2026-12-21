@@ -268,7 +268,6 @@ Server and maintenance flags:`)
 		return ctx.Err() == nil && work.Err() == nil
 	}
 	go tricks.Run()
-	go srv.WarmBackdrops(ctx)
 
 	// Zero-config metadata: use a local Radarr as a TMDB source if present.
 	if c := st.Config(); c.RadarrURL == "" && !c.RadarrDetectDone {
