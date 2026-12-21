@@ -45,9 +45,12 @@ fi
 
 socket=/etc/systemd/system/lex-update.socket
 worker=/etc/systemd/system/lex-update@.service
-if [[ $action == enable-web ]]; then
-    [[ ! -e $socket && ! -L $socket && ! -e $worker && ! -L $worker ]] ||
-        die "Update units already exist. Inspect them before enabling web updates."
+disabled=$root/web-updates-disabled
+enable_web() {
+    if [[ -e $socket || -L $socket || -e $worker || -L $worker ]]; then
+        echo "Unexpected existing web update units. Leaving them untouched." >&2
+        return 1
+    fi
     cat > "$worker" <<'UNIT'
 # Managed by Lex web updates
 [Unit]
@@ -75,6 +78,25 @@ WantedBy=sockets.target
 UNIT
     systemctl daemon-reload
     systemctl enable --now lex-update.socket
+}
+
+setup_web() {
+    [[ ! -e $disabled ]] || return 0
+    if [[ ! -e $socket && ! -e $worker ]]; then
+        enable_web
+    elif [[ ! -L $socket && ! -L $worker ]] &&
+        grep -Fxq '# Managed by Lex web updates' "$socket" &&
+        grep -Fxq '# Managed by Lex web updates' "$worker"; then
+        systemctl enable --now lex-update.socket
+    else
+        echo "Unexpected web update units. Leaving them untouched." >&2
+        return 1
+    fi
+}
+
+if [[ $action == enable-web || $action == setup-web ]]; then
+    if [[ $action == enable-web ]]; then rm -f -- "$disabled"; fi
+    setup_web
     exit 0
 fi
 
@@ -91,6 +113,7 @@ disable_web() {
 }
 if [[ $action == disable-web ]]; then
     disable_web
+    touch "$disabled"
     exit 0
 fi
 
@@ -101,6 +124,7 @@ if [[ $action == uninstall ]]; then
         die "Unexpected Lex data directory or owner"
     [[ ! -e $retained && ! -L $retained ]] || die "Unexpected retention marker"
     disable_web
+    rm -f -- "$disabled"
     systemctl disable --now lex.service
     stat -c %u:%g "$data" > "$retained"
     rm -- "$unit" "$cli" "$root/current" "$root/managed"
@@ -234,6 +258,15 @@ if [[ $running == yes ]]; then
     wait_ready || die "Lex startup failed. See journalctl -u lex.service"
 fi
 trap - EXIT
+# Configure only after successful startup. A helper failure must never
+# roll back a healthy install or leave the old release behind.
+set +e
+( set -e; setup_web )
+web_status=$?
+set -e
+if [[ $web_status != 0 ]]; then
+    echo "Web updates unavailable. Check lex-update.socket and run sudo lex update --enable-web." >&2
+fi
 if [[ $action == update ]]; then
     rm -rf -- "$root/$old"
     echo "Lex updated."

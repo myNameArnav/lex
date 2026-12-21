@@ -151,6 +151,9 @@ func updateMode() string {
 	if _, err := os.Stat("/opt/lex/managed"); err != nil {
 		return "manual"
 	}
+	if _, err := os.Stat("/opt/lex/web-updates-disabled"); err == nil {
+		return "disabled"
+	}
 	if info, err := os.Stat(updateSocket); err == nil && info.Mode()&os.ModeSocket != 0 {
 		return "enabled"
 	}

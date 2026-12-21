@@ -113,16 +113,17 @@ In **Settings → Server → General**, choose **Check for updates** to compare
 the running version with the latest stable GitHub release. Checking never
 installs anything.
 
-For a managed systemd installation, run `sudo lex update --enable-web` once
-on the host to let Lex admins install signed upgrades. Older installations
-must first run `sudo lex update` to get a version with this command. Check
-again and choose **Update server** when a newer release is available.
+New managed systemd installs enable web updates automatically. Choose
+**Update server** when a newer release is available. If you upgraded from
+a release without web updates, its older installer could not add the helper.
+Run `sudo lex update --enable-web` once for setup alone, or let the next
+`sudo lex update` configure it even if Lex is already current.
 Back up first. Confirming downloads the release and interrupts playback
 when the server restarts.
 
-The optional systemd socket lets the local lex account request a signed
+The systemd socket lets the local lex account request a signed
 upgrade through the existing installer. It accepts only a newer stable version
-number. Use `sudo lex update --disable-web` to remove this permission.
+number. Use `sudo lex update --disable-web` to remove this permission. Later CLI updates preserve that choice.
 For failures, see `sudo journalctl -u 'lex-update@*'`.
 
 ### Uninstall or reinstall

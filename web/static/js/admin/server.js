@@ -125,21 +125,24 @@ function restartRow() {
 function updateRow(restart) {
   const status = h('span', { class: 'help', role: 'status' });
   const check = h('button', { type: 'button', class: 'btn sm' }, 'Check for updates');
-  const install = h('button', { type: 'button', class: 'btn sm primary', hidden: true }, 'Update server…');
+  const install = h('button', { type: 'button', class: 'btn sm primary hidden' }, 'Update server…');
   let target = '';
   const refresh = async () => {
     const u = await api('/api/admin/update', { timeout: 5000 });
     target = u.latest;
     restart.disabled = check.disabled = u.running;
-    install.hidden = !u.available || u.running || u.mode !== 'enabled';
+    install.classList.toggle('hidden', !u.available || u.running || u.mode !== 'enabled');
     if (u.running) status.textContent = `Installing ${target}… Lex will restart.`;
     else if (u.failed) status.textContent = `Update failed. Running ${u.current}. Check the host’s Lex update logs.`;
     else if (!u.available) status.textContent = u.latest ? `Up to date · ${u.current}` : `Installed ${u.current}`;
     else {
       status.textContent = `Installed ${u.current} · ${target} available. `;
-      if (u.mode === 'managed') status.append('To enable Update server, run ', h('code', null, 'sudo lex update --enable-web'), ' on the host, then check again.');
       if (u.mode === 'manual') status.append('Update the container image or replace the manual installation. ',
         h('a', { href: 'https://github.com/myNameArnav/lex/releases/latest', target: '_blank', rel: 'noopener' }, 'View release'));
+    }
+    if (!u.running && (u.mode === 'managed' || u.mode === 'disabled')) {
+      status.append(h('br'), u.mode === 'disabled' ? 'Web updates are disabled on this host.' : 'Web updates need one-time setup.',
+        ' Run ', h('code', null, 'sudo lex update --enable-web'), ' on the server, then check again.');
     }
     return u;
   };
@@ -158,7 +161,7 @@ function updateRow(restart) {
     status.textContent = 'Could not confirm the update. Reload to check the server version.';
   };
   check.onclick = () => run(check, async () => {
-    install.hidden = true;
+    install.classList.add('hidden');
     await api('/api/admin/update/check', { method: 'POST', body: {} });
     await refresh();
   }, null, { busyLabel: 'Checking…' });
@@ -167,7 +170,8 @@ function updateRow(restart) {
     if (!await confirmDialog(`Install Lex ${tag}? Back up your data first. Restarting interrupts playback and background jobs.`, 'Update server', true, 'Update server?')) return;
     await run(install, async () => {
       await api('/api/admin/update', { method: 'POST', body: { tag } });
-      restart.disabled = check.disabled = install.hidden = true;
+      restart.disabled = check.disabled = true;
+      install.classList.add('hidden');
       status.textContent = `Installing ${tag}… Lex will restart.`;
       await follow(tag);
     });

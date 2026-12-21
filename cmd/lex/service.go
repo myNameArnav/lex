@@ -159,9 +159,10 @@ func runCommand(args []string) error {
 		}
 		if tag == "" {
 			fmt.Println("Lex is up to date.")
-			return nil
+			action = "setup-web"
+		} else {
+			dir = filepath.Join(tmp, "lex")
 		}
-		dir = filepath.Join(tmp, "lex")
 	}
 	port := defaultInstallPort
 	if action == "install" {
