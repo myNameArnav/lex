@@ -133,21 +133,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	// A short shelf already contains every visible watchlist ID. If it
 	// filled up, check the other rows together for titles beyond the limit.
-	if wlErr == nil && len(wl) < watchlistLimit {
-		if len(wl) > 0 {
-			listed := make(map[int64]bool, len(wl))
-			for _, it := range wl {
-				listed[it.ID] = true
-			}
-			for _, row := range rows {
-				for _, it := range row.Items {
-					if listed[it.ID] {
-						it.UserData.Watchlist = true
-					}
-				}
-			}
-		}
-	} else {
+	if wlErr != nil || len(wl) == watchlistLimit {
 		var cards []*store.Item
 		for _, row := range rows {
 			if row.ID != "watchlist" {
@@ -155,6 +141,18 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		s.withWatchlist(uid, cards...)
+	} else if len(wl) > 0 {
+		listed := make(map[int64]bool, len(wl))
+		for _, it := range wl {
+			listed[it.ID] = true
+		}
+		for _, row := range rows {
+			for _, it := range row.Items {
+				if listed[it.ID] {
+					it.UserData.Watchlist = true
+				}
+			}
+		}
 	}
 	writeJSON(w, map[string]any{"rows": nonNil(rows), "libraries": libraryViews(libs, u.IsAdmin)})
 }

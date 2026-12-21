@@ -227,3 +227,51 @@ func equalIDs(got []int64, want ...int64) bool {
 	}
 	return true
 }
+
+func TestHomeWatchlistFlagsBeyondShelf(t *testing.T) {
+	s, c, ids := browseServer(t)
+	u, err := s.St.TokenUser(c.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ids["first"]
+	if err := s.St.SetFavorite(u.ID, id, true); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		var home struct{ Rows []homeRow }
+		if code := getJSON(t, c.h, c.token, "/api/home", &home); code != 200 {
+			t.Fatal(code)
+		}
+		for _, row := range home.Rows {
+			if row.ID == "favorites" && len(row.Items) == 1 && row.Items[0].ID == id {
+				if got := row.Items[0].UserData.Watchlist; got != want {
+					t.Fatalf("watchlist flag %v, want %v", got, want)
+				}
+				return
+			}
+		}
+		t.Fatal("missing favorite")
+	}
+	check(false)
+	if err := s.St.SetWatchlist(u.ID, id, true); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	// Push the favorite past the 24-card Home shelf.
+	for i := 0; i < 24; i++ {
+		movie, err := s.St.InsertItem(&store.Item{LibraryID: 1, Kind: "movie", Title: "New", Path: "/m/new-" + itoa(int64(i))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.St.SetWatchlist(u.ID, movie, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(true)
+	if err := s.St.SetWatchlist(u.ID, id, false); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
