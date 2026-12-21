@@ -100,8 +100,8 @@ export function arrPage() {
   });
 }
 
-function restartButton() {
-  const btn = h('button', { class: 'btn', type: 'button' }, 'Restart server');
+function restartRow() {
+  const btn = h('button', { class: 'btn sm danger', type: 'button' }, 'Restart…');
   btn.onclick = async () => {
     if (!await confirmDialog('Restarting Lex stops playback for everyone and interrupts background jobs.', 'Restart', true, 'Restart server?')) return;
     await run(btn, async () => {
@@ -116,13 +116,16 @@ function restartButton() {
       throw new Error('Could not confirm the restart. Check the Lex server logs.');
     }, 'Lex restarted', { busyLabel: 'Restarting…' });
   };
-  return h('div', { class: 'field' }, btn);
+  return h('div', { class: 'toggle-row' },
+    h('div', { class: 'lbl' }, h('b', null, 'Restart server'),
+      h('span', { class: 'help' }, 'Stops playback for everyone and interrupts background jobs.')),
+    btn);
 }
 
 export function generalSection() {
   return configForm(({ num, text }) => [
     h('div', { class: 'form-section' }, h('h2', null, 'General'),
-      field('Server name', text('serverName')), restartButton()),
+      field('Server name', text('serverName')), restartRow()),
     h('div', { class: 'form-section' }, h('h2', null, 'Playback history'),
       field('Keep history for (days)', num('historyRetentionDays', { min: 0, max: 36500 }), '0 keeps it forever. Older plays are deleted hourly, and the Playback dashboard only covers what is kept.')),
   ]);
