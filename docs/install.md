@@ -131,6 +131,12 @@ the same `-data` path.
 
 ### First login
 
+For a managed install, press Enter to use **8240** or type a port from
+1024 to 65535. If the port is busy, enter another one. Without a terminal,
+installation stops if 8240 is busy. Updates preserve your configured port.
+Use your chosen port in place of 8420 in the examples below. Portable and
+container installs still default to 8420.
+
 On a trusted home network, answer **yes** when the installer asks whether
 other devices should be able to connect. Press Enter to stay on localhost.
 Unattended installs without a terminal stay local. To enable access later,
@@ -148,7 +154,7 @@ the same URL there. Create the first administrator before allowing LAN access.
 For portable runs, use `-addr :8420` after setup. For older managed releases,
 change `127.0.0.1:8420` to `:8420` in `/etc/systemd/system/lex.service`,
 then run `sudo systemctl daemon-reload` and `sudo lex restart`.
-Reverse that edit to return to localhost. Keep port 8420 for updater health checks.
+Reverse that edit to return to localhost. The updater reads the configured port.
 
 Add an absolute media path under **Settings → Libraries**.
 

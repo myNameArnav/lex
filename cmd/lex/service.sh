@@ -4,6 +4,7 @@ umask 022
 action=$1
 src=$2
 target=$3
+port=$4
 root=/opt/lex
 unit=/etc/systemd/system/lex.service
 cli=/usr/local/bin/lex
@@ -33,6 +34,11 @@ if [[ $action == install ]]; then
 else
     [[ -f $root/managed && -f $unit && $(readlink "$cli") == "$root/current/lex" ]] ||
         die "This service was not created by lex install"
+    if [[ $action == update || $action == check-lan ]]; then
+        # Updates keep the existing unit, including any LAN binding.
+        port=$(sed -nE 's/^ExecStart=.* -addr [^ ]*:([0-9]+) .*/\1/p' "$unit")
+        [[ $port =~ ^[0-9]+$ ]] || die "Cannot determine the Lex port from $unit"
+    fi
     old=$(readlink "$root/current")
     [[ $old =~ ^release\.[a-zA-Z0-9]+$ ]] || die "Unexpected installed release path"
 fi
@@ -56,16 +62,16 @@ fi
 if [[ $action == lan || $action == check-lan ]]; then
     [[ ! -L $unit && $(systemctl show -p FragmentPath --value lex.service) == "$unit" &&
        -z $(systemctl show -p DropInPaths --value lex.service) ]] &&
-        grep -Fxq 'ExecStart=/opt/lex/current/lex -addr 127.0.0.1:8420 -data /var/lib/lex' "$unit" ||
+        grep -Fxq "ExecStart=/opt/lex/current/lex -addr 127.0.0.1:$port -data /var/lib/lex" "$unit" ||
         die "Expected the default localhost service without overrides. Check systemctl cat lex.service"
     systemctl is-active --quiet lex.service || die "Start Lex first with sudo lex start"
-    if [[ $action == check-lan ]]; then exit 0; fi
+    if [[ $action == check-lan ]]; then echo "$port"; exit 0; fi
 fi
 
 wait_ready() {
-    echo "Waiting for Lex to respond on port 8420…"
+    echo "Waiting for Lex to respond on port $port…"
     for attempt in {1..30}; do
-        if "$cli" -healthcheck 2>/dev/null && systemctl is-active --quiet lex.service; then
+        if "$cli" -healthcheck -addr "127.0.0.1:$port" 2>/dev/null && systemctl is-active --quiet lex.service; then
             return 0
         fi
         if (( attempt % 5 == 0 && attempt < 30 )); then
@@ -77,9 +83,9 @@ wait_ready() {
 }
 if [[ $action == lan ]]; then
     echo "Restarting Lex with home network access…"
-    sed -i 's/-addr 127\.0\.0\.1:8420 /-addr :8420 /' "$unit"
+    sed -i "s/-addr 127\.0\.0\.1:$port /-addr :$port /" "$unit"
     if systemctl daemon-reload && systemctl restart lex.service && wait_ready; then exit 0; fi
-    sed -i 's/-addr :8420 /-addr 127.0.0.1:8420 /' "$unit"
+    sed -i "s/-addr :$port /-addr 127.0.0.1:$port /" "$unit"
     systemctl daemon-reload
     systemctl restart lex.service
     die "LAN startup failed. Restored the localhost configuration."
@@ -153,7 +159,7 @@ if [[ $action == install ]]; then
     fi
     switched=yes
     echo "Configuring the systemd service…"
-    sed -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
+    sed -e "s/127[.]0[.]0[.]1:8420/127.0.0.1:$port/" -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
     ln -s "$root/current/lex" "$cli"
     touch "$root/managed"
     systemctl daemon-reload

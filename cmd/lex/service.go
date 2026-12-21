@@ -1,16 +1,22 @@
 package main
 
 import (
+	"bufio"
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 
 	ver "lex/internal/version"
 )
@@ -141,10 +147,35 @@ func runCommand(args []string) error {
 		}
 		dir = filepath.Join(tmp, "lex")
 	}
+	port := defaultInstallPort
+	if action == "install" {
+		// The bootstrap may be piped into bash. Never read answers from the script.
+		var input io.Reader
+		output := io.Writer(os.Stderr)
+		if term.IsTerminal(int(os.Stdout.Fd())) {
+			if tty, openErr := os.OpenFile("/dev/tty", os.O_RDWR, 0); openErr == nil {
+				defer tty.Close()
+				input, output = tty, tty
+			}
+		}
+		port, err = installPort(input, output, net.Listen)
+		if err != nil {
+			return err
+		}
+	}
 	runService := func(step string) error {
-		cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", step, dir, target)
+		cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", step, dir, target, fmt.Sprint(port))
 		cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		cmd.Stderr = os.Stderr
+		if step == "check-lan" {
+			raw, err := cmd.Output()
+			if err != nil {
+				return err
+			}
+			port, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+			return err
+		}
+		cmd.Stdout = os.Stdout
 		return cmd.Run()
 	}
 	if action != "lan" {
@@ -155,12 +186,12 @@ func runCommand(args []string) error {
 	if err := runService("check-lan"); err != nil {
 		return err
 	}
-	if err := prepareLAN("http://127.0.0.1:8420", confirmLAN, adminCredentials); err != nil {
+	if err := prepareLAN(fmt.Sprintf("http://127.0.0.1:%d", port), confirmLAN, adminCredentials); err != nil {
 		if action == "install" {
 			if err != errLocalOnly {
 				fmt.Fprintln(os.Stderr, "LAN setup skipped:", err)
 			}
-			fmt.Println("Open http://localhost:8420 on the server. To enable home network access later, run sudo lex lan.")
+			fmt.Printf("Open http://localhost:%d on the server. To enable home network access later, run sudo lex lan.\n", port)
 			return nil
 		}
 		return err
@@ -168,7 +199,7 @@ func runCommand(args []string) error {
 	if err := runService("lan"); err != nil {
 		return err
 	}
-	printLANAddresses()
+	printLANAddresses(port)
 	return nil
 }
 
@@ -204,4 +235,46 @@ func serviceControl(action string) error {
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
+}
+
+const defaultInstallPort = 8240
+
+// Probe the same loopback address as the managed unit before installing files.
+func installPort(input io.Reader, output io.Writer, listen func(string, string) (net.Listener, error)) (int, error) {
+	var scanner *bufio.Scanner
+	if input != nil {
+		scanner = bufio.NewScanner(input)
+	}
+	for {
+		port := defaultInstallPort
+		if scanner != nil {
+			fmt.Fprintf(output, "Lex HTTP port [%d]: ", defaultInstallPort)
+			if !scanner.Scan() {
+				if err := scanner.Err(); err != nil {
+					return 0, err
+				}
+				return 0, errors.New("installation cancelled")
+			}
+			if raw := strings.TrimSpace(scanner.Text()); raw != "" {
+				n, err := strconv.ParseUint(raw, 10, 16)
+				if err != nil || n < 1024 {
+					fmt.Fprintln(output, "Enter a port from 1024 to 65535.")
+					continue
+				}
+				port = int(n)
+			}
+		}
+		l, err := listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if errors.Is(err, unix.EADDRINUSE) {
+			if scanner == nil {
+				return 0, fmt.Errorf("port %d is in use. Run interactively to choose another port", port)
+			}
+			fmt.Fprintf(output, "Port %d is in use. Choose another port.\n", port)
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("check Lex port: %w", err)
+		}
+		return port, l.Close()
+	}
 }

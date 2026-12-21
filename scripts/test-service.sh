@@ -18,7 +18,7 @@ case "$1" in
         esac ;;
     enable)
         cd /
-        setpriv --reuid=lex --regid=lex --init-groups /opt/lex/current/lex -data /var/lib/lex >/tmp/server.log 2>&1 &
+        setpriv --reuid=lex --regid=lex --init-groups /opt/lex/current/lex -addr 127.0.0.1:8240 -data /var/lib/lex >/tmp/server.log 2>&1 &
         echo $! >/tmp/lex-pid ;;
     is-active) kill -0 "$(cat /tmp/lex-pid)" ;;
     disable) kill "$(cat /tmp/lex-pid)" ;;
