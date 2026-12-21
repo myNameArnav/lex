@@ -3,7 +3,7 @@
 ## One-command install
 
 On Debian 13 or compatible 64-bit Linux with systemd, Bash, curl, OpenSSL 3,
-tar and sha256sum, run the [installer](../install.sh) as a regular user.
+tar, gzip, sha256sum and sudo, run the [installer](../install.sh) as a regular user.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | bash
@@ -14,6 +14,16 @@ prefer. It detects the CPU and Raspberry Pi model, verifies the release using
 its embedded public key, then calls `sudo ./lex install`. It starts Lex on
 localhost. Continue with [first login](#first-login) and grant the service
 account [media access](#install-a-systemd-service).
+
+The installer selects the latest stable release by default. To install a
+specific signed release, replace `X.Y.Z` with its version number.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | bash -s -- --version X.Y.Z
+```
+
+This selects the release bundle only. The bootstrap script still comes from
+`main`. For an existing installation, use `sudo lex update`.
 
 ## Linux downloads
 
