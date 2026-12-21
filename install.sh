@@ -14,8 +14,33 @@ bundle_target() {
     esac
 }
 
+check_existing_install() {
+    if [[ -f $1/managed && -x $1/current/lex ]]; then
+        echo "Lex is already installed. Run 'lex update --check' to check for updates." >&2
+        return 1
+    fi
+}
+
 install_lex() (
-    for tool in curl openssl tar sha256sum; do
+    local requested="" channel=latest/download tool
+    case "${1-}" in
+        --help|-h) echo "Usage: bash install.sh [--version X.Y.Z]"; exit 0 ;;
+        --version)
+            if (( $# != 2 )) || [[ ! $2 =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "Expected --version X.Y.Z" >&2
+                exit 1
+            fi
+            requested=v${2#v}
+            channel=download/$requested
+            ;;
+        *) if (( $# )); then echo "Usage: bash install.sh [--version X.Y.Z]" >&2; exit 1; fi ;;
+    esac
+    check_existing_install /opt/lex
+    if (( EUID != 0 )) && ! command -v sudo >/dev/null; then
+        echo "Install sudo to run the verified Lex installer." >&2
+        exit 1
+    fi
+    for tool in curl openssl tar gzip sha256sum grep mktemp tr; do
         command -v "$tool" >/dev/null || { echo "Install $tool first." >&2; exit 1; }
     done
     local model="" target tmp name repo tag
@@ -37,11 +62,15 @@ KEY
         curl -qfsSL --proto '=https' --proto-redir '=https' --retry 3 "$1" -o "$2"
     }
     echo "Checking signed Lex release for $target…"
-    fetch "$repo/latest/download/checksums.txt" checksums.txt
+    fetch "$repo/$channel/checksums.txt" checksums.txt
     read -r _ tag < checksums.txt
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version." >&2; exit 1; }
     fetch "$repo/download/$tag/checksums.txt.sig" checksums.txt.sig
     openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in checksums.txt -sigfile checksums.txt.sig
+    if [[ -n $requested && $tag != "$requested" ]]; then
+        echo "Requested $requested but received a manifest for $tag." >&2
+        exit 1
+    fi
     echo "Downloading $name ($tag)…"
     fetch "$repo/download/$tag/$name" "$name"
     sha256sum "$name" | grep -Fxf - checksums.txt >/dev/null || { echo "Archive checksum mismatch." >&2; exit 1; }
@@ -52,6 +81,6 @@ KEY
 main() {
     [[ $(uname -s) == Linux && -d /run/systemd/system && $(getconf LONG_BIT) == 64 ]] ||
         { echo "Lex installation requires 64-bit Linux with systemd." >&2; exit 1; }
-    install_lex
+    install_lex "$@"
 }
-if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main; fi
+if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main "$@"; fi

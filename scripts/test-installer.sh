@@ -12,11 +12,18 @@ sed -n '/^-----BEGIN PUBLIC KEY-----/,/^-----END PUBLIC KEY-----/p' install.sh |
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
+mkdir -p existing/current
+touch existing/managed existing/current/lex
+chmod +x existing/current/lex
+if check_existing_install existing; then exit 1; fi
+rm existing/managed
+check_existing_install existing
+# Keep offline tests independent of any live installation on this host.
 export fixture
 export LEX_RELEASE_KEY
 LEX_RELEASE_KEY=$(openssl genpkey -algorithm ED25519)
 printf '%s\n' "$LEX_RELEASE_KEY" | openssl pkey -pubout > test.pub
-sed "s|$(sed -n 2p "$root/cmd/lex/release.pub")|$(sed -n 2p test.pub)|" "$root/install.sh" > test.sh
+sed -e 's|check_existing_install /opt/lex|check_existing_install "$fixture/existing"|' -e "s|$(sed -n 2p "$root/cmd/lex/release.pub")|$(sed -n 2p test.pub)|" "$root/install.sh" > test.sh
 mkdir lex
 printf '%s\n' '#!/bin/sh' 'echo "$1" > "$fixture/result"' > lex/lex
 chmod +x lex/lex
@@ -30,14 +37,31 @@ bash "$root/scripts/sign-release.sh" test.pub
 unset LEX_RELEASE_KEY
 curl() {
     local url=${@: -3:1}
+    echo "$url" >> "$fixture/urls"
     cp "$fixture/${url##*/}" "${@: -1}"
 }
 sudo() { "$@"; }
 export -f curl sudo
-run_test() { bash -c 'source ./test.sh; install_lex'; }
+run_test() { bash -c 'source ./test.sh; install_lex "$@"' bash "$@"; }
+touch existing/managed
+if run_test; then exit 1; fi
+test ! -e urls
+rm existing/managed
 run_test
 grep -qx install result
 rm result
+grep -q '/latest/download/checksums.txt$' urls
+: > urls
+run_test --version 1.2.3
+grep -qx install result
+grep -q '/download/v1.2.3/checksums.txt$' urls
+rm result
+if run_test --version v1.2.4; then exit 1; fi
+: > urls
+if run_test --version ../invalid; then exit 1; fi
+if run_test --unknown; then exit 1; fi
+test ! -s urls
+test ! -e result
 for file in *.tar.gz; do echo corruption >> "$file"; done
 if run_test; then exit 1; fi
 echo corruption >> checksums.txt
