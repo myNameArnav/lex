@@ -73,7 +73,9 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	if c.IntroDetect && !old.IntroDetect || c.CreditsDetect && !old.CreditsDetect {
 		s.Intro.Trigger()
 	}
-	if c.TrickplayEnabled && !old.TrickplayEnabled || c.Quiet() != old.Quiet() {
+	if c.Quiet() != old.Quiet() {
+		s.Trick.ScheduleChanged()
+	} else if c.TrickplayEnabled && !old.TrickplayEnabled {
 		s.Trick.Trigger()
 	}
 	// New metadata credentials: retry everything that failed.
