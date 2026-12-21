@@ -21,7 +21,7 @@ stops before downloading a bundle. Run `lex update --check` to check for updates
 
 The installer from the main branch detects the CPU and Raspberry Pi model, verifies the release using
 its embedded public key, then calls `sudo ./lex install`. It starts Lex on
-localhost. Continue with [first login](#first-login) and grant the service
+localhost and offers LAN access in interactive terminals. Continue with [first login](#first-login) and grant the service
 account [media access](#install-a-systemd-service).
 
 The installer selects the latest stable release by default. To install a
@@ -137,14 +137,26 @@ installation stops if 8240 is busy. Updates preserve your configured port.
 Use your chosen port in place of 8420 in the examples below. Portable and
 container installs still default to 8420.
 
-Open <http://localhost:8420> on the server. For a headless server, forward
-the port from your computer with `ssh -L 8420:127.0.0.1:8420 user@server`
-and open the same URL there. Create the first administrator before allowing
-LAN access. Add an absolute media path under **Settings → Libraries**.
-For LAN access behind a firewall, use `-addr :8420` for a portable run.
-For the installed service, change `127.0.0.1:8420` to `:8420` in
-`/etc/systemd/system/lex.service`, then run `sudo systemctl daemon-reload`
-and `sudo lex restart`. The updater reads the port from the service unit.
+On a trusted home network, answer **yes** when the installer asks whether
+other devices should be able to connect. Press Enter to stay on localhost.
+Unattended installs without a terminal stay local. To enable access later,
+run **`sudo lex lan`** over SSH.
+
+If this is your first login, choose an administrator name and password. Lex creates
+the account while still on localhost, then restarts on all interfaces.
+Open the printed URL matching your server's LAN IP and sign in.
+HTTP is unencrypted. Restrict port 8420 to your LAN with a firewall and
+never forward it on your router.
+
+To keep Lex local, open <http://localhost:8420> on the server or run
+`ssh -N -L 8420:127.0.0.1:8420 user@server` on your computer and open
+the same URL there. Create the first administrator before allowing LAN access.
+For portable runs, use `-addr :8420` after setup. For older managed releases,
+change `127.0.0.1:8420` to `:8420` in `/etc/systemd/system/lex.service`,
+then run `sudo systemctl daemon-reload` and `sudo lex restart`.
+Reverse that edit to return to localhost. The updater reads the configured port.
+
+Add an absolute media path under **Settings → Libraries**.
 
 Keep the extracted directory together. Lex looks for FFmpeg and FFprobe in
 `bin/` beside its executable, then on `PATH`. Flags override environment

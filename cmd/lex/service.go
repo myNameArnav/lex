@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"golang.org/x/term"
 	"io"
 	"net"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 
 	ver "lex/internal/version"
 )
@@ -29,13 +29,14 @@ var commandHelp = map[string]string{
 	"doctor":  "Usage: lex doctor\nCheck media tools, hardware, disk space, database and library access. Use sudo lex doctor for the installed service.",
 	"status":  "Usage: lex status\nShow the managed service state and recent messages.",
 	"logs":    "Usage: lex logs\nShow the last 100 journal entries for lex.service.",
+	"lan":     "Usage: sudo lex lan\nCreate the first admin if needed and restart the managed service on all interfaces (trusted networks only).",
 	"start":   "Usage: sudo lex start\nStart the installed service.",
 	"stop":    "Usage: sudo lex stop\nStop the installed service, interrupting playback.",
 	"restart": "Usage: sudo lex restart\nRestart the installed service, interrupting playback.",
 	"install": `Usage: sudo ./lex install
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
-Open the printed URL to finish setup. A reinstall reuses retained data.`,
+Choose LAN access during interactive setup or keep Lex on localhost. A reinstall reuses retained data.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
 Check without downloading a bundle, or install a newer stable version.
 Download and verify the latest stable release for this installation.
@@ -162,10 +163,44 @@ func runCommand(args []string) error {
 			return err
 		}
 	}
-	cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", action, dir, target, fmt.Sprint(port))
-	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	return cmd.Run()
+	runService := func(step string) error {
+		cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", step, dir, target, fmt.Sprint(port))
+		cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+		cmd.Stderr = os.Stderr
+		if step == "check-lan" {
+			raw, err := cmd.Output()
+			if err != nil {
+				return err
+			}
+			port, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+			return err
+		}
+		cmd.Stdout = os.Stdout
+		return cmd.Run()
+	}
+	if action != "lan" {
+		if err := runService(action); err != nil || action != "install" {
+			return err
+		}
+	}
+	if err := runService("check-lan"); err != nil {
+		return err
+	}
+	if err := prepareLAN(fmt.Sprintf("http://127.0.0.1:%d", port), confirmLAN, adminCredentials); err != nil {
+		if action == "install" {
+			if err != errLocalOnly {
+				fmt.Fprintln(os.Stderr, "LAN setup skipped:", err)
+			}
+			fmt.Printf("Open http://localhost:%d on the server. To enable home network access later, run sudo lex lan.\n", port)
+			return nil
+		}
+		return err
+	}
+	if err := runService("lan"); err != nil {
+		return err
+	}
+	printLANAddresses(port)
+	return nil
 }
 
 func managedInstall() bool {

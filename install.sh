@@ -59,12 +59,15 @@ MCowBQYDK2VwAyEAZ4FCCDpArQcCEtHD7draxVx4Ta2qfZHKw+AbvNQ1fh4=
 -----END PUBLIC KEY-----
 KEY
     fetch() {
-        curl -qfsSL --proto '=https' --proto-redir '=https' --retry 3 "$1" -o "$2"
+        local progress=--silent
+        if [[ -t 2 && $2 == *.tar.gz ]]; then progress=--progress-bar; fi
+        curl -qfSL "$progress" --proto '=https' --proto-redir '=https' --retry 3 "$1" -o "$2"
     }
     echo "Checking signed Lex release for $target…"
     fetch "$repo/$channel/checksums.txt" checksums.txt
     read -r _ tag < checksums.txt
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version." >&2; exit 1; }
+    echo "Fetching and verifying the release signature for $tag…"
     fetch "$repo/download/$tag/checksums.txt.sig" checksums.txt.sig
     openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in checksums.txt -sigfile checksums.txt.sig
     if [[ -n $requested && $tag != "$requested" ]]; then
@@ -73,9 +76,20 @@ KEY
     fi
     echo "Downloading $name ($tag)…"
     fetch "$repo/download/$tag/$name" "$name"
+    echo "Verifying the downloaded archive checksum…"
     sha256sum "$name" | grep -Fxf - checksums.txt >/dev/null || { echo "Archive checksum mismatch." >&2; exit 1; }
+    echo "Extracting Lex, FFmpeg and FFprobe…"
     tar -xzf "$name" --no-same-owner
-    if (( EUID == 0 )); then ./lex/lex install; else sudo ./lex/lex install; fi
+    echo "Starting the verified system installer…"
+    # With curl | bash, stdin belongs to the script. Give only the verified
+    # installer the terminal, and never consume script bytes as answers.
+    local -a installer=(./lex/lex install)
+    if (( EUID != 0 )); then installer=(sudo "${installer[@]}"); fi
+    if [[ -t 1 ]] && { exec 3</dev/tty; } 2>/dev/null; then
+        "${installer[@]}" <&3 3<&-
+    else
+        "${installer[@]}" </dev/null
+    fi
 )
 
 main() {

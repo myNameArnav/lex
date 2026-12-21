@@ -47,7 +47,9 @@ touch existing/managed
 if run_test; then exit 1; fi
 test ! -e urls
 rm existing/managed
-run_test
+run_test | tee progress.log
+grep -q "Verifying the downloaded archive" progress.log
+grep -q "Extracting Lex" progress.log
 grep -qx install result
 rm result
 grep -q '/latest/download/checksums.txt$' urls

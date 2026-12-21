@@ -34,7 +34,7 @@ if [[ $action == install ]]; then
 else
     [[ -f $root/managed && -f $unit && $(readlink "$cli") == "$root/current/lex" ]] ||
         die "This service was not created by lex install"
-    if [[ $action == update ]]; then
+    if [[ $action == update || $action == check-lan ]]; then
         # Updates keep the existing unit, including any LAN binding.
         port=$(sed -nE 's/^ExecStart=.* -addr [^ ]*:([0-9]+) .*/\1/p' "$unit")
         [[ $port =~ ^[0-9]+$ ]] || die "Cannot determine the Lex port from $unit"
@@ -59,19 +59,42 @@ if [[ $action == uninstall ]]; then
     exit 0
 fi
 
-# Copy only the release files, never a portable installation's data or cache.
-next=$(mktemp -d "$root/release.XXXXXXXX")
-switched=no
-created=no
+if [[ $action == lan || $action == check-lan ]]; then
+    [[ ! -L $unit && $(systemctl show -p FragmentPath --value lex.service) == "$unit" &&
+       -z $(systemctl show -p DropInPaths --value lex.service) ]] &&
+        grep -Fxq "ExecStart=/opt/lex/current/lex -addr 127.0.0.1:$port -data /var/lib/lex" "$unit" ||
+        die "Expected the default localhost service without overrides. Check systemctl cat lex.service"
+    systemctl is-active --quiet lex.service || die "Start Lex first with sudo lex start"
+    if [[ $action == check-lan ]]; then echo "$port"; exit 0; fi
+fi
+
 wait_ready() {
+    echo "Waiting for Lex to respond on port $port…"
     for attempt in {1..30}; do
         if "$cli" -healthcheck -addr "127.0.0.1:$port" 2>/dev/null && systemctl is-active --quiet lex.service; then
             return 0
+        fi
+        if (( attempt % 5 == 0 && attempt < 30 )); then
+            echo "Still waiting for Lex (health check $attempt of 30)…"
         fi
         sleep 1
     done
     return 1
 }
+if [[ $action == lan ]]; then
+    echo "Restarting Lex with home network access…"
+    sed -i "s/-addr 127\.0\.0\.1:$port /-addr :$port /" "$unit"
+    if systemctl daemon-reload && systemctl restart lex.service && wait_ready; then exit 0; fi
+    sed -i "s/-addr :$port /-addr 127.0.0.1:$port /" "$unit"
+    systemctl daemon-reload
+    systemctl restart lex.service
+    die "LAN startup failed. Restored the localhost configuration."
+fi
+
+# Copy only the release files, never a portable installation's data or cache.
+next=$(mktemp -d "$root/release.XXXXXXXX")
+switched=no
+created=no
 cleanup() {
     status=$?
     set +e
@@ -110,6 +133,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+echo "Copying Lex and media tools to $root…"
 chmod 755 "$next"
 install -m 755 "$src/lex" "$next/"
 install -m 644 "$src"/{target,lex.service,LICENSE,THIRD_PARTY_NOTICES.md} "$next/"
@@ -117,6 +141,7 @@ mkdir "$next"/{lib,bin,licenses}
 install -m 755 "$src"/bin/{ffmpeg,ffprobe} "$next/bin/"
 install -m 644 "$src"/lib/* "$next/lib/"
 install -m 644 "$src"/licenses/* "$next/licenses/"
+echo "Checking that FFmpeg, FFprobe and Lex can run…"
 "$next/bin/ffmpeg" -version >/dev/null
 "$next/bin/ffprobe" -version >/dev/null
 "$next/lex" -version
@@ -124,6 +149,7 @@ ln -s "${next##*/}" "$root/pending"
 running=yes
 if [[ $action == install ]]; then
     if [[ $reuse == no ]]; then
+        echo "Creating the lex service account and $data…"
         useradd --system --user-group --no-create-home --home-dir "$data" --shell /usr/sbin/nologin lex
         created=yes
         install -d -m 700 -o lex -g lex "$data"
@@ -132,6 +158,7 @@ if [[ $action == install ]]; then
         done
     fi
     switched=yes
+    echo "Configuring the systemd service…"
     sed -e "s/127[.]0[.]0[.]1:8420/127.0.0.1:$port/" -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
     ln -s "$root/current/lex" "$cli"
     touch "$root/managed"
@@ -146,6 +173,7 @@ fi
 mv -Tf "$root/pending" "$root/current"
 switched=yes
 if [[ $action == install ]]; then
+    echo "Enabling and starting lex.service…"
     systemctl enable --now lex.service
 elif [[ $running == yes ]]; then
     systemctl restart lex.service
@@ -159,11 +187,6 @@ if [[ $action == update ]]; then
     echo "Lex updated."
 else
     if [[ $reuse == yes ]]; then rm -- "$retained"; fi
-    echo "Lex installed. Open http://localhost:$port on the server."
-    echo "For remote setup, run on your computer: ssh -N -L $port:127.0.0.1:$port user@server"
-    echo "Replace user@server with your SSH login and open the same URL on your computer."
-    if [[ $reuse == no ]]; then
-        echo "Create the first administrator before allowing LAN access."
-    fi
+    echo "Lex installed."
     echo "Grant the lex user read and directory traversal access to your media."
 fi

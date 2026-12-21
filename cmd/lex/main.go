@@ -66,6 +66,7 @@ Run lex without arguments to start the server on localhost:8420.
 
 Commands for Linux release bundles:
   install     Set up and start a systemd service
+  lan         Set up access from a trusted home network
   update      Install a newer release or use --check to check without installing
   uninstall   Remove the service and programs, keeping your data
   start, stop, restart, status, logs   Manage the installed service
