@@ -15,7 +15,7 @@ import (
 
 // tvLibrary adds a show (a special and three episodes) and a movie, with
 // durations, and returns a viewer's token.
-func tvLibrary(t *testing.T, s *Server) string {
+func tvLibrary(t testing.TB, s *Server) string {
 	t.Helper()
 	db := s.St.DB()
 	for _, q := range []string{
