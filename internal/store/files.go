@@ -208,6 +208,11 @@ func (s *Store) LibraryFiles(libID int64) ([]*File, error) {
 	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE library_id=?`, libID)
 }
 
+// FolderFiles uses the path index to avoid loading unrelated titles.
+func (s *Store) FolderFiles(libID int64, folder string) ([]*File, error) {
+	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE library_id=? AND path>? AND path<?`, libID, folder+"/", folder+"0")
+}
+
 // OtherLibraryFiles maps the paths of files inside roots that belong to a
 // library other than libID to that library's name. A file can only be in
 // one library, so these are the files a nested (or enclosing) library
@@ -239,15 +244,15 @@ func (s *Store) AllFiles() ([]*File, error) {
 	return s.queryFiles(`SELECT ` + fileCols + ` FROM files WHERE extra=''`)
 }
 
-// VideoFiles returns the probed title files (not extras) at least
+// VideoPage returns the probed title files (not extras) at least
 // minDuration seconds long that have a video stream, without their Info
 // (File loads it).
-func (s *Store) VideoFiles(minDuration float64) ([]*File, error) {
+func (s *Store) VideoPage(minDuration float64, after int64, limit int) ([]*File, error) {
 	// vcodec is the first video stream's codec, so the JSON is only read
 	// for files without one (audio only, or a codec ffprobe can't name).
-	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE extra='' AND info<>'' AND duration>=?
+	return s.queryFiles(`SELECT `+fileColsNoInfo+` FROM files WHERE id>? AND extra='' AND probed_at>0 AND info<>'' AND duration>=?
 		AND (vcodec<>'' OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(info) THEN info ELSE '{}' END, '$.streams') s
-			WHERE json_extract(s.value, '$.type')='video'))`, minDuration)
+			WHERE json_extract(s.value, '$.type')='video')) ORDER BY id LIMIT ?`, after, minDuration, limit)
 }
 
 // Failed probes are retried with a growing delay (1h, 2h, 4h, ... up to a
@@ -258,12 +263,24 @@ const (
 	probeRetryMax  = 7 * 24 * 3600
 )
 
-// FilesNeedingProbe returns files never probed (or changed since) and files
-// whose last probe failed and whose retry delay has passed.
-func (s *Store) FilesNeedingProbe() ([]*File, error) {
-	return s.queryFiles(`SELECT `+fileCols+` FROM files WHERE probed_at=0
-		OR (probe_error<>'' AND probed_at <= ? - MIN(?, ? << MIN(MAX(probe_attempts-1, 0), 20)))
-		ORDER BY added_at DESC`, now(), probeRetryMax, probeRetryBase)
+const needsProbe = `probed_at=0 OR (probe_error<>'' AND probed_at <= ? - MIN(?, ? << MIN(MAX(probe_attempts-1, 0), 20)))`
+
+func (s *Store) ProbeCount() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM files WHERE `+needsProbe, now(), probeRetryMax, probeRetryBase).Scan(&n)
+	return n, err
+}
+
+// ProbePage walks newest IDs first. Successful probes disappear from the
+// queue, so OFFSET would skip rows. Close each page before workers write.
+func (s *Store) ProbePage(before int64, limit int) ([]*File, error) {
+	q := `SELECT ` + fileColsNoInfo + ` FROM files WHERE (` + needsProbe + `)`
+	args := []any{now(), probeRetryMax, probeRetryBase}
+	if before > 0 {
+		q += " AND id<?"
+		args = append(args, before)
+	}
+	return s.queryFiles(q+" ORDER BY id DESC LIMIT ?", append(args, limit)...)
 }
 
 func (s *Store) InsertFile(f *File) (int64, error) {

@@ -57,7 +57,9 @@ can reach too (not, for example, a Tailscale name the TV can't resolve).
 - Movies, TV Shows or Mixed libraries.
 - Parses release-style names, `.plexmatch`/`.nfo` ids, local artwork and local
   trailers/extras; labels editions when a title has several versions.
-- Sonarr/Radarr webhooks trigger instant rescans.
+- Sonarr/Radarr imports and watched folders usually rescan just the affected
+  movie or show folder. Renames, ambiguous imports and lost filesystem events
+  trigger wider scans. Periodic full scans still catch missed changes.
 - Watched library folders pick up files added by hand (a copy, an SMB share)
   about ten seconds after the copy ends. Folders on NFS, SMB or FUSE mounts fall back to
   the periodic scan.
@@ -175,6 +177,10 @@ can reach too (not, for example, a Tailscale name the TV can't resolve).
   ahead, and it pauses while another stream waits on the drive. When space
   runs low, Lex keeps copies used in the last four hours and prefers to
   keep titles with a resume point updated in the last seven days.
+- Sustained server load delays periodic scans, cache copies and new analysis
+  and metadata jobs. Tasks & logs shows when Lex is waiting for recovery.
+  Manual scans remain available. Cache cleanup and periodic scans wait for
+  playback to finish.
 - Background work (subtitle extraction, trickplay, intro fingerprints) runs at
   idle priority and waits while something plays from the hard drive. Optional
   **quiet hours** (Settings → Analysis) hold it for a time window. Idle I/O

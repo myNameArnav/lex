@@ -247,9 +247,21 @@ func (w *Watcher) event(f *os.File, wd int32, mask uint32, name string) {
 			}
 		}
 	}
-	ids := owners(s.libs, path)
+	libs := s.libs
+	ids := owners(libs, path)
 	s.mu.Unlock()
 	for _, id := range ids {
-		w.changed(id)
+		// A rename can move watch history between two folders. Include
+		// both sides in a full pass even when only the source was seen.
+		var folder string
+		if !self && mask&(unix.IN_DELETE|unix.IN_MOVED_FROM) == 0 {
+			for _, l := range libs {
+				if l.ID == id {
+					folder = titleFolder(l, path, isDir)
+					break
+				}
+			}
+		}
+		w.changed(id, folder)
 	}
 }

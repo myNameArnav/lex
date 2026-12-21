@@ -37,11 +37,11 @@ type State struct {
 	Folders  int    `json:"folders,omitempty"`
 }
 
-// Watcher watches libraries' folders and calls OnChange(libraryID) once a
+// Watcher watches libraries' folders and calls onChange(libraryID, folder) once a
 // changed library has been quiet for Debounce.
 type Watcher struct {
 	log      *logx.Logger
-	onChange func(libID int64)
+	onChange func(libID int64, folder string)
 	debounce time.Duration
 
 	mu      sync.Mutex
@@ -55,12 +55,13 @@ type Watcher struct {
 }
 
 type pending struct {
-	last  time.Time
-	timer *time.Timer
+	folder string // one title folder, or empty for a full pass
+	last   time.Time
+	timer  *time.Timer
 }
 
 // New returns a Watcher that watches nothing until Sync.
-func New(log *logx.Logger, onChange func(libID int64)) *Watcher {
+func New(log *logx.Logger, onChange func(libID int64, folder string)) *Watcher {
 	return &Watcher{log: log, onChange: onChange, debounce: Debounce, states: map[int64]State{}, pending: map[int64]*pending{}}
 }
 
@@ -122,17 +123,20 @@ func (w *Watcher) Close() {
 }
 
 // changed notes a change in a library: it's scanned once quiet for debounce.
-func (w *Watcher) changed(libID int64) {
+func (w *Watcher) changed(libID int64, folder string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
 		return
 	}
 	if p := w.pending[libID]; p != nil {
+		if p.folder != folder {
+			p.folder = ""
+		}
 		p.last = time.Now() // fire re-arms the timer for the rest
 		return
 	}
-	p := &pending{last: time.Now()}
+	p := &pending{folder: folder, last: time.Now()}
 	p.timer = time.AfterFunc(w.debounce, func() { w.fire(libID) })
 	w.pending[libID] = p
 }
@@ -151,7 +155,7 @@ func (w *Watcher) fire(libID int64) {
 	}
 	delete(w.pending, libID)
 	w.mu.Unlock()
-	w.onChange(libID)
+	w.onChange(libID, p.folder)
 }
 
 // lost notes that events were dropped (the kernel's queue overflowed):
@@ -162,7 +166,7 @@ func (w *Watcher) lost(libs []Lib) {
 	w.dirty = true
 	w.mu.Unlock()
 	for _, l := range libs {
-		w.changed(l.ID)
+		w.changed(l.ID, "")
 	}
 }
 
@@ -210,4 +214,24 @@ func owners(libs []Lib, path string) []int64 {
 func within(root, path string) bool {
 	root = filepath.Clean(root)
 	return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
+}
+
+// titleFolder keeps a show's seasons, movie versions and extras together.
+// Loose videos and events on the root itself need the whole library.
+func titleFolder(lib Lib, path string, isDir bool) string {
+	if !isDir {
+		path = filepath.Dir(path)
+	}
+	for _, root := range lib.Paths {
+		if !within(root, path) {
+			continue
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil || rel == "." {
+			return ""
+		}
+		first, _, _ := strings.Cut(rel, string(filepath.Separator))
+		return filepath.Join(root, first)
+	}
+	return ""
 }

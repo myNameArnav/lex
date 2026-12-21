@@ -118,3 +118,32 @@ func TestStrainWatch(t *testing.T) {
 		t.Fatalf("recovery: %q %v", l, warn)
 	}
 }
+
+func TestBackgroundPressure(t *testing.T) {
+	for _, hot := range []Snapshot{
+		{Now: Point{IOWait: 95}}, {Now: Point{CPU: 99}},
+		{MemAvail: 100 << 20, MemTotal: 2 << 30, SwapSince: 1, Now: Point{T: 50}},
+		{ThrottleFlags: []string{"throttled now"}},
+	} {
+		var p Pressure
+		p.Observe(hot)
+		if p.High() {
+			t.Fatal("one busy sample halted work")
+		}
+		p.Observe(hot)
+		if !p.High() {
+			t.Fatalf("did not yield under %+v", hot)
+		}
+		p.Observe(Snapshot{})
+		p.Observe(hot)
+		p.Observe(Snapshot{})
+		p.Observe(Snapshot{})
+		if !p.High() {
+			t.Fatal("resumed during brief lull")
+		}
+		p.Observe(Snapshot{})
+		if p.High() {
+			t.Fatal("did not resume")
+		}
+	}
+}

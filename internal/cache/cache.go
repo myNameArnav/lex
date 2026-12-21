@@ -705,7 +705,7 @@ func (c *Cache) yield(ctx context.Context, job *Job) error {
 	}
 	from := time.Now()
 	if job.paused == 0 {
-		c.log.Infof("cache: pausing the copy of %s at %d of %d MB while another playback waits on the disk", job.Name, job.Done>>20, job.Size>>20)
+		c.log.Infof("cache: pausing the copy of %s at %d of %d MB to relieve disk or server load", job.Name, job.Done>>20, job.Size>>20)
 	}
 	defer func() {
 		c.mu.Lock()

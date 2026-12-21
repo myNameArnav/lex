@@ -162,9 +162,9 @@ Server and maintenance flags:`)
 	scanner := library.NewScanner(st, *ffprobe, log)
 	// New and changed files in watched library folders are scanned a few
 	// seconds after the copy ends, not at the next periodic scan.
-	watcher := watch.New(log, func(libID int64) {
+	watcher := watch.New(log, func(libID int64, folder string) {
 		log.Infof("watch: files changed in library %d; scanning it", libID)
-		scanner.Trigger(libID)
+		scanner.TriggerFolder(libID, folder)
 	})
 	defer watcher.Close()
 	syncWatch := func() {
@@ -199,7 +199,8 @@ Server and maintenance flags:`)
 	tricks.HWDecode = func() bool { return st.Config().HWDecode && ff.HEVCHWDecode }
 	// Quiet hours hold the heavy background work (previews, intro and
 	// credits detection) for when nobody is likely to be watching.
-	gate := &quiet.Gate{Settings: func() quiet.Settings { return st.Config().Quiet() }, Busy: tricks.Busy}
+	var pressure sysstats.Pressure
+	gate := &quiet.Gate{Overloaded: pressure.High, Settings: func() quiet.Settings { return st.Config().Quiet() }, Busy: tricks.Busy}
 	tricks.Gate, intros.Gate = gate, gate
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}
@@ -217,34 +218,26 @@ Server and maintenance flags:`)
 		ListenAddr: *addr, Watch: watcher,
 	}
 	// Derived files (subtitles, previews, thumbnails) of removed or replaced
-	// media go right away, and a sweep after each scan (and daily) catches
+	// media go right away. An idle sweep after replacements and removals catches
 	// whatever that missed.
 	scanner.OnFileChanged = srv.FileChanged
 	mediaCache.OnCached = srv.FileCached
 	// The copy waits while another file plays from the hard drive, and
 	// follows the position of a remux or HLS stream of the file it copies.
 	mediaCache.Contended = func(fileID int64) bool {
-		return sessions.DiskBound(fileID, func(id int64) bool { return !mediaCache.IsCached(id) })
+		return pressure.High() || sessions.DiskBound(fileID, func(id int64) bool { return !mediaCache.IsCached(id) })
 	}
 	mediaCache.Playing = sessions.Playing
 	mediaCache.RequireSeparateDisk = true
-	// A scan that found nothing new, changed or removed leaves the derived
-	// files and the background jobs alone (they have nothing new to do);
-	// the first scan after startup always runs them, and the daily sweep
-	// below still runs either way.
-	var firstScanDone atomic.Bool
+	// A burst of imports only needs one background pass. Resume outstanding
+	// work on startup even if nothing changed, without walking the cache.
+	var jobs maintenance
 	scanner.OnDone = func(changed bool) {
-		// A library just added or edited (which starts a scan) gets its
-		// folders watched.
 		syncWatch()
-		if !changed && firstScanDone.Swap(true) {
-			return
+		if changed {
+			result := scanner.Status()
+			jobs.request(result.Removed > 0 || result.Changed > 0)
 		}
-		firstScanDone.Store(true)
-		srv.SweepDerived()
-		agent.Trigger()
-		intros.Trigger()
-		tricks.Trigger()
 	}
 	handler, err := srv.Handler()
 	if err != nil {
@@ -262,6 +255,19 @@ Server and maintenance flags:`)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	agent.Wait = func(work context.Context) bool {
+		for pressure.High() {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-work.Done():
+				return false
+			case <-time.After(3 * time.Second):
+			}
+		}
+		return ctx.Err() == nil && work.Err() == nil
+	}
+	go tricks.Run()
 	go srv.WarmBackdrops(ctx)
 
 	// Zero-config metadata: use a local Radarr as a TMDB source if present.
@@ -290,20 +296,30 @@ Server and maintenance flags:`)
 	}
 	if st.Config().ScanOnStartup {
 		scanner.Trigger(0)
-	} else {
-		agent.Trigger()
 	}
+	jobs.request(false)
+	go every(ctx, 30*time.Second, 10*time.Second, func() {
+		jobs.run(pressure.High() || scanner.Status().Running || sessions.Active() > 0, func(sweep bool) {
+			if sweep {
+				srv.SweepDerived()
+				st.Optimize()
+			}
+			agent.Trigger()
+			intros.Trigger()
+			tricks.Trigger()
+		})
+	})
 	last := time.Now()
 	go every(ctx, time.Minute, time.Minute, func() {
 		// Picks up the setting being changed and libraries added
 		// or edited (a no-op when nothing did).
 		syncWatch()
-		// Any scan (a webhook's, one started by hand) restarts the wait.
-		if fin := time.Unix(scanner.Status().FinishedAt, 0); fin.After(last) {
+		// Only scans of all libraries restart the reconciliation clock.
+		if fin := scanner.LastFull(); fin.After(last) {
 			last = fin
 		}
 		iv := time.Duration(st.Config().ScanIntervalMin) * time.Minute
-		if iv <= 0 || time.Since(last) < iv {
+		if iv <= 0 || time.Since(last) < iv || pressure.High() || sessions.Active() > 0 || scanner.Status().Running {
 			return
 		}
 		// Sonarr/Radarr report their imports through the webhook, and
@@ -317,20 +333,16 @@ Server and maintenance flags:`)
 	})
 
 	go every(ctx, 24*time.Hour, 24*time.Hour, func() {
-		if !scanner.Status().Running {
-			srv.SweepDerived()
-		}
-		st.Optimize()
-		// Renews show episode guides that are due (new air dates,
-		// newly announced seasons) and retries pending matches.
-		agent.Trigger()
+		jobs.request(true)
 	})
 
 	// Log when the host gets overloaded (slow disk, CPU, memory, a throttled
 	// Pi) and when it recovers, so stalls in the log line up with a cause.
 	var strain sysstats.StrainWatch
 	go every(ctx, 3*time.Second, 3*time.Second, func() {
-		if line, warn := strain.Update(sampler.Snapshot()); warn {
+		snap := sampler.Snapshot()
+		pressure.Observe(snap)
+		if line, warn := strain.Update(snap); warn {
 			log.Warnf("%s", line)
 		} else if line != "" {
 			log.Infof("%s", line)
@@ -444,4 +456,30 @@ func probe(addr string) error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// maintenance folds overlapping requests into one idle pass. A request
+// during a pass is retained for the next tick.
+type maintenance struct{ pending atomic.Uint32 }
+
+const (
+	refreshJobs uint32 = 1 << iota
+	sweepCache
+)
+
+func (m *maintenance) request(sweep bool) {
+	flags := refreshJobs
+	if sweep {
+		flags |= sweepCache
+	}
+	m.pending.Or(flags)
+}
+
+func (m *maintenance) run(busy bool, do func(bool)) {
+	if busy {
+		return
+	}
+	if flags := m.pending.Swap(0); flags != 0 {
+		do(flags&sweepCache != 0)
+	}
 }

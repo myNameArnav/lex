@@ -1261,7 +1261,7 @@ export type ApiRoutes = [
   ["GET", `/api/admin/logs`, Line[], any],
   ["GET", `/api/admin/report`, any, any],
   ["POST", `/api/admin/scan`, { ok: boolean; }, { libraryId: number; }],
-  ["GET", `/api/admin/tasks`, { scan: LibraryStatus; metadata: AgentStatus; intro: IntroStatus; cache: CacheStatus; trickplay: TrickplayStatus; quiet: QuietStatus; remuxJobs: number; transcodeJobs: number; }, any],
+  ["GET", `/api/admin/tasks`, { scan: LibraryStatus; metadata: AgentStatus; intro: IntroStatus; cache: CacheStatus; trickplay: TrickplayStatus; quiet: QuietStatus; overloaded: boolean; remuxJobs: number; transcodeJobs: number; }, any],
   ["GET", `/api/admin/tv`, tvLineup, any],
   ["PUT", `/api/admin/tv`, tvLineup, tvLineupEdit],
   ["GET", `/api/admin/users`, User[], any],

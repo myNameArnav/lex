@@ -36,10 +36,15 @@ type Status struct {
 
 // Gate is shared by the background workers. A nil Gate is always open.
 type Gate struct {
-	Settings func() Settings
-	Busy     func() bool // something is playing
-	now      func() time.Time
+	Overloaded func() bool // independent of the configured hours
+	Settings   func() Settings
+	Busy       func() bool // something is playing
+	now        func() time.Time
 }
+
+// Constrained is checked between jobs. A CPU-heavy job must not
+// repeatedly cancel itself and restart from the beginning.
+func (g *Gate) Constrained() bool { return g != nil && g.Overloaded != nil && g.Overloaded() }
 
 func (g *Gate) Status() Status {
 	if g == nil || g.Settings == nil {
