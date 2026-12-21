@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"lex/internal/store"
 )
@@ -470,4 +471,42 @@ func TestAdminRestart(t *testing.T) {
 		}
 		checkReady(false)
 	}
+}
+
+func TestAdminUpdate(t *testing.T) {
+	s, h := securityServer(t)
+	admin, err := s.St.CreateInitialAdmin("admin", "test-password-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := s.St.CreateToken(admin.ID, "Test", "127.0.0.1")
+	const path = "/api/admin/update"
+	const body = `{"tag":"v99.0.0"}`
+	s.Updates.Latest = func() (string, error) { return "v99.0.0", nil }
+	started := make(chan string, 1)
+	stop := make(chan struct{})
+	defer close(stop)
+	s.Updates.Install = func(tag string) error { started <- tag; <-stop; return os.ErrInvalid }
+	post := func(url, data string, want int) {
+		t.Helper()
+		if w := adminRequest(t, h, token, "POST", url, data); w.Code != want {
+			t.Fatalf("%s: got %d %s, want %d", url, w.Code, w.Body.String(), want)
+		}
+	}
+	post(path, body, 409)
+	post(path+"/check", "{}", 200)
+	post(path, body, 409)
+	s.Updates.Mode = func() string { return "enabled" }
+	post(path, `{"tag":"v99.0.1"}`, 409)
+	post(path, body, 200)
+	select {
+	case tag := <-started:
+		if tag != "v99.0.0" {
+			t.Fatal(tag)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("update never reached the installer")
+	}
+	post(path, body, 409)
+	post("/api/admin/restart", "{}", 409)
 }

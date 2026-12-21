@@ -107,6 +107,25 @@ stopped. If startup fails, Lex restores the previous program files and
 tries to restart them. Database migrations are not rolled back. The unit and
 data directory stay in place. Docker and Podman users should update the image.
 
+#### Update from Settings
+
+In **Settings → Server → General**, choose **Check for updates** to compare
+the running version with the latest stable GitHub release. Checking never
+installs anything.
+
+New managed systemd installs enable web updates automatically. Choose
+**Update server** when a newer release is available. If you upgraded from
+a release without web updates, its older installer could not add the helper.
+Run `sudo lex update --enable-web` once for setup alone, or let the next
+`sudo lex update` configure it even if Lex is already current.
+Back up first. Confirming downloads the release and interrupts playback
+when the server restarts.
+
+The systemd socket lets the local lex account request a signed
+upgrade through the existing installer. It accepts only a newer stable version
+number. Use `sudo lex update --disable-web` to remove this permission. Later CLI updates preserve that choice.
+For failures, see `sudo journalctl -u 'lex-update@*'`.
+
 ### Uninstall or reinstall
 
 Run `sudo lex uninstall` to stop and disable the managed service and remove
