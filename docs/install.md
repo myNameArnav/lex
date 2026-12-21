@@ -131,6 +131,10 @@ the same `-data` path.
 
 ### First login
 
+The installer defaults to port 8420. If busy, it offers the first available
+port through 8519. Declining or running without a terminal during a conflict
+stops installation. Use the accepted port in place of 8420 below.
+
 Open <http://localhost:8420> on the server. For a headless server, forward
 the port from your computer with `ssh -L 8420:127.0.0.1:8420 user@server`
 and open the same URL there. Create the first administrator before allowing
@@ -138,7 +142,7 @@ LAN access. Add an absolute media path under **Settings → Libraries**.
 For LAN access behind a firewall, use `-addr :8420` for a portable run.
 For the installed service, change `127.0.0.1:8420` to `:8420` in
 `/etc/systemd/system/lex.service`, then run `sudo systemctl daemon-reload`
-and `sudo lex restart`. Keep port 8420 for the updater's health check.
+and `sudo lex restart`. The updater reads the port from the service unit.
 
 Keep the extracted directory together. Lex looks for FFmpeg and FFprobe in
 `bin/` beside its executable, then on `PATH`. Flags override environment

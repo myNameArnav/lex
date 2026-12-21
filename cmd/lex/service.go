@@ -2,8 +2,10 @@ package main
 
 import (
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +31,7 @@ var commandHelp = map[string]string{
 	"install": `Usage: sudo ./lex install
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
-Open http://localhost:8420 to finish setup. A reinstall reuses retained data.`,
+Open the printed URL to finish setup. A reinstall reuses retained data.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
 Check without downloading a bundle, or install a newer stable version.
 Download and verify the latest stable release for this installation.
@@ -140,7 +142,14 @@ func runCommand(args []string) error {
 		}
 		dir = filepath.Join(tmp, "lex")
 	}
-	cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", action, dir, target)
+	port := 8420
+	if action == "install" {
+		port, err = installPort(port, net.Listen)
+		if err != nil {
+			return err
+		}
+	}
+	cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", action, dir, target, fmt.Sprint(port))
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
@@ -178,4 +187,19 @@ func serviceControl(action string) error {
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
+}
+
+// Probe the same loopback address as the managed unit before installing files.
+func installPort(first int, listen func(string, string) (net.Listener, error)) (int, error) {
+	for port := first; port < first+100; port++ {
+		l, err := listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if errors.Is(err, unix.EADDRINUSE) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("check Lex port: %w", err)
+		}
+		return port, l.Close()
+	}
+	return 0, fmt.Errorf("all Lex ports %d–%d are in use", first, first+99)
 }
