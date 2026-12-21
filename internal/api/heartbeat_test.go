@@ -34,6 +34,7 @@ func heartbeatFixture(t testing.TB) (*Server, *store.User) {
 		t.Fatal(err)
 	}
 	s := &Server{St: st, Sess: stream.NewManager(st, logx.New(10, false)), Stats: &sysstats.Sampler{}}
+	t.Cleanup(s.Sess.Shutdown)
 	if _, err := s.Sess.Open(&stream.Session{ID: "test", UserID: u.ID, ItemID: id, Duration: 6000}); err != nil {
 		t.Fatal(err)
 	}
@@ -75,4 +76,38 @@ func BenchmarkPlaybackHeartbeat(b *testing.B) {
 			b.ReportMetric(float64(heartbeatChanges(b, s)-start)/float64(b.N), "rows/op")
 		})
 	}
+}
+
+func TestHeartbeatSkipsOnlySavedPositions(t *testing.T) {
+	s, u := heartbeatFixture(t)
+	beat := func(pos float64, paused bool, want int) {
+		t.Helper()
+		before := heartbeatChanges(t, s)
+		sess, err := s.Sess.Heartbeat("test", u.ID, pos, paused, stream.ClientStats{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sess.Position != pos || sess.Paused != paused {
+			t.Fatal("stale session state")
+		}
+		if got := heartbeatChanges(t, s) - before; got != want {
+			t.Fatalf("position %v paused %v: changed %d rows, want %d", pos, paused, got, want)
+		}
+	}
+	beat(120, false, 1)
+	beat(120, true, 0)
+	beat(120, true, 0)
+	beat(180, true, 1)
+	beat(180, false, 0)
+	beat(190, false, 1)
+	beat(120, false, 1)
+	if _, err := s.St.DB().Exec("CREATE TRIGGER fail_save BEFORE UPDATE ON user_data BEGIN SELECT RAISE(ABORT, 'busy'); END"); err != nil {
+		t.Fatal(err)
+	}
+	beat(200, true, 0)
+	if _, err := s.St.DB().Exec("DROP TRIGGER fail_save"); err != nil {
+		t.Fatal(err)
+	}
+	beat(200, true, 1)
+	beat(200, true, 0)
 }
