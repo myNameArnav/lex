@@ -15,7 +15,7 @@ import (
 )
 
 // adminRequest sends an authenticated same-origin JSON request.
-func adminRequest(t *testing.T, h http.Handler, token, method, path, body string) *httptest.ResponseRecorder {
+func adminRequest(t testing.TB, h http.Handler, token, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest(method, "http://lex.test"+path, strings.NewReader(body))
 	r.AddCookie(&http.Cookie{Name: "lex_token", Value: token})

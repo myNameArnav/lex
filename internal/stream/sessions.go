@@ -323,7 +323,7 @@ func (m *Manager) AddBytes(s *Session, n int) {
 // Those streams aren't timed, and an ffmpeg reading ahead competes with
 // the copy for the same drive as much as a waiting direct stream does.
 func (m *Manager) DiskBound(fileID int64, onDisk func(fileID int64) bool) bool {
-	var ffmpegReads []int64
+	var checkDisk []int64
 	m.mu.Lock()
 	now := time.Now()
 	for _, s := range m.m {
@@ -334,15 +334,20 @@ func (m *Manager) DiskBound(fileID int64, onDisk func(fileID int64) bool) bool {
 			m.mu.Unlock()
 			return true
 		}
-		if !s.Paused && m.readsViaFFmpeg(s, now) {
-			ffmpegReads = append(ffmpegReads, s.FileID)
+		// Ease off before the usual 50% threshold if an uncached
+		// reader is running out of video. A zero buffer alone can
+		// mean the player doesn't report it. Ignore stale heartbeats.
+		low := s.Client_.Buffering || (s.Client_.BufferAhead > 0 && s.Client_.BufferAhead < 5)
+		atRisk := s.active > 0 && s.DiskWait >= 0.25 && low && s.beats > 0 && now.Sub(s.lastBeat) < 20*time.Second
+		if !s.Paused && (atRisk || m.readsViaFFmpeg(s, now)) {
+			checkDisk = append(checkDisk, s.FileID)
 		}
 	}
 	m.mu.Unlock()
 	if onDisk == nil {
 		return false
 	}
-	for _, id := range ffmpegReads {
+	for _, id := range checkDisk {
 		if onDisk(id) {
 			return true
 		}

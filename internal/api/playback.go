@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,13 +45,17 @@ func (s *Server) creditsAt(f *store.File) float64 {
 }
 
 func (s *Server) displayTitle(it *store.Item) (string, string) {
-	var show *store.Item
-	if it.ShowID > 0 {
-		show, _ = s.St.Item(it.ShowID)
+	showTitle := it.ShowTitle
+	// ItemForUser already joined the show. A reopened media request
+	// has only the bare item and may still need to look it up.
+	if it.Kind == "episode" && showTitle == "" && it.ShowID > 0 {
+		if show, err := s.St.Item(it.ShowID); err == nil {
+			showTitle = show.Title
+		}
 	}
-	if it.Kind == "episode" && show != nil {
+	if it.Kind == "episode" && showTitle != "" {
 		ep := fmt.Sprintf("S%02dE%02d", it.Season, it.Episode)
-		return show.Title, ep + " · " + it.Title
+		return showTitle, ep + " · " + it.Title
 	}
 	if it.Year > 0 {
 		return it.Title, strconv.Itoa(it.Year)
@@ -77,7 +82,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	files, err := s.St.ItemFiles(it.ID)
 	// A movie's or show's local extras (trailers, featurettes, ...) play
 	// through the same plan, picked by their file id.
-	if req.FileID > 0 {
+	if req.FileID > 0 && !slices.ContainsFunc(files, func(f *store.File) bool { return f.ID == req.FileID }) {
 		extras, _ := s.St.ItemExtras(it.ID)
 		files = append(files, extras...)
 	}
@@ -192,6 +197,12 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 			ain += " " + a.Language
 		}
 	}
+	segments := []intro.Segment{}
+	var credits float64
+	if f.Extra == "" {
+		segments = s.segments(it.ID)
+		credits = intro.CreditsFromSegments(segments, f)
+	}
 	cached := s.Cache.IsCached(f.ID)
 	session, err := s.Sess.Open(&stream.Session{
 		Cached: cached, HLS: plan.HLS, File: f,
@@ -199,18 +210,16 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		Method: plan.Method, Reasons: plan.Reasons, VideoIn: vin, AudioIn: ain, VideoOut: plan.VideoOut, AudioOut: plan.AudioOut,
 		Container: stream.ContainerKey(f.Path), SrcBitrate: int(f.Info.Bitrate / 1000), OutBitrate: plan.Bitrate,
 		Client: client, Cast: cast != nil, IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
-		CreditsAt: s.creditsAt(f),
+		CreditsAt: credits,
 		AuthToken: s.token(r), Extra: f.Extra != "",
 	})
 	if err != nil {
 		writeSessionErr(w, err)
 		return
 	}
-	segments := []intro.Segment{}
 	if f.Extra == "" {
 		s.cacheAround(it, f, u.ID, session.Ended())
 		s.Trick.Prioritize(f.ID)
-		segments = s.segments(it.ID)
 	}
 	s.prefetchSubs(f, session.Ended())
 	// The receiver of a native HLS player or a Cast device has no cookie:
