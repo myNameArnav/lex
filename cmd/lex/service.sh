@@ -4,6 +4,7 @@ umask 022
 action=$1
 src=$2
 target=$3
+port=$4
 root=/opt/lex
 unit=/etc/systemd/system/lex.service
 cli=/usr/local/bin/lex
@@ -33,6 +34,11 @@ if [[ $action == install ]]; then
 else
     [[ -f $root/managed && -f $unit && $(readlink "$cli") == "$root/current/lex" ]] ||
         die "This service was not created by lex install"
+    if [[ $action == update ]]; then
+        # Updates keep the existing unit, including any LAN binding.
+        port=$(sed -nE 's/^ExecStart=.* -addr [^ ]*:([0-9]+) .*/\1/p' "$unit")
+        [[ $port =~ ^[0-9]+$ ]] || die "Cannot determine the Lex port from $unit"
+    fi
     old=$(readlink "$root/current")
     [[ $old =~ ^release\.[a-zA-Z0-9]+$ ]] || die "Unexpected installed release path"
 fi
@@ -59,7 +65,7 @@ switched=no
 created=no
 wait_ready() {
     for attempt in {1..30}; do
-        if "$cli" -healthcheck 2>/dev/null && systemctl is-active --quiet lex.service; then
+        if "$cli" -healthcheck -addr "127.0.0.1:$port" 2>/dev/null && systemctl is-active --quiet lex.service; then
             return 0
         fi
         sleep 1
@@ -126,7 +132,7 @@ if [[ $action == install ]]; then
         done
     fi
     switched=yes
-    sed -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
+    sed -e "s/127[.]0[.]0[.]1:8420/127.0.0.1:$port/" -e '/^SupplementaryGroups=/d' -e 's|/opt/lex/lex|/opt/lex/current/lex|' "$next/lex.service" > "$unit"
     ln -s "$root/current/lex" "$cli"
     touch "$root/managed"
     systemctl daemon-reload
@@ -153,8 +159,8 @@ if [[ $action == update ]]; then
     echo "Lex updated."
 else
     if [[ $reuse == yes ]]; then rm -- "$retained"; fi
-    echo "Lex installed. Open http://localhost:8420 on the server."
-    echo "For remote setup, run on your computer: ssh -N -L 8420:127.0.0.1:8420 user@server"
+    echo "Lex installed. Open http://localhost:$port on the server."
+    echo "For remote setup, run on your computer: ssh -N -L $port:127.0.0.1:$port user@server"
     echo "Replace user@server with your SSH login and open the same URL on your computer."
     if [[ $reuse == no ]]; then
         echo "Create the first administrator before allowing LAN access."

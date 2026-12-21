@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | b
 ```
 
 It selects AMD64, ARM64 or Raspberry Pi, verifies the signed release and
-uses sudo to install Lex with FFmpeg and FFprobe. Open <http://localhost:8420>
+uses sudo to install Lex with FFmpeg and FFprobe. Open the URL printed by the installer
 on the server or follow the [headless setup guide](docs/install.md#first-login).
 See [connecting from another device](docs/install.md#connecting-from-another-device)
 for LAN and Tailscale access.

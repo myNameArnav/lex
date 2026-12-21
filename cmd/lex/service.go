@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bufio"
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
+	"golang.org/x/term"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -29,7 +35,7 @@ var commandHelp = map[string]string{
 	"install": `Usage: sudo ./lex install
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
-Open http://localhost:8420 to finish setup. A reinstall reuses retained data.`,
+Open the printed URL to finish setup. A reinstall reuses retained data.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
 Check without downloading a bundle, or install a newer stable version.
 Download and verify the latest stable release for this installation.
@@ -140,7 +146,23 @@ func runCommand(args []string) error {
 		}
 		dir = filepath.Join(tmp, "lex")
 	}
-	cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", action, dir, target)
+	port := defaultInstallPort
+	if action == "install" {
+		// The bootstrap may be piped into bash. Never read answers from the script.
+		var input io.Reader
+		output := io.Writer(os.Stderr)
+		if term.IsTerminal(int(os.Stdout.Fd())) {
+			if tty, openErr := os.OpenFile("/dev/tty", os.O_RDWR, 0); openErr == nil {
+				defer tty.Close()
+				input, output = tty, tty
+			}
+		}
+		port, err = installPort(input, output, net.Listen)
+		if err != nil {
+			return err
+		}
+	}
+	cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", action, dir, target, fmt.Sprint(port))
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
@@ -178,4 +200,46 @@ func serviceControl(action string) error {
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
+}
+
+const defaultInstallPort = 8240
+
+// Probe the same loopback address as the managed unit before installing files.
+func installPort(input io.Reader, output io.Writer, listen func(string, string) (net.Listener, error)) (int, error) {
+	var scanner *bufio.Scanner
+	if input != nil {
+		scanner = bufio.NewScanner(input)
+	}
+	for {
+		port := defaultInstallPort
+		if scanner != nil {
+			fmt.Fprintf(output, "Lex HTTP port [%d]: ", defaultInstallPort)
+			if !scanner.Scan() {
+				if err := scanner.Err(); err != nil {
+					return 0, err
+				}
+				return 0, errors.New("installation cancelled")
+			}
+			if raw := strings.TrimSpace(scanner.Text()); raw != "" {
+				n, err := strconv.ParseUint(raw, 10, 16)
+				if err != nil || n < 1024 {
+					fmt.Fprintln(output, "Enter a port from 1024 to 65535.")
+					continue
+				}
+				port = int(n)
+			}
+		}
+		l, err := listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if errors.Is(err, unix.EADDRINUSE) {
+			if scanner == nil {
+				return 0, fmt.Errorf("port %d is in use. Run interactively to choose another port", port)
+			}
+			fmt.Fprintf(output, "Port %d is in use. Choose another port.\n", port)
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("check Lex port: %w", err)
+		}
+		return port, l.Close()
+	}
 }
