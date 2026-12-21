@@ -426,6 +426,41 @@ func TestDiskBound(t *testing.T) {
 	}
 }
 
+func TestDiskBoundLowBuffer(t *testing.T) {
+	s := &Session{FileID: 2, active: 1, DiskWait: 0.3, beats: 1, lastBeat: time.Now(), Client_: ClientStats{BufferAhead: 2}}
+	m := &Manager{m: map[string]*Session{"view": s}}
+	uncached := func(id int64) bool { return id == 2 }
+	if !m.DiskBound(1, uncached) {
+		t.Fatal("copy competed with a short buffer")
+	}
+	if m.DiskBound(2, uncached) || m.DiskBound(1, func(int64) bool { return false }) {
+		t.Fatal("held back the same file or an SSD reader")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*Session)
+	}{
+		{"recovered", func(s *Session) { s.Client_.BufferAhead = 10 }},
+		{"unknown", func(s *Session) { s.Client_.BufferAhead = 0 }},
+		{"paused", func(s *Session) { s.Paused = true }},
+		{"stale", func(s *Session) { s.lastBeat = time.Now().Add(-time.Minute) }},
+		{"network", func(s *Session) { s.DiskWait = 0.05 }},
+		{"idle", func(s *Session) { s.active = 0 }},
+	} {
+		copy := *s
+		tc.edit(&copy)
+		m.m["view"] = &copy
+		if m.DiskBound(1, uncached) {
+			t.Errorf("still blocked: %s", tc.name)
+		}
+	}
+	m.m["view"] = s
+	s.Client_ = ClientStats{Buffering: true}
+	if !m.DiskBound(1, uncached) {
+		t.Fatal("ignored explicit buffering")
+	}
+}
+
 func TestPlayingPosition(t *testing.T) {
 	m := &Manager{m: map[string]*Session{}}
 	if _, ok := m.Playing(1); ok {
