@@ -9,8 +9,17 @@ tar, gzip, sha256sum and sudo, run the [installer](../install.sh) as a regular u
 curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | bash
 ```
 
-This runs the current installer from the main branch. Review it first if you
-prefer. It detects the CPU and Raspberry Pi model, verifies the release using
+To inspect the script before running it, download it first.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh -o install.sh &&
+  less install.sh
+```
+
+Run `bash install.sh` when ready. If Lex is already installed, the script
+stops before downloading a bundle. Run `lex update --check` to check for updates.
+
+The installer from the main branch detects the CPU and Raspberry Pi model, verifies the release using
 its embedded public key, then calls `sudo ./lex install`. It starts Lex on
 localhost. Continue with [first login](#first-login) and grant the service
 account [media access](#install-a-systemd-service).

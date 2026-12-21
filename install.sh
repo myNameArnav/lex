@@ -14,6 +14,13 @@ bundle_target() {
     esac
 }
 
+check_existing_install() {
+    if [[ -f $1/managed && -x $1/current/lex ]]; then
+        echo "Lex is already installed. Run 'lex update --check' to check for updates." >&2
+        return 1
+    fi
+}
+
 install_lex() (
     local requested="" channel=latest/download tool
     case "${1-}" in
@@ -28,6 +35,7 @@ install_lex() (
             ;;
         *) if (( $# )); then echo "Usage: bash install.sh [--version X.Y.Z]" >&2; exit 1; fi ;;
     esac
+    check_existing_install /opt/lex
     if (( EUID != 0 )) && ! command -v sudo >/dev/null; then
         echo "Install sudo to run the verified Lex installer." >&2
         exit 1
