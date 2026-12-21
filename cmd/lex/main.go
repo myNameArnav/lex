@@ -127,6 +127,18 @@ Server and maintenance flags:`)
 		log.Errorf("open database: %v", err)
 		os.Exit(1)
 	}
+	// Register before Close so the watcher and database close before exec.
+	restart := make(chan struct{})
+	var restarting bool
+	exe, exeErr := os.Executable()
+	defer func() {
+		if restarting {
+			if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
+				log.Errorf("restart: %v", err)
+				os.Exit(1)
+			}
+		}
+	}()
 	defer st.Close()
 
 	for _, bin := range []*string{ffmpeg, ffprobe} {
@@ -240,6 +252,9 @@ Server and maintenance flags:`)
 			result := scanner.Status()
 			jobs.request(result.Removed > 0 || result.Changed > 0)
 		}
+	}
+	if exeErr == nil {
+		srv.Restart = restart
 	}
 	handler, err := srv.Handler()
 	if err != nil {
@@ -382,7 +397,13 @@ Server and maintenance flags:`)
 			stop()
 		}
 	}()
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case <-restart:
+		restarting = true
+		log.Infof("admin requested server restart")
+		stop()
+	}
 	log.Infof("shutting down")
 	// End open playback first: it writes history rows, stops encoders and
 	// closes media responses that would otherwise hold up the HTTP shutdown.

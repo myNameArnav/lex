@@ -889,3 +889,22 @@ func (s *Server) probeFile(w http.ResponseWriter, r *http.Request) {
 	s.Log.Infof("probe %s: readable now", filepath.Base(f.Path))
 	writeJSON(w, map[string]any{"ok": true})
 }
+
+func (s *Server) restartServer(w http.ResponseWriter, r *http.Request) {
+	if s.Restart == nil {
+		writeErr(w, 503, "Restart unavailable on this server")
+		return
+	}
+	s.restartOnce.Do(func() { close(s.Restart) })
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// The old listener can still accept requests while playback drains.
+func (s *Server) restartStatus(w http.ResponseWriter, r *http.Request) {
+	select {
+	case <-s.Restart:
+		writeJSON(w, map[string]bool{"ready": false})
+	default:
+		writeJSON(w, map[string]bool{"ready": true})
+	}
+}
