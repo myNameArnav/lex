@@ -248,14 +248,6 @@ func imageName(url string) string {
 	return hex.EncodeToString(h[:10]) + ext
 }
 
-// CachedPath resolves remote artwork without starting a download.
-func (c *ImageCache) CachedPath(ref string) string {
-	if url, ok := strings.CutPrefix(ref, "url:"); ok {
-		return filepath.Join(c.Dir, imageName(url))
-	}
-	return c.Path(ref)
-}
-
 // Fetch downloads url (if not cached) and returns a "cache:<name>" reference.
 func (c *ImageCache) Fetch(ctx context.Context, url string) (string, error) {
 	if url == "" {

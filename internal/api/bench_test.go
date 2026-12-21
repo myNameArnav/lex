@@ -204,6 +204,39 @@ func BenchmarkLibraryEndpoints(b *testing.B) {
 	}
 }
 
+// BenchmarkWatchlistCards includes full movie metadata in the database and
+// repeated artwork across a watchlist longer than the Home shelf.
+func BenchmarkWatchlistCards(b *testing.B) {
+	s, h := cacheServer(b)
+	token, _, _, _ := benchLibrary(b, s)
+	u, err := s.St.TokenUser(token)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := s.St.DB().Exec("UPDATE items SET backdrop='url:https://example.org/shared.jpg' WHERE id<=100"); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := s.St.DB().Exec("INSERT INTO watchlist(user_id,item_id,added_at) SELECT ?,id,id FROM items WHERE id<=100", u.ID); err != nil {
+		b.Fatal(err)
+	}
+	for _, path := range []string{"home", "watchlist"} {
+		b.Run(path, func(b *testing.B) {
+			var size int
+			for b.Loop() {
+				r := httptest.NewRequest("GET", "http://lex.test/api/"+path, nil)
+				r.AddCookie(&http.Cookie{Name: "lex_token", Value: token})
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if w.Code != 200 {
+					b.Fatal(w.Code, w.Body.String())
+				}
+				size = w.Body.Len()
+			}
+			b.ReportMetric(float64(size), "resp-bytes")
+		})
+	}
+}
+
 // BenchmarkCompat times the library-wide compatibility summary over the
 // benchmark library's ~5,000 files, each probed as a typical MKV (one video
 // stream, three audio tracks, eight subtitles).

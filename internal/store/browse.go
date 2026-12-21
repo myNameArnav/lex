@@ -62,7 +62,7 @@ func (s *Store) Watchlist(uid int64, limit int) ([]*Item, error) {
 		q += ` LIMIT :lim`
 		args = append(args, sql.Named("lim", limit))
 	}
-	items, err := s.queryItemsUD(udSelect(q), args...)
+	items, err := s.queryItemsUD(udSelectCols(cardCols, q), args...)
 	for _, it := range items {
 		it.UserData.Watchlist = true
 	}

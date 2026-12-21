@@ -51,6 +51,13 @@ func TestItemDetailNeighbours(t *testing.T) {
 func TestListResponsesAreCards(t *testing.T) {
 	s, h := cacheServer(t)
 	token := tvLibrary(t, s)
+	u, err := s.St.TokenUser(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.St.SetWatchlist(u.ID, 1, true); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.St.DB().Exec(`UPDATE items SET overview='Plot',cast_json='[{"name":"Al Pacino"}]',studios='["Warner"]',provider_ids='{"tmdb":"949"}'`); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +71,7 @@ func TestListResponsesAreCards(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	for _, path := range []string{"/api/items?library=1", "/api/home", "/api/search?q=heat", "/api/search?q=pacino"} {
+	for _, path := range []string{"/api/items?library=1", "/api/home", "/api/watchlist", "/api/search?q=heat", "/api/search?q=pacino"} {
 		body := get(path)
 		if !strings.Contains(body, `"title":"Heat"`) {
 			t.Errorf("%s: no Heat in %s", path, body)
