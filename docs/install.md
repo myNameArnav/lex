@@ -131,14 +131,23 @@ the same `-data` path.
 
 ### First login
 
-Open <http://localhost:8420> on the server. For a headless server, forward
-the port from your computer with `ssh -L 8420:127.0.0.1:8420 user@server`
-and open the same URL there. Create the first administrator before allowing
-LAN access. Add an absolute media path under **Settings → Libraries**.
-For LAN access behind a firewall, use `-addr :8420` for a portable run.
-For the installed service, change `127.0.0.1:8420` to `:8420` in
-`/etc/systemd/system/lex.service`, then run `sudo systemctl daemon-reload`
-and `sudo lex restart`. Keep port 8420 for the updater's health check.
+For a headless server installed with `lex install` on a trusted home network,
+run **`sudo lex lan`** in your SSH session. Confirm the restart and, if this
+is your first login, choose an administrator name and password. Lex creates
+the account while still on localhost, then restarts on all interfaces.
+Open the printed URL matching your server's LAN IP and sign in.
+HTTP is unencrypted. Restrict port 8420 to your LAN with a firewall and
+never forward it on your router.
+
+To keep Lex local, open <http://localhost:8420> on the server or run
+`ssh -N -L 8420:127.0.0.1:8420 user@server` on your computer and open
+the same URL there. Create the first administrator before allowing LAN access.
+For portable runs, use `-addr :8420` after setup. For older managed releases,
+change `127.0.0.1:8420` to `:8420` in `/etc/systemd/system/lex.service`,
+then run `sudo systemctl daemon-reload` and `sudo lex restart`.
+Reverse that edit to return to localhost. Keep port 8420 for updater health checks.
+
+Add an absolute media path under **Settings → Libraries**.
 
 Keep the extracted directory together. Lex looks for FFmpeg and FFprobe in
 `bin/` beside its executable, then on `PATH`. Flags override environment

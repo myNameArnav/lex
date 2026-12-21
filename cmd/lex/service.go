@@ -23,13 +23,14 @@ var commandHelp = map[string]string{
 	"doctor":  "Usage: lex doctor\nCheck media tools, hardware, disk space, database and library access. Use sudo lex doctor for the installed service.",
 	"status":  "Usage: lex status\nShow the managed service state and recent messages.",
 	"logs":    "Usage: lex logs\nShow the last 100 journal entries for lex.service.",
+	"lan":     "Usage: sudo lex lan\nCreate the first admin if needed and restart the managed service on all interfaces (trusted networks only).",
 	"start":   "Usage: sudo lex start\nStart the installed service.",
 	"stop":    "Usage: sudo lex stop\nStop the installed service, interrupting playback.",
 	"restart": "Usage: sudo lex restart\nRestart the installed service, interrupting playback.",
 	"install": `Usage: sudo ./lex install
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
-Open http://localhost:8420 to finish setup. A reinstall reuses retained data.`,
+Open http://localhost:8420 or run sudo lex lan for a trusted home network. A reinstall reuses retained data.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
 Check without downloading a bundle, or install a newer stable version.
 Download and verify the latest stable release for this installation.
@@ -143,6 +144,21 @@ func runCommand(args []string) error {
 	cmd := exec.Command("/bin/bash", "-ec", serviceScript, "lex", action, dir, target)
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if action == "lan" {
+		check := exec.Command("/bin/bash", "-ec", serviceScript, "lex", "check-lan", dir, target)
+		check.Env, check.Stderr = cmd.Env, os.Stderr
+		if err := check.Run(); err != nil {
+			return err
+		}
+		if err := prepareLAN("http://127.0.0.1:8420", confirmLAN, adminCredentials); err != nil {
+			return err
+		}
+		if err := cmd.Run(); err != nil {
+			return err
+		}
+		printLANAddresses()
+		return nil
+	}
 	return cmd.Run()
 }
 

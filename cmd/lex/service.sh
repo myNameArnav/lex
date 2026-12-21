@@ -53,10 +53,15 @@ if [[ $action == uninstall ]]; then
     exit 0
 fi
 
-# Copy only the release files, never a portable installation's data or cache.
-next=$(mktemp -d "$root/release.XXXXXXXX")
-switched=no
-created=no
+if [[ $action == lan || $action == check-lan ]]; then
+    [[ ! -L $unit && $(systemctl show -p FragmentPath --value lex.service) == "$unit" &&
+       -z $(systemctl show -p DropInPaths --value lex.service) ]] &&
+        grep -Fxq 'ExecStart=/opt/lex/current/lex -addr 127.0.0.1:8420 -data /var/lib/lex' "$unit" ||
+        die "Expected the default localhost service without overrides. Check systemctl cat lex.service"
+    systemctl is-active --quiet lex.service || die "Start Lex first with sudo lex start"
+    if [[ $action == check-lan ]]; then exit 0; fi
+fi
+
 wait_ready() {
     for attempt in {1..30}; do
         if "$cli" -healthcheck 2>/dev/null && systemctl is-active --quiet lex.service; then
@@ -66,6 +71,19 @@ wait_ready() {
     done
     return 1
 }
+if [[ $action == lan ]]; then
+    sed -i 's/-addr 127\.0\.0\.1:8420 /-addr :8420 /' "$unit"
+    if systemctl daemon-reload && systemctl restart lex.service && wait_ready; then exit 0; fi
+    sed -i 's/-addr :8420 /-addr 127.0.0.1:8420 /' "$unit"
+    systemctl daemon-reload
+    systemctl restart lex.service
+    die "LAN startup failed. Restored the localhost configuration."
+fi
+
+# Copy only the release files, never a portable installation's data or cache.
+next=$(mktemp -d "$root/release.XXXXXXXX")
+switched=no
+created=no
 cleanup() {
     status=$?
     set +e
@@ -154,10 +172,8 @@ if [[ $action == update ]]; then
 else
     if [[ $reuse == yes ]]; then rm -- "$retained"; fi
     echo "Lex installed. Open http://localhost:8420 on the server."
-    echo "For remote setup, run on your computer: ssh -N -L 8420:127.0.0.1:8420 user@server"
+    echo "Headless on a trusted home network? Run sudo lex lan here to set up access."
+    echo "For localhost-only setup, run on your computer: ssh -N -L 8420:127.0.0.1:8420 user@server"
     echo "Replace user@server with your SSH login and open the same URL on your computer."
-    if [[ $reuse == no ]]; then
-        echo "Create the first administrator before allowing LAN access."
-    fi
     echo "Grant the lex user read and directory traversal access to your media."
 fi
