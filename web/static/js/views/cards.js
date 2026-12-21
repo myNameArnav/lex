@@ -104,7 +104,7 @@ export function landCard(it, { playOnClick = true, episodeFirst = false, image }
   const hidden = protectedEpisode(it);
   const title = hidden ? it.showTitle || fmtEpisode(it) : ep ? (episodeFirst ? it.title : it.showTitle || it.title) : it.title;
   const sub = hidden ? [fmtEpisode(it), timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ') : ep ? (episodeFirst ? [it.showTitle, fmtEpisode(it)].filter(Boolean).join(' · ') : `${fmtEpisode(it)} · ${it.title}`) : [it.year, timeLeft(ud.position, it.duration)].filter(Boolean).join(' · ');
-  const kids = [hidden ? episodeArt(it) : [placeholder(it), image ?? lazyImg(img(it, 'thumb', 480), '')], h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
+  const kids = [hidden ? episodeArt(it, playOnClick && it.showId ? img({ id: it.showId }, 'series', 480) : '') : [placeholder(it), image ?? lazyImg(img(it, 'thumb', 480), '')], h('div', { class: 'play-hover', 'aria-hidden': 'true' }, h('span', { html: icons.play })),
     ud.position > 0 && it.duration ? progressBar(ud.position, it.duration) : null];
   // The card's own click handler covers taps beside the art, so the button
   // stops its click there to play only once.

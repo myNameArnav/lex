@@ -49,7 +49,7 @@ async function view(name, extra = '') {
   const source = await readFile(new URL('../static/js/views/' + name + '.js', import.meta.url), 'utf8');
   const mod = new vm.SourceTextModule(source + extra, { context: vm.createContext({ navigator: {} }) });
   await mod.link(spec => {
-    const deps = { ...ui, ...spoilers, prefs, img: it => '/items/' + it.id + '/image', api: async () => {} };
+    const deps = { ...ui, ...spoilers, prefs, img: (it, kind) => '/items/' + it.id + '/image/' + kind, api: async () => {} };
     const names = source.split('\n').find(line => line.endsWith("from '" + spec + "';")).split(/[{}]/)[1].split(',').map(s => s.trim());
     return new vm.SyntheticModule(names, function () {
       for (const key of names) this.setExport(key, deps[key] ?? (() => null));
@@ -66,6 +66,11 @@ test('cards, Pocket and season rows hide details until a local reveal', async ()
   const { episodeRow } = await view('show', '\nexport { episodeRow };');
   const entry = episodeRow(structuredClone(episode), null, '/items/10/image/backdrop');
   assert.match(JSON.stringify(entry), /items\/10\/image\/backdrop/);
+  const shelfEpisode = { ...episode, showId: 10 };
+  for (const card of [landCard(shelfEpisode), row(shelfEpisode, { wide: true })]) {
+    assert.match(JSON.stringify(card), /items\/10\/image\/series/);
+    assert.doesNotMatch(JSON.stringify(card), leaks);
+  }
   const neighbor = episodeRow(episode);
   for (const node of [landCard(episode), landCard(episode, { episodeFirst: true, image: { src: '/items/42/image' } }), row(episode), entry]) {
     assert.doesNotMatch(JSON.stringify(node), leaks);

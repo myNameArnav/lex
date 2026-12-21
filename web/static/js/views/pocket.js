@@ -147,7 +147,7 @@ function row(/** @type {Item} */ it, { wide = false, revealed = false } = {}) {
     : it.kind === 'show' ? [it.year, it.childCount ? plural(it.childCount, 'episode') : ''].filter(Boolean).join(' · ')
     : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
   const left = pct ? timeLeft(ud.position, dur) : '';
-  const thumb = hidden ? episodeArt(it) : h('img', { class: wide ? 'pk-thumb wide' : 'pk-thumb', src: img(it, wide ? 'thumb' : 'poster', wide ? 240 : 120), alt: '', loading: 'lazy', onerror: (e) => { e.target.style.visibility = 'hidden'; } });
+  const thumb = hidden ? episodeArt(it, wide && it.showId ? img({ id: it.showId }, 'series', 240) : '') : h('img', { class: wide ? 'pk-thumb wide' : 'pk-thumb', src: img(it, wide ? 'thumb' : 'poster', wide ? 240 : 120), alt: '', loading: 'lazy', onerror: (e) => { e.target.style.visibility = 'hidden'; } });
   return h('a', { class: 'pk-row', href: `#/pocket/item/${it.id}` },
     h('div', { class: 'pk-thumb-wrap' + (wide ? ' wide' : '') }, thumb, pct ? h('div', { class: 'pk-bar' }, h('i', { style: { width: pct + '%' } })) : null),
     h('div', { class: 'pk-row-text' },
