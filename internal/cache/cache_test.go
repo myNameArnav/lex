@@ -10,7 +10,7 @@ import (
 	"lex/internal/store"
 )
 
-func testCache(t *testing.T, minFreeGB int) (*Cache, *store.Store, int64) {
+func testCache(t testing.TB, minFreeGB int) (*Cache, *store.Store, int64) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -33,7 +33,7 @@ func testCache(t *testing.T, minFreeGB int) (*Cache, *store.Store, int64) {
 	return New(st, logx.New(50, false), t.TempDir()), st, item
 }
 
-func addFile(t *testing.T, st *store.Store, item int64, path string, size int64) *store.File {
+func addFile(t testing.TB, st *store.Store, item int64, path string, size int64) *store.File {
 	t.Helper()
 	f := &store.File{ItemID: item, LibraryID: 1, Path: path, Size: size, Mtime: 1}
 	if _, err := st.InsertFile(f); err != nil {

@@ -132,6 +132,8 @@ func (s *Session) end() {
 type Manager struct {
 	// OnEnd is called when a session ends (player closed or expired).
 	OnEnd func(id string)
+	// OnPreviewEnd releases speculative work for a short play.
+	OnPreviewEnd func(fileID int64, ended <-chan struct{})
 	// Slots enforces the transcode limit together with HLS jobs.
 	Slots *Transcodes
 	st    *store.Store
@@ -686,6 +688,9 @@ func (m *Manager) record(s *Session) {
 	copy := *s
 	m.mu.Unlock()
 	s = &copy
+	if m.OnPreviewEnd != nil && !s.Live && !s.Extra && s.Watched < 30 {
+		m.OnPreviewEnd(s.FileID, s.Ended())
+	}
 	bytes := s.bytes
 	// Logged even when too short for the history: a session that never
 	// got going is what needs looking into.

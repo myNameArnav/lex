@@ -193,7 +193,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cached := s.Cache.IsCached(f.ID)
-	_, err = s.Sess.Open(&stream.Session{
+	session, err := s.Sess.Open(&stream.Session{
 		Cached: cached, HLS: plan.HLS, File: f,
 		ID: plan.SessionID, UserID: u.ID, UserName: u.Name, ItemID: it.ID, FileID: f.ID, Title: title, Subtitle: sub,
 		Method: plan.Method, Reasons: plan.Reasons, VideoIn: vin, AudioIn: ain, VideoOut: plan.VideoOut, AudioOut: plan.AudioOut,
@@ -208,7 +208,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	}
 	segments := []intro.Segment{}
 	if f.Extra == "" {
-		s.cacheAround(it, f, u.ID)
+		s.cacheAround(it, f, u.ID, session.Ended())
 		s.Trick.Prioritize(f.ID)
 		segments = s.segments(it.ID)
 	}
@@ -815,8 +815,8 @@ func (s *Server) serveSup(w http.ResponseWriter, r *http.Request, f *store.File,
 // hard drive make it seek constantly and playback stall. Subtitles turned
 // on meanwhile are still extracted at once (Subs.Serve).
 func (s *Server) prefetchSubs(f *store.File) {
+	s.subsAfterCacheMu.Lock()
 	if s.Cache != nil && s.Cache.Pending(f.ID) {
-		s.subsAfterCacheMu.Lock()
 		if s.subsAfterCache == nil {
 			s.subsAfterCache = map[int64]bool{}
 		}
@@ -824,7 +824,18 @@ func (s *Server) prefetchSubs(f *store.File) {
 		s.subsAfterCacheMu.Unlock()
 		return
 	}
+	s.subsAfterCacheMu.Unlock()
 	s.Subs.Prefetch(f)
+}
+
+// PreviewEnded drops the deferred subtitle read along with the copy.
+// A play link can be reading the same file without having requested a copy.
+func (s *Server) PreviewEnded(fileID int64, ended <-chan struct{}) {
+	s.subsAfterCacheMu.Lock()
+	defer s.subsAfterCacheMu.Unlock()
+	if _, playing := s.Sess.Playing(fileID); !playing && s.Cache.CancelPreview(fileID, ended) {
+		delete(s.subsAfterCache, fileID)
+	}
 }
 
 // FileCached is called by the SSD cache when a file's copy is complete: a
@@ -844,13 +855,13 @@ func (s *Server) FileCached(fileID int64) {
 
 // cacheAround queues the file being played, and the next few episodes, for
 // the SSD cache.
-func (s *Server) cacheAround(it *store.Item, f *store.File, uid int64) {
+func (s *Server) cacheAround(it *store.Item, f *store.File, uid int64, ended <-chan struct{}) {
 	cfg := s.St.Config()
 	if !cfg.CacheEnabled {
 		return
 	}
 	if cfg.CacheOnPlay {
-		s.Cache.Request(f, "playing")
+		s.Cache.RequestPlayback(f, ended)
 	}
 	if it.Kind != "episode" || cfg.CachePrefetch <= 0 {
 		return
