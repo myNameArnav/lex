@@ -46,6 +46,15 @@ func (s *Server) imageRef(it *store.Item, kind string) string {
 	// frame of the video instead, once metadata has had its go.
 	frame := (it.Kind == "movie" || it.Kind == "show") && it.MetaStatus != store.MetaPending && s.St.Config().GenerateThumbs
 	switch kind {
+	case "series":
+		// Spoiler-protected shelves must never fall back to a video frame.
+		if it.Kind != "show" {
+			return ""
+		}
+		if it.Backdrop != "" {
+			return it.Backdrop
+		}
+		return it.Poster
 	case "poster":
 		if it.Poster != "" {
 			return it.Poster
@@ -118,7 +127,7 @@ func (s *Server) itemImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := r.PathValue("kind")
-	if kind != "poster" && kind != "backdrop" && kind != "thumb" {
+	if kind != "poster" && kind != "backdrop" && kind != "thumb" && kind != "series" {
 		writeErr(w, 400, "bad kind")
 		return
 	}

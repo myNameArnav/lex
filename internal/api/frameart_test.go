@@ -99,6 +99,21 @@ func TestFrameArtwork(t *testing.T) {
 
 	// A show's frame comes from its first regular episode.
 	show := add(&store.Item{Kind: "show", Title: "Fansub Show", MetaStatus: store.MetaNotFound})
+	if got := s.imageRef(show, "series"); got != "" {
+		t.Fatalf("spoiler art generated a frame: %q", got)
+	}
+	art := &store.Item{Kind: "show", Poster: "cache:poster.jpg", Backdrop: "cache:backdrop.jpg"}
+	if got := s.imageRef(art, "series"); got != art.Backdrop {
+		t.Fatalf("series backdrop: %q", got)
+	}
+	art.Backdrop = ""
+	if got := s.imageRef(art, "series"); got != art.Poster {
+		t.Fatalf("series poster: %q", got)
+	}
+	art.Kind = "episode"
+	if got := s.imageRef(art, "series"); got != "" {
+		t.Fatalf("episode supplied series art: %q", got)
+	}
 	if got := s.imageRef(show, "poster"); got != "gen-poster:" {
 		t.Fatalf("unmatched show poster ref = %q", got)
 	}
