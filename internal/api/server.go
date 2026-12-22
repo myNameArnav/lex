@@ -75,7 +75,9 @@ type Server struct {
 	loginFail map[string]*failWindow
 	thumbSem  chan struct{}
 	resizeSem chan struct{}
-	live      restreams // live channels being fetched
+	wakes     chan struct{}           // reads waking a hard drive (wakeDrive)
+	wakeRead  func(path string) error // readAnywhere; tests replace it
+	live      restreams               // live channels being fetched
 	screens   screenPlays
 	// Files whose subtitle prefetch waits for their SSD cache copy
 	// (prefetchSubs).
@@ -119,6 +121,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	s.loginFail = map[string]*failWindow{}
 	s.thumbSem = make(chan struct{}, 1)
 	s.resizeSem = make(chan struct{}, 2)
+	s.wakes = make(chan struct{}, maxWakes)
+	if s.wakeRead == nil {
+		s.wakeRead = readAnywhere
+	}
 	if s.TV == nil {
 		s.TV = tv.New(s.St)
 	}
@@ -202,6 +208,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("HEAD /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("GET /api/files/{id}/stream", u(s.streamFile))
+	mux.Handle("POST /api/files/{id}/wake", u(s.wakeFile))
 	mux.Handle("GET /api/files/{id}/subs/{idx}", s.subtitleAuth(s.subtitle))
 	mux.HandleFunc("OPTIONS /api/files/{id}/subs/{idx}", mediaPreflight)
 	mux.Handle("GET /api/files/{id}/subsearch", u(s.subSearch))
