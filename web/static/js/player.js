@@ -519,7 +519,7 @@ export class Player {
       mode, forceHls: forceHls && this.mode === 'hls', maxBitrate: this.quality, audioLang: this.tracks?.audioLang ?? prefs.get('audioLang'), swEncode: !!this.swEncode, voiceBoost: !!prefs.get('voiceBoost'),
       caps, sessionId: this.sessionId, start, live: !!this.live,
       // Playing on a Cast device: the server plans for it instead.
-      cast: this.casting ? { profile: this.castProfile(), device: this.casting.device } : undefined,
+      cast: this.casting ? { profile: this.castProfile(), device: this.casting.device, stereo: this.castStereo() } : undefined,
     };
     // Retrying the same session's plan through a server restart is safe.
     // Closing or selecting another plan cancels the retry.

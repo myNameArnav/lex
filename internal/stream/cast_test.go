@@ -101,9 +101,9 @@ func TestCastRequestOverridesBrowser(t *testing.T) {
 	}
 }
 
-// Some Cast receivers stop with an error on AAC with more than two channels,
-// so it's sent in stereo even when the server is set to 5.1. Dolby Digital
-// (Plus) stays in surround on the devices that take it.
+// Surround sound a Cast device has to decode is marked in the plan, and goes
+// out in stereo once the device is known to fail on it. Dolby Digital (Plus)
+// stays in surround on the devices that take it.
 func TestCastStereo(t *testing.T) {
 	cfg := store.DefaultConfig()
 	cfg.AudioChannels = 6
@@ -111,42 +111,34 @@ func TestCastStereo(t *testing.T) {
 	aac51 := store.Stream{Index: 1, Codec: "aac", Channels: 6, Default: true, CodecString: "mp4a.40.2"}
 	eac3 := store.Stream{Index: 1, Codec: "eac3", Channels: 6, Default: true, CodecString: "ec-3"}
 	for _, c := range []struct {
-		name, profile string
-		audio         store.Stream
-		copy          bool
-		ch            string
-		reason        string
+		name, file, profile string
+		audio               store.Stream
+		max                 int
+		method              string
+		copy, surround      bool
+		ch                  string
 	}{
-		{"eac3 converted", "chromecast", eac3, false, "ch=2", "audio codec eac3"},
-		{"5.1 aac converted", "uhd", aac51, false, "ch=2", "5.1 audio not supported"},
-		{"eac3 copied on Streamer", "streamer", eac3, true, "", ""},
+		{"eac3 converted", "a.mkv", "chromecast", eac3, 0, "remux", false, true, "ch=6"},
+		{"eac3 converted, stereo", "a.mkv", "chromecast", eac3, 2, "remux", false, false, "ch=2"},
+		{"5.1 aac", "a.mkv", "uhd", aac51, 0, "remux", true, true, ""},
+		{"5.1 aac, stereo", "a.mkv", "uhd", aac51, 2, "remux", false, false, "ch=2"},
+		{"eac3 on Streamer", "a.mkv", "streamer", eac3, 0, "remux", true, false, ""},
+		{"eac3 on Streamer, stereo", "a.mkv", "streamer", eac3, 2, "remux", true, false, ""},
+		{"mp4", "a.mp4", "chromecast", aac51, 0, "direct", true, true, ""},
+		{"mp4, stereo", "a.mp4", "chromecast", aac51, 2, "transcode", false, false, "ch=2"},
 	} {
-		f := file("/m/a.mkv", h264, c.audio)
+		f := file("/m/"+c.file, h264, c.audio)
 		prof, _ := CastProfileFor(c.profile)
 		req := prof.Request(PlanRequest{Audio: -1, Subtitle: -1, Caps: chrome}, f)
-		req.HLSCopy = true
+		req.HLSCopy = strings.HasSuffix(c.file, ".mkv")
+		req.Caps.MaxChannels = c.max
 		p, err := Decide(cfg, f, req, false)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		if p.Method != "remux" || p.AudioCopy != c.copy || !strings.Contains(p.URL, c.ch) || !strings.Contains(strings.Join(p.Reasons, ";"), c.reason) {
-			t.Errorf("%s: %s copy=%v %s %v", c.name, p.Method, p.AudioCopy, p.URL, p.Reasons)
+		if p.Method != c.method || p.AudioCopy != c.copy || p.Surround != c.surround || !strings.Contains(p.URL, c.ch) {
+			t.Errorf("%s: %s copy=%v surround=%v %s %v", c.name, p.Method, p.AudioCopy, p.Surround, p.URL, p.Reasons)
 		}
-	}
-	// An MP4 plays as it is first; the retry after an error is in stereo.
-	mp4 := file("/m/a.mp4", h264, aac51)
-	prof, _ := CastProfileFor("chromecast")
-	for mode, want := range map[string]string{"auto": "direct", "transcode": "transcode"} {
-		p, err := Decide(cfg, mp4, prof.Request(PlanRequest{Audio: -1, Subtitle: -1, Mode: mode, Caps: chrome}, mp4), false)
-		if err != nil || p.Method != want || (want == "transcode" && (p.AudioCopy || !strings.Contains(p.URL, "ch=2"))) {
-			t.Errorf("mp4 %s: %+v %v", mode, p, err)
-		}
-	}
-	// A browser still gets the server's 5.1.
-	f := file("/m/a.mkv", h264, eac3)
-	p, err := Decide(cfg, f, PlanRequest{Audio: -1, Subtitle: -1, Caps: chrome}, false)
-	if err != nil || !strings.Contains(p.URL, "ch=6") {
-		t.Errorf("browser: %+v %v", p, err)
 	}
 }
 

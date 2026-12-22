@@ -30,11 +30,6 @@ type CastProfile struct {
 // castBaseAudio is decoded by every Cast device.
 var castBaseAudio = []string{"aac", "mp3"}
 
-// castMaxChannels: a Cast device decodes AAC itself, and not every one can
-// then output more than stereo. A Google TV was seen to stop with "audio
-// render error" on 5.1 AAC, and the receiver can't say so beforehand.
-const castMaxChannels = 2
-
 // CastProfiles are the profiles, from the baseline up. Based on Google's
 // Cast media support list: the first Chromecasts decode H.264 to 1080p;
 // Ultra and the Chromecast with Google TV (4K) add HEVC and VP9 to 4K, the
@@ -92,7 +87,7 @@ func (p CastProfile) Caps(f *store.File) Caps {
 		direct["webm"] = true
 		audio["opus"], audio["vorbis"] = true, true
 	}
-	return Caps{Direct: direct, NativeVideo: video, NativeAudio: audio, Video: video, Audio: audio, MaxChannels: castMaxChannels}
+	return Caps{Direct: direct, NativeVideo: video, NativeAudio: audio, Video: video, Audio: audio}
 }
 
 // CastRequest turns a plan request into one for this Cast profile: its

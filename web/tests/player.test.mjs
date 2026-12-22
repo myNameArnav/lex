@@ -291,10 +291,46 @@ test('casting plans for the device and controls the TV', async () => {
   assert.equal(f.player.isPaused(), true);
   await f.player.replan();
   const req = f.requests.at(-1);
-  assert.equal(JSON.stringify(req.cast), JSON.stringify({ profile: 'chromecast', device: 'Living Room TV' }));
+  assert.equal(JSON.stringify(req.cast), JSON.stringify({ profile: 'chromecast', device: 'Living Room TV', stereo: false }));
   assert.equal(req.start, 700);
   assert.deepEqual(loads, [700], 'the plan went to the TV, not the local video');
   assert.equal(f.video.playCalls, 0);
+});
+
+// A TV that stops on 5.1 gets stereo before a transcode, and once that has
+// played, stereo from the start.
+test('a Cast device that fails on surround sound gets stereo, remembered once it plays', async () => {
+  const f = await fixture({ prefValues: { castDevices: { TV: 'uhd' } } });
+  f.player.castAttach = async (start) => { f.player.casting.start = f.player.casting.from = start; };
+  f.player.logEvent = () => {};
+  f.player.castText = { textContent: '' };
+  f.player.renderTime = f.player.checkSkip = () => {};
+  const c = f.player.casting = { device: 'TV', loaded: true, start: 0, from: 0, player: { currentTime: 60, isMediaLoaded: true } };
+  f.player.plan = { method: 'remux', hls: true, surround: true };
+  f.player.castFailed('error');
+  await f.flush();
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].cast.stereo, true);
+  assert.equal(f.requests[0].mode, 'auto', 'the video can still be copied');
+  assert.equal(f.requests[0].start, 60);
+  c.player.currentTime = 61;
+  f.player.onRemoteChange({ field: 'currentTime' });
+  assert.equal(f.prefValues.castStereo, undefined, 'not before it has played');
+  c.player.currentTime = 64;
+  f.player.onRemoteChange({ field: 'currentTime' });
+  assert.equal(f.prefValues.castStereo.TV, true);
+  // Stereo failed too: transcode, then give up.
+  f.player.plan = { method: 'remux', hls: true };
+  f.player.castFailed('error');
+  await f.flush();
+  assert.equal(f.requests.at(-1).mode, 'transcode');
+  f.player.castFailed('error');
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.errors.length, 1);
+  // Choosing the device type again gives surround another try.
+  f.player.setCastProfile('streamer');
+  await f.flush();
+  assert.equal(f.requests.at(-1).cast.stereo, false);
 });
 
 test('disconnecting Cast restores local controls and waits paused at the TV position', async () => {
