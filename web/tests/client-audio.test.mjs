@@ -54,6 +54,12 @@ test('the browser converts every codec the wasm decodes that MP4 carries', () =>
   assert.deepEqual(CLIENT_AUDIO, ['ac3', 'eac3', 'dts', 'truehd']);
 });
 
+test('an MP4 that cannot be parsed is a stream the player falls back from, not a lost connection', async () => {
+  const conv = new AudioConverter({ request: async () => { throw new Error('not reached'); } });
+  const moov = Buffer.from('\0\0\0\x10ftypiso5\0\0\x02\0\0\0\0\0moov', 'latin1');
+  await assert.rejects(conv.push(moov), { name: 'NotSupportedError', message: /^Browser audio decoding: unsupported MP4 box size 0/ });
+});
+
 const dir = mkdtempSync(join(tmpdir(), 'lex-audio-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const names = { eac3: 'E-AC-3', dts: 'DTS', truehd: 'TrueHD' };
