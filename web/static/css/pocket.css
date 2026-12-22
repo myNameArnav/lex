@@ -10,7 +10,7 @@
 .pk-top {
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px;
   padding: calc(10px + var(--sat)) max(calc(16px + var(--sar)), (100% - 608px) / 2) 10px max(calc(16px + var(--sal)), (100% - 608px) / 2);
-  background: rgba(var(--bg-rgb), .92); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  background: var(--bg); border-bottom: 1px solid var(--line);
 }
 .pk-logo { display: flex; flex: none; }
 .pk-search { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; }
