@@ -251,6 +251,7 @@ func (s *Scanner) scanFolder(ctx context.Context, lib store.Library, folder stri
 			continue
 		}
 		n := 0
+		warmed := ""
 		walkErr := filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if p == start {
@@ -286,6 +287,10 @@ func (s *Scanner) scanFolder(ctx context.Context, lib store.Library, folder stri
 			}
 			if strings.HasPrefix(name, ".") || !IsVideo(name) {
 				return nil
+			}
+			if dir := filepath.Dir(p); dir != warmed {
+				warmed = dir
+				warmDir(dir)
 			}
 			e := entry{path: p, root: root}
 			if kind, owner := extraFolder(root, p); kind != "" {

@@ -202,6 +202,7 @@ Server and maintenance flags:`)
 	intros := intro.New(st, log, *ffmpeg)
 	intros.Resolve = mediaCache.Peek
 	hls := stream.NewHLS(filepath.Join(abs, "hls"), *ffmpeg, log)
+	hls.Resolve = mediaCache.Peek
 	sessions.OnEnd = hls.Stop
 	hls.Slots = sessions.Slots // one transcode limit across MSE and HLS
 	tricks := trickplay.New(st, log, *ffmpeg, filepath.Join(abs, "trickplay"))
