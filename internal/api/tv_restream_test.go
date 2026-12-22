@@ -15,16 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-)
 
-func needFFmpeg(t *testing.T) {
-	t.Helper()
-	for _, bin := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skip(bin + " not installed")
-		}
-	}
-}
+	"lex/internal/fftest"
+)
 
 // liveTS writes secs of H.264 (a keyframe a second) and AAC as MPEG-TS.
 func liveTS(t *testing.T, path string, secs int) []byte {
@@ -60,8 +53,8 @@ func probePackets(t *testing.T, path string, n int) (pts []float64, key []bool) 
 
 // The restream finds the PAT, PMT and video keyframes in ffmpeg's MPEG-TS,
 // and a joiner's copy starts with them and a keyframe.
-func TestRestreamJoinsAtPlayhead(t *testing.T) {
-	needFFmpeg(t)
+func TestRestreamJoinsAtPlayhead_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	ts := liveTS(t, filepath.Join(dir, "a.ts"), 5) // keyframes every second
 	rs := &restream{ready: make(chan struct{}), viewers: map[*restreamViewer]bool{}}
@@ -172,8 +165,8 @@ func TestRestreamDropsStalledViewer(t *testing.T) {
 // Two viewers of a channel share one fetch; the one who tunes in later
 // gets an MP4 that starts at 0 with a keyframe. When the last viewer
 // leaves, the fetch stops after the grace period.
-func TestRestreamSharesOneFetch(t *testing.T) {
-	needFFmpeg(t)
+func TestRestreamSharesOneFetch_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	defer func(d time.Duration) { restreamGrace = d }(restreamGrace)
 	restreamGrace = 300 * time.Millisecond
 	dir := t.TempDir()

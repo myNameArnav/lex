@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"lex/internal/cache"
+	"lex/internal/fftest"
 	"lex/internal/store"
 	"lex/internal/stream"
 	"lex/internal/trickplay"
@@ -17,10 +18,8 @@ import (
 
 // A PGS track is drawn in the browser: the plan doesn't burn it in, and
 // the track is served as .sup.
-func TestPGSDrawnInBrowser(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("no ffmpeg")
-	}
+func TestPGSDrawnInBrowser_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	sup, err := filepath.Abs(filepath.Join("..", "stream", "testdata", "pgs.sup"))
 	if err != nil {
@@ -29,7 +28,7 @@ func TestPGSDrawnInBrowser(t *testing.T) {
 	mkv := filepath.Join(dir, "Movie.mkv")
 	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=1920x1080:d=5", "-copyts", "-i", sup,
 		"-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:s", "copy", "-y", mkv).CombinedOutput(); err != nil {
-		t.Skipf("ffmpeg can't mux PGS here: %v %s", err, out)
+		t.Fatalf("ffmpeg can't mux PGS here: %v %s", err, out)
 	}
 	s, h := securityServer(t)
 	s.DataDir = dir
