@@ -10,7 +10,7 @@ const js = new Bun.Glob('**/*.js');
 const css = new Bun.Glob('*.css');
 const scan = new Bun.Transpiler({ loader: 'js', target: 'browser' });
 const pages = { app: 'app.js', player: 'player.js', admin: 'admin.js', pocket: 'views/pocket.js' };
-const entries = [...Object.values(pages), 'audio-worker.js', 'remux-worker.js'];
+const entries = [...Object.values(pages), 'tv-remote.js', 'audio-worker.js', 'remux-worker.js'];
 // The offline page needs this as a standalone module, even with an empty HTTP cache.
 const offline = 'offline.js';
 

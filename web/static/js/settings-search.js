@@ -196,6 +196,9 @@ const INDEX = {
       ['Remote bitrate limit (kbps)', 'bandwidth internet upload speed remote'],
       ['Local networks (CIDR, comma separated)', 'lan subnet ip range local'],
     ]],
+    ['Play on TV', 'chromecast google cast fcast television', [
+      ['Who can play on TVs', 'chromecast google cast fcast television permission admins everyone off disable'],
+    ]],
     ['Reverse proxy', 'proxy https nginx caddy traefik', [
       ['Trust reverse-proxy headers', 'proxy nginx caddy traefik x-forwarded-for https'],
       ['Trusted proxy peers (CIDR, comma separated)', 'proxy ip nginx caddy'],

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -76,10 +77,75 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userOf(r)
+	ip := s.clientIP(r)
+	res, err := s.openPlan(r.Context(), u, req, viewer{ip: ip, remote: s.isRemote(ip), token: s.token(r), client: clientName(r.UserAgent())})
+	if err != nil {
+		writePlanErr(w, err)
+		return
+	}
+	plan := res.plan
+	if res.wait {
+		writeJSON(w, map[string]any{"plan": plan, "wait": s.slotsFor(plan.SessionID, u.IsAdmin)})
+		return
+	}
+	writeJSON(w, map[string]any{
+		"plan":     plan,
+		"item":     res.item,
+		"file":     fileView{File: fileForUser(res.file, u.IsAdmin), Name: filepath.Base(res.file.Path)},
+		"title":    res.title,
+		"subtitle": res.subtitle,
+		"cached":   res.cached,
+		"segments": res.segments,
+	})
+}
+
+// viewer is who a plan's stream goes to.
+type viewer struct {
+	ip     string
+	remote bool
+	token  string // the login the session belongs to
+	client string
+	// screen: a TV this server plays on by itself (screens.go). Like a Cast
+	// device, it has no cookie.
+	screen bool
+}
+
+// openedPlan is a plan with its session open, or with wait set, one that
+// needs a transcode slot first.
+type openedPlan struct {
+	plan            *stream.Plan
+	wait            bool
+	item            *store.Item
+	file            *store.File
+	title, subtitle string
+	cached          bool
+	segments        []intro.Segment
+}
+
+// planError is why a title can't be planned, as an HTTP status and message.
+type planError struct {
+	code int
+	msg  string
+}
+
+func (e *planError) Error() string { return e.msg }
+
+func writePlanErr(w http.ResponseWriter, err error) {
+	if pe := (*planError)(nil); errors.As(err, &pe) {
+		writeErr(w, pe.code, pe.msg)
+		return
+	}
+	writeSessionErr(w, err)
+}
+
+// openPlan decides how to play req's title for u and opens its session.
+func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v viewer) (*openedPlan, error) {
 	it, err := s.St.ItemForUser(req.ItemID, u.ID)
 	if err != nil {
-		notFoundOr500(w, err)
-		return
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, &planError{404, "not found"}
+		}
+		return nil, &planError{500, err.Error()}
 	}
 	files, err := s.St.ItemFiles(it.ID)
 	// A movie's or show's local extras (trailers, featurettes, ...) play
@@ -89,8 +155,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		files = append(files, extras...)
 	}
 	if err != nil || len(files) == 0 {
-		writeErr(w, 404, "no media file for this item")
-		return
+		return nil, &planError{404, "no media file for this item"}
 	}
 	f := files[0]
 	for _, x := range files {
@@ -106,18 +171,16 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 			position = it.UserData.Position
 		}
 		if f.ID != req.FileID || f.Mtime != *req.PreparedMtime || req.Start != position {
-			writeErr(w, 409, "episode changed")
-			return
+			return nil, &planError{409, "episode changed"}
 		}
 	}
 	// An extra only plays when asked for (a show has no files of its own).
 	if f.Extra != "" && f.ID != req.FileID {
-		writeErr(w, 404, "no media file for this item")
-		return
+		return nil, &planError{404, "no media file for this item"}
 	}
 	// A file added moments ago might not be probed yet: probe it now.
 	if f.Info == nil {
-		info, err := s.Scanner.ProbeFile(r.Context(), f.Path)
+		info, err := s.Scanner.ProbeFile(ctx, f.Path)
 		if err != nil {
 			s.St.SaveProbe(f.ID, nil, err.Error())
 			s.Log.Errorf("probe file %d: %v", f.ID, err)
@@ -125,15 +188,13 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 			if u.IsAdmin {
 				msg += ": " + err.Error()
 			}
-			writeErr(w, 422, msg)
-			return
+			return nil, &planError{422, msg}
 		}
 		s.St.SaveProbe(f.ID, info, "")
 		f.Info = info
 	}
 	if _, err := os.Stat(s.Cache.Resolve(f)); err != nil {
-		writeErr(w, 404, "media file is missing on disk (is the drive mounted?)")
-		return
+		return nil, &planError{404, "media file is missing on disk (is the drive mounted?)"}
 	}
 	if req.Live != strings.HasPrefix(req.SessionID, stream.LivePrefix) {
 		req.SessionID = ""
@@ -144,56 +205,61 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 			req.SessionID = stream.LivePrefix + req.SessionID
 		}
 	}
-	ip := s.clientIP(r)
-	remote := s.isRemote(ip)
+	ip, remote, client := v.ip, v.remote, v.client
 	cfg := s.St.Config()
-	client := clientName(r.UserAgent())
 	var cast *stream.CastProfile
 	if req.Cast != nil {
 		prof, ok := stream.CastProfileFor(req.Cast.Profile)
 		if !ok || req.Live {
-			writeErr(w, 400, "unknown Cast device type")
-			return
+			return nil, &planError{400, "unknown Cast device type"}
 		}
 		cast = &prof
 		req.PlanRequest = prof.Request(req.PlanRequest, f)
 		if req.Cast.Stereo {
 			req.Caps.MaxChannels = 2
 		}
-		client = stream.CastClient(req.Cast.Device)
+		if !v.screen {
+			client = stream.CastClient(req.Cast.Device)
+		}
 	}
 	req.HLSCopy = s.HLS.CanCopy(f)
 	plan, err := stream.Decide(cfg, f, req.PlanRequest, remote)
 	if err != nil {
-		writeErr(w, 422, err.Error())
-		return
+		return nil, &planError{422, err.Error()}
 	}
 	if cast != nil {
-		plan.Reasons = append([]string{cast.Reason()}, plan.Reasons...)
+		if !v.screen {
+			plan.Reasons = append([]string{cast.Reason()}, plan.Reasons...)
+		}
 		if plan.HLS {
 			plan.Segments = stream.SegmentExt(f, stream.Params{VideoCopy: plan.VideoCopy})
 			// The receiver's player needs the codecs up front.
 			plan.URL = strings.Replace(plan.URL, "/hls/index.m3u8?", "/hls/master.m3u8?", 1)
 		}
 	}
+	if v.screen {
+		if plan.Method == "direct" {
+			plan.Reasons = nil // the TV's player takes the file as it is
+		}
+		plan.Reasons = append([]string{"played on a TV"}, plan.Reasons...)
+	}
 	// Every transcode slot is taken by someone else: say so now, rather
 	// than let the stream request fail, and leave the session unopened
 	// until the player plans again (slots.go).
 	if plan.Method == "transcode" && s.Sess.Slots.Busy(plan.SessionID, cfg.MaxTranscodes) {
 		s.Log.Infof("play: %s waits for a transcode slot (%d in use)", u.Name, len(s.Sess.Slots.Owners()))
-		writeJSON(w, map[string]any{"plan": plan, "wait": s.slotsFor(plan.SessionID, u.IsAdmin)})
-		return
+		return &openedPlan{plan: plan, wait: true}, nil
 	}
 	title, sub := s.displayTitle(it)
 	if f.Extra != "" {
 		sub = extraName(f)
 	}
-	v := f.Info.Video()
+	video := f.Info.Video()
 	vin, ain := "", ""
-	if v != nil {
-		vin = fmt.Sprintf("%s %dx%d", strings.ToUpper(v.Codec), v.Width, v.Height)
-		if v.HDR != "" {
-			vin += " " + v.HDR
+	if video != nil {
+		vin = fmt.Sprintf("%s %dx%d", strings.ToUpper(video.Codec), video.Width, video.Height)
+		if video.HDR != "" {
+			vin += " " + video.HDR
 		}
 	}
 	if a := f.Info.StreamByIndex(plan.Audio); a != nil {
@@ -214,13 +280,12 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		ID: plan.SessionID, UserID: u.ID, UserName: u.Name, ItemID: it.ID, FileID: f.ID, Title: title, Subtitle: sub,
 		Method: plan.Method, Reasons: plan.Reasons, VideoIn: vin, AudioIn: ain, VideoOut: plan.VideoOut, AudioOut: plan.AudioOut,
 		Container: stream.ContainerKey(f.Path), SrcBitrate: int(f.Info.Bitrate / 1000), OutBitrate: plan.Bitrate,
-		Client: client, Cast: cast != nil, IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
+		Client: client, Cast: cast != nil || v.screen, IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
 		CreditsAt: credits,
-		AuthToken: s.token(r), Extra: f.Extra != "",
+		AuthToken: v.token, Extra: f.Extra != "",
 	})
 	if err != nil {
-		writeSessionErr(w, err)
-		return
+		return nil, err
 	}
 	if f.Extra == "" {
 		s.cacheAround(it, f, u.ID, session.Ended())
@@ -229,19 +294,11 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	s.prefetchSubs(f, session.Ended())
 	// The receiver of a native HLS player or a Cast device has no cookie:
 	// its URLs carry the session's stream key.
-	if plan.HLS || cast != nil {
+	if plan.HLS || cast != nil || v.screen {
 		plan.URL += "&k=" + s.Sess.StreamKey(plan.SessionID)
 	}
 	s.Log.Infof("play: %s — %s %s via %s%s %v at %s (%s, %s)", u.Name, title, sub, plan.Method, map[bool]string{true: " (HLS)"}[plan.HLS], plan.Reasons, stream.Clock(req.Start), client, ip)
-	writeJSON(w, map[string]any{
-		"plan":     plan,
-		"item":     it,
-		"file":     fileView{File: fileForUser(f, u.IsAdmin), Name: filepath.Base(f.Path)},
-		"title":    title,
-		"subtitle": sub,
-		"cached":   cached,
-		"segments": segments,
-	})
+	return &openedPlan{plan: plan, item: it, file: f, title: title, subtitle: sub, cached: cached, segments: segments}, nil
 }
 
 // lowBuffer is how few seconds of buffered video count as a stream running

@@ -243,6 +243,7 @@ async function startApp() {
   try { stored = localStorage.getItem('lex.pocket'); } catch {}
   const pocket = opensPocket(stored, navigator.userAgent);
   if (pocket && (location.hash === '' || location.hash === '#/')) history.replaceState(history.state, '', POCKET);
+  if (state.caps?.playOnTv) import('./tv-remote.js').then((m) => m.mountRemote());
   if (location.hash.startsWith(POCKET)) return startPocket();
   // Reloaded with the player open: its entry is now a plain page entry.
   if (history.state?.lexPlayer) try { history.replaceState({ ...history.state, lexPlayer: false }, ''); } catch {}

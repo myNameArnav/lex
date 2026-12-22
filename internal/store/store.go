@@ -27,6 +27,7 @@ type Store struct {
 	// aren't split by another save.
 	cfgSaveMu sync.Mutex
 	cfg       Config
+	screenMu  sync.Mutex // guards the read and write in SetScreenLimits
 }
 
 const schema = `

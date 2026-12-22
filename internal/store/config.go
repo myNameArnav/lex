@@ -38,6 +38,10 @@ type Config struct {
 	// "admins". Downloads share one account's small daily allowance.
 	SubtitleDownloads string `json:"subtitleDownloads"`
 
+	// PlayOnTV is who may play titles on the TVs of the server's own
+	// network: "off", "admins" or "everyone".
+	PlayOnTV string `json:"playOnTv"`
+
 	// Seek-bar previews
 	TrickplayEnabled  bool `json:"trickplayEnabled"`
 	TrickplayInterval int  `json:"trickplayInterval"` // seconds between thumbnails
@@ -318,6 +322,7 @@ func DefaultConfig() Config {
 		ServerName:         "lex",
 		MetadataLanguage:   "en-US",
 		SubtitleDownloads:  "everyone",
+		PlayOnTV:           "admins",
 		EnableTMDB:         true,
 		EnableTVmaze:       true,
 		UseLocalMetadata:   true,
@@ -399,6 +404,9 @@ func (c *Config) normalize() {
 	}
 	if c.SubtitleDownloads != "admins" {
 		c.SubtitleDownloads = "everyone"
+	}
+	if c.PlayOnTV != "off" && c.PlayOnTV != "everyone" {
+		c.PlayOnTV = "admins"
 	}
 	if c.ProbeWorkers < 1 {
 		c.ProbeWorkers = 1
