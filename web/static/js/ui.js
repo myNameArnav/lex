@@ -578,9 +578,6 @@ export function closePopupMenu(within) {
 // the same anchor closes it. Arrow keys, Home/End and Escape work as in a
 // native menu; it closes on outside clicks, navigation, resize and when the
 // page scroll moves the anchor. onClick may be async: a rejection toasts.
-// A SwitchItem turns something on or off and leaves the menu open, so its
-// effect on the page behind shows.
-/** @typedef {{ label: string, icon: string, on: boolean, onToggle: (on: boolean) => void }} SwitchItem */
 /**
  * @typedef {{ label?: string, icon?: string, onClick?: () => any, note?: string } | '-'} PopupItem
  * @param {HTMLElement} anchor
@@ -668,6 +665,9 @@ export function popupMenu(anchor, items) {
   return menu;
 }
 
+// A SwitchItem in popupMenu's items turns something on or off and leaves
+// the menu open, so its effect on the page behind shows.
+/** @typedef {{ label: string, icon: string, on: boolean, onToggle: (on: boolean) => void }} SwitchItem */
 /** @param {SwitchItem} it */
 function switchItem(it) {
   const b = h('button', { type: 'button', role: 'menuitemcheckbox', tabindex: '-1', 'aria-checked': String(it.on), onclick: () => {
