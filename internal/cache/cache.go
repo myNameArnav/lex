@@ -93,6 +93,8 @@ type Cache struct {
 	// once more right away; see retryFailedAfter.
 	failed map[int64]failure
 
+	settle time.Duration // evictAfter; tests shorten it
+
 	// RequireSeparateDisk skips files on the same filesystem as the cache
 	// folder: copying them would only read and write the same disk twice.
 	// Tests leave it off (their files and cache share a temp disk).
@@ -145,10 +147,14 @@ const (
 	// on a failing drive, a full SSD) isn't copied again for playback.
 	// Every failed attempt can read gigabytes off the hard drive.
 	retryFailedAfter = 6 * time.Hour
+	// evictAfter is how long a title has to stay open before its copy may
+	// evict others. Opening one for a moment on a full SSD would otherwise
+	// delete a film to make room for a copy that is then abandoned.
+	evictAfter = time.Minute
 )
 
 func New(st *store.Store, log *logx.Logger, dataDir string) *Cache {
-	c := &Cache{st: st, log: log, dataDir: dataDir, wake: make(chan struct{}, 1), touched: map[int64]int64{}, ready: map[int64]copyInfo{}, failed: map[int64]failure{}, disk: diskSpace}
+	c := &Cache{st: st, log: log, dataDir: dataDir, wake: make(chan struct{}, 1), touched: map[int64]int64{}, ready: map[int64]copyInfo{}, failed: map[int64]failure{}, disk: diskSpace, settle: evictAfter}
 	c.reconcile()
 	go c.worker()
 	return c
@@ -484,6 +490,33 @@ func (c *Cache) Entries() ([]Entry, error) {
 	return out, rows.Err()
 }
 
+// fits reports whether a file of need bytes fits without evicting anything.
+func (c *Cache) fits(need int64) bool {
+	cfg := c.st.Config()
+	free, _, diskOK := c.disk(c.Dir())
+	return c.used()+need <= int64(cfg.CacheMaxGB)<<30 && (!diskOK || free-need >= int64(cfg.CacheMinFreeGB)<<30)
+}
+
+// settled waits until job's title has been open for c.settle, if its copy
+// would evict others and only that playback asked for it. Playback reads the
+// original meanwhile. ctx ends when the viewer closes the title.
+func (c *Cache) settled(ctx context.Context, job *Job) error {
+	c.mu.Lock()
+	preview := job.preview != nil
+	c.mu.Unlock()
+	if !preview || c.fits(job.Size) {
+		return nil
+	}
+	t := time.NewTimer(c.settle)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
 // makeRoom evicts ordinary copies before recent resumes, LRU within each group. Entries
 // used within keepRecent are kept, and nothing is evicted unless evicting
 // everything else would make the file fit.
@@ -608,9 +641,6 @@ func (c *Cache) copy(ctx context.Context, job *Job) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := c.makeRoom(f.Size); err != nil {
-		return err
-	}
 	dir := c.Dir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -623,6 +653,16 @@ func (c *Cache) copy(ctx context.Context, job *Job) error {
 	defer src.Close()
 	out, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
+		return err
+	}
+	// The part file exists from here on, still empty, so a stream opened
+	// while the copy waits moves to it once it fills.
+	if err = c.settled(ctx, job); err == nil {
+		err = c.makeRoom(f.Size)
+	}
+	if err != nil {
+		out.Close()
+		os.Remove(tmp)
 		return err
 	}
 	start := time.Now()
