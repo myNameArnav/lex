@@ -99,6 +99,15 @@ type Conn interface {
 	Subtitles() bool
 	// SetTrack shows the subtitle track with this ID, or none for 0.
 	SetTrack(id int) error
+	// SetAudio plays the nth (from 0) of the file's audio tracks, of which
+	// there are count. ErrTracks if the TV can't, or lists others.
+	SetAudio(n, count int) error
+	// Volume is how loud the TV is (volume.go), or nil when that can't be
+	// set from here.
+	Volume() *Volume
+	// SetVolume sets the level, 0 to 1, and whether the TV is muted. A muted
+	// TV keeps its level.
+	SetVolume(level float64, muted bool) error
 	// Stop ends playback and gives the screen back.
 	Stop() error
 	// Rejoin takes over what old, a lost connection to the same TV, was
@@ -107,11 +116,14 @@ type Conn interface {
 	Close()
 }
 
-// ErrTracks: the device has no way to switch subtitles from here.
-var ErrTracks = errors.New("choose subtitles on the TV")
+// ErrTracks: the device has no way to switch this track from here.
+var ErrTracks = errors.New("choose the track on the TV")
 
 // ErrNotAllowed: whoever is at the TV didn't let this server play on it.
 var ErrNotAllowed = errors.New("it wasn't allowed on the TV")
+
+// ErrVolume: the TV's volume can't be set from here.
+var ErrVolume = errors.New("change the volume on the TV")
 
 // errClosed answers a command after the connection ended.
 var errClosed = errors.New("the TV closed the connection")

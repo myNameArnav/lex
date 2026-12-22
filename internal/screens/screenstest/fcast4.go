@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"io"
+	"math"
 	"net"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ func NewFCast4(t testing.TB) *TV {
 		t.Fatal(err)
 	}
 	cert, key := certificate(t)
-	tv := &TV{Key: key}
+	tv := &TV{Key: key, level: 0.5}
 	conf := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
 	return start(t, ln, tv, func(c net.Conn) { tv.fcast4(c, conf) })
 }
@@ -65,7 +66,15 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 		send(4, flat.Table{n})
 	}
 	loadNum := uint32(0)
+	volume := func() {
+		level, _ := tv.Volume()
+		send(3, flat.Table{float32(level)})
+	}
 	defer tv.join(raw, func(op string) {
+		if op == "volume" {
+			volume()
+			return
+		}
 		state(op) // FCast's own player goes idle before it says why
 		if op == "error" {
 			tv.mu.Lock()
@@ -75,7 +84,21 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 		}
 	})()
 	var names []string
+	list := func() {
+		track := func(id int, name string, kind uint8) flat.Table {
+			return flat.Table{uint32(id), "und", name, kind, flat.Table{}}
+		}
+		l := []flat.Table{track(0, "", 3)}
+		for i := range tv.AudioTracks {
+			l = append(l, track(100+i, "", 2))
+		}
+		for i, n := range names {
+			l = append(l, track(i+1, n, 3))
+		}
+		send(13, flat.Table{l})
+	}
 	send(7, flat.Table{flat.Table{"Test TV"}, flat.Table{flat.Table{nil, nil, nil, nil, nil, nil, nil, true}}})
+	volume()
 	if tv.App != "" {
 		send(4, flat.Table{uint8(2)})
 	} else {
@@ -145,12 +168,24 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			loadNum = load
 			tv.mu.Unlock()
 			names = nil
+			tv.mu.Lock()
+			tv.audio = 0
+			tv.mu.Unlock()
 			if why := tv.load(Load{URL: item.String(1), Mime: item.String(0), Title: item.String(6), Start: float64(item.Uint64(2)) / 1e6, Tracks: []int{0}}); why != "" {
 				send(23, flat.Table{uint8(5), load})
 				continue
 			}
 			send(4, flat.Table{uint8(1)})
+			// FCast's own player starts at 0 for a moment.
+			send(2, flat.Table{uint64(0), seconds(100)})
+			send(4, flat.Table{uint8(2)})
 			state("")
+			list()
+		case 3: // VolumeChanged
+			tv.mu.Lock()
+			tv.level = math.Round(float64(m.Float32(0))*1000) / 1000
+			tv.mu.Unlock()
+			volume()
 		case 2, 4, 8: // ProgressChanged, PlaybackStateChanged, StopPlayback
 			tv.mu.Lock()
 			switch {
@@ -167,6 +202,11 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			}
 		case 14: // ChangeTrack
 			tv.mu.Lock()
+			if m.Uint8(1) == 1 {
+				tv.audio = int(m.Uint32(0)) - 100
+				tv.mu.Unlock()
+				continue
+			}
 			tv.tracks = nil
 			if m.Has(0) {
 				tv.tracks = []int{int(m.Uint32(0))}
@@ -178,14 +218,7 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			tv.subs = append(tv.subs, m.String(0))
 			tv.tracks = []int{len(names)}
 			tv.mu.Unlock()
-			sub := func(id uint32, name string) flat.Table {
-				return flat.Table{id, "und", name, uint8(3), flat.Table{}}
-			}
-			list := []flat.Table{sub(0, "")}
-			for i, n := range names {
-				list = append(list, sub(uint32(i+1), n))
-			}
-			send(13, flat.Table{list})
+			list()
 		}
 	}
 }
@@ -195,6 +228,13 @@ func (tv *TV) Withdrawn() bool {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 	return tv.withdrawn
+}
+
+// Audio returns which of the file's audio tracks the TV plays, from 0.
+func (tv *TV) Audio() int {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.audio
 }
 
 // Subtitles returns the addresses of the subtitle files the TV was sent.

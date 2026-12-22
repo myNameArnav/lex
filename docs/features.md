@@ -60,9 +60,18 @@ Play on TV, on a movie's or episode's page and in the phone view, plays the
 title on a TV without the browser taking part. The server finds the TVs on
 its own network, starts the title, saves the progress and goes on to the next
 episode (if Autoplay next episode is on, up to four in a row before someone
-has to use the remote). The page becomes a remote with pause, seek,
-subtitles and stop, and can be closed. It works from any browser, including
-Firefox and iPhones, and from outside the home.
+has to use the remote). The page becomes a remote and can be closed. It works
+from any browser, including Firefox and iPhones, and from outside the home.
+
+The remote has pause, seek, next episode, audio and subtitles, volume and
+stop. Skip intro and Skip credits appear while the intro or the credits play,
+if Lex knows where they are; with an episode to follow, the credits offer that
+instead. Skip intros automatically and Skip credits automatically (Settings →
+Player) apply here too, as they were when the title was started, also with the
+page closed. Changing the audio starts another stream at the same position,
+and the next episodes go on in that language. The volume is the TV's own, so
+the slider also follows the TV's remote control; a TV with a fixed volume has
+none.
 
 Two kinds of TV are found:
 
@@ -72,9 +81,12 @@ Two kinds of TV are found:
   remembers what worked for that TV for two months.
 - **FCast**: an [open protocol](https://fcast.org) for player apps on Android
   TV and others. The player gets the original file, so nothing is converted
-  unless it fails. Players that speak version 4 get an encrypted connection
-  and can switch subtitles from the remote. They may ask on the TV before the
-  first play. With older ones, subtitles are chosen on the TV.
+  unless it fails. Players that speak version 4 get an encrypted connection,
+  can switch subtitles and audio from the remote, and may ask on the TV before
+  the first play. With older ones, subtitles are chosen on the TV, and any
+  audio track but the default one is sent as a stream with just that track,
+  without the file's text subtitles. A player may only report its volume once
+  something changes it: until then the slider shows no number, and Mute is off.
 
 Settings → Network says who can use it: admins (the default), everyone or
 nobody. If the TV shows another app, Lex asks before replacing it. People see

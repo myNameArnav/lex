@@ -90,6 +90,7 @@ type castConn struct {
 	media   int             // mediaSessionId, 0 while nothing is loaded
 	closing bool
 	pos     float64
+	vol     *Volume
 }
 
 func dialCast(addr string, on func(Status)) (*castConn, error) {
@@ -235,7 +236,8 @@ func (k *castConn) Resume() error { return k.command(msg{"type": "PLAY"}) }
 func (k *castConn) Seek(t float64) error {
 	return k.command(msg{"type": "SEEK", "currentTime": t})
 }
-func (k *castConn) Subtitles() bool { return true }
+func (k *castConn) Subtitles() bool             { return true }
+func (k *castConn) SetAudio(n, count int) error { return ErrTracks }
 
 func (k *castConn) SetTrack(id int) error {
 	return k.command(msg{"type": "EDIT_TRACKS_INFO", "activeTrackIds": activeTracks(id)})
@@ -426,6 +428,9 @@ func (k *castConn) read() {
 		delete(k.waiting, r.RequestID)
 		app, media := k.app, k.media
 		k.mu.Unlock()
+		if ns == nsReceiver && r.Type == "RECEIVER_STATUS" {
+			k.keepVolume(r)
+		}
 		if ch != nil {
 			ch <- r
 		}

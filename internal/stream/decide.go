@@ -299,8 +299,8 @@ func pickAudio(info *store.MediaInfo, req PlanRequest) *store.Stream {
 	return &auds[0]
 }
 
-// defaultAudio is what a browser would play natively.
-func defaultAudio(info *store.MediaInfo) *store.Stream {
+// DefaultAudio is what a browser would play natively.
+func DefaultAudio(info *store.MediaInfo) *store.Stream {
 	auds := info.Audio()
 	for i := range auds {
 		if auds[i].Default {
@@ -435,7 +435,7 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 			directOK = false
 		case a != nil && !req.Caps.NativeAudio[a.Codec]:
 			directOK = false
-		case a != nil && defaultAudio(info) != nil && a.Index != defaultAudio(info).Index:
+		case a != nil && DefaultAudio(info) != nil && a.Index != DefaultAudio(info).Index:
 			directOK = false
 			reasons = append(reasons, "non-default audio track")
 		case req.Caps.tooManyChannels(a):

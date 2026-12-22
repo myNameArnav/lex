@@ -297,17 +297,23 @@ func CreditsStart(db *sql.DB, itemID int64, f *store.File) float64 {
 // CreditsFromSegments uses the same segments sent to the player, falling
 // back to the selected file's chapters when no credits were detected.
 func CreditsFromSegments(segments []Segment, f *store.File) float64 {
-	for _, s := range segments {
-		if s.Kind == "credits" && s.Start > 0 {
-			return s.Start
-		}
-	}
-	if f != nil {
-		if seg := chapterCredits(f); seg != nil {
-			return seg.Start
-		}
+	if seg := Credits(segments, f); seg != nil {
+		return seg.Start
 	}
 	return 0
+}
+
+// Credits is the segment CreditsFromSegments starts at, or nil.
+func Credits(segments []Segment, f *store.File) *Segment {
+	for i, s := range segments {
+		if s.Kind == "credits" && s.Start > 0 {
+			return &segments[i]
+		}
+	}
+	if f == nil {
+		return nil
+	}
+	return chapterCredits(f)
 }
 
 // chapterCredits only accepts a chapter in the last third, so a chapter

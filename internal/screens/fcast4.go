@@ -27,6 +27,7 @@ const (
 
 	m4Load           = 1
 	m4Progress       = 2
+	m4Volume         = 3
 	m4State          = 4
 	m4SenderIntro    = 6
 	m4ReceiverIntro  = 7
@@ -43,8 +44,10 @@ const (
 	s4Paused    = 3
 	s4Ended     = 4
 
-	trackSubtitle     = 2 // MediaTrackType
-	trackMetaSubtitle = 3 // MediaTrackMetadata
+	trackAudio        = 1 // MediaTrackType
+	trackSubtitle     = 2
+	trackMetaAudio    = 2 // MediaTrackMetadata
+	trackMetaSubtitle = 3
 
 	// fc4Silent is after how long without a word about a Load the TV is
 	// taken to be asking whether to allow it: there is no message for that.
@@ -74,14 +77,17 @@ type fcast4Conn struct {
 	state    uint8
 	url      string
 	dur, pos float64
+	resuming bool   // it may say 0 before it gets to where the Load starts
 	load     uint32 // number of the Load packet
 	failed   chan string
 	signs    chan struct{} // the TV is working on the Load
 	media    []Track
 	added    map[int]string    // subtitles sent, by ID, and what they are called there
-	tracks   map[string]uint32 // the TV's subtitle tracks by name
-	subs     bool              // it takes subtitles
-	ending   *time.Timer       // reports the end after Idle
+	tracks   map[string]uint32 // the TV's subtitle tracks by name, nil until it lists them
+	audio    []uint32          // its audio tracks
+	vol      Volume
+	subs     bool        // it takes subtitles
+	ending   *time.Timer // reports the end after Idle
 	busy     bool
 	hello    chan struct{} // closed at the introduction
 	greeted  bool
@@ -219,8 +225,8 @@ func (k *fcast4Conn) Load(m Media) error {
 	res, signs := make(chan string, 1), make(chan struct{}, 1)
 	k.mu.Lock()
 	k.loaded, k.started, k.failed, k.signs = true, false, res, signs
-	k.url, k.dur, k.pos, k.state = m.URL, m.Duration, m.Start, s4Idle
-	k.media, k.added, k.tracks = m.Tracks, map[int]string{}, nil
+	k.url, k.dur, k.pos, k.state, k.resuming = m.URL, m.Duration, m.Start, s4Idle, m.Start > 0
+	k.media, k.added, k.tracks, k.audio = m.Tracks, map[int]string{}, nil, nil
 	k.mu.Unlock()
 	_, err := k.message(m4Load, flat.Table{uint8(1), item})
 	if err == nil {
@@ -346,6 +352,23 @@ func (k *fcast4Conn) SetTrack(id int) error {
 	return nil
 }
 
+// SetAudio goes by the order of the tracks: their names are often missing
+// or the same.
+func (k *fcast4Conn) SetAudio(n, count int) error {
+	// The list comes about when the video starts.
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		k.mu.Lock()
+		listed, audio, started := k.tracks != nil, k.audio, k.started
+		k.mu.Unlock()
+		switch {
+		case listed && n < len(audio) && len(audio) == count:
+			return k.command(m4ChangeTrack, flat.Table{audio[n], uint8(trackAudio)})
+		case listed || !started || time.Now().After(end):
+			return ErrTracks
+		}
+	}
+}
+
 func (k *fcast4Conn) Stop() error {
 	k.mu.Lock()
 	// The TV may not confirm it.
@@ -377,7 +400,10 @@ func (k *fcast4Conn) Rejoin(old Conn) error {
 	k.load = ^uint32(0)
 	k.media, k.added = o.media, o.added
 	if k.tracks == nil {
-		k.tracks = o.tracks
+		k.tracks, k.audio = o.tracks, o.audio
+	}
+	if !k.vol.Known {
+		k.vol = o.vol
 	}
 	if k.pos == 0 {
 		k.pos = o.pos
@@ -474,16 +500,22 @@ func (k *fcast4Conn) receive(typ uint8, m flat.Reader) (st Status, ok bool) {
 			return k.endLocked(Closed, ""), true
 		}
 	case m4Progress:
-		if m.Has(0) {
-			k.pos = float64(m.Uint64(0)) / 1e6
+		if at := m.Uint64(0); at > 0 || (m.Has(0) && !k.resuming) {
+			k.pos = float64(at) / 1e6
+			k.resuming = false
 		}
 		if d := m.Uint64(1); d > 0 {
 			k.dur = float64(d) / 1e6
 		}
 		return k.statusLocked()
+	case m4Volume:
+		k.vol = k.vol.heard(float64(m.Float32(0)))
 	case m4Tracks:
-		k.tracks = map[string]uint32{}
+		k.tracks, k.audio = map[string]uint32{}, nil
 		for _, t := range m.Tables(0) {
+			if t.Uint8(3) == trackMetaAudio {
+				k.audio = append(k.audio, t.Uint32(0))
+			}
 			if t.Uint8(3) == trackMetaSubtitle && t.String(2) != "" {
 				// Added ones come last, so they win over a namesake.
 				k.tracks[t.String(2)] = t.Uint32(0)

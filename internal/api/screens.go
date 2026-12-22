@@ -117,6 +117,7 @@ type screenPlayView struct {
 	// the one shown, or -1. Empty when they can only be chosen on the TV.
 	Tracks []store.Stream `json:"tracks"`
 	Track  int            `json:"track"`
+	screenExtras
 }
 
 func (s *Server) playingScreens(w http.ResponseWriter, r *http.Request) {
@@ -148,6 +149,8 @@ type screenReq struct {
 	VoiceBoost   bool   `json:"voiceBoost"`
 	Autoplay     bool   `json:"autoplay"`
 	HideSpoilers bool   `json:"hideSpoilers"`
+	SkipIntro    bool   `json:"autoSkipIntro"`
+	SkipCredits  bool   `json:"autoSkipCredits"`
 	// Replace: go ahead although the TV is showing something else.
 	Replace bool `json:"replace"`
 }
@@ -177,7 +180,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p := &screenPlay{s: s, dev: list[i], user: u.ID, token: s.token(r), req: req, state: "starting",
+	p := &screenPlay{s: s, dev: list[i], user: u.ID, token: s.token(r), req: req, screenRemote: screenRemote{audio: -1, inside: -1}, state: "starting",
 		signal: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
 	s.screens.startMu.Lock()
 	defer s.screens.startMu.Unlock()
@@ -227,7 +230,8 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 func (s *Server) controlScreen(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		// Action is pause, resume, seek (to Value seconds), subtitle (Value
-		// is the track's index, or -1) or stop.
+		// is the track's index, or -1), audio (likewise), next, volume (0 to
+		// 1), mute (1 or 0) or stop.
 		Action string  `json:"action"`
 		Value  float64 `json:"value"`
 	}
@@ -244,7 +248,7 @@ func (s *Server) controlScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	switch req.Action {
-	case "pause", "resume", "seek", "subtitle":
+	case "pause", "resume", "seek", "subtitle", "audio", "next", "volume", "mute":
 		err = p.control(req.Action, req.Value)
 	case "stop":
 		p.end(true)
@@ -313,6 +317,7 @@ type screenPlay struct {
 	stopped bool // an admin stopped it, or the TV didn't allow it
 	reload  bool // play again from here: subtitles have to be burned in
 	alone   int  // episodes since anyone used the remote
+	screenRemote
 }
 
 // push takes a report from the TV; it doesn't block.
@@ -413,6 +418,7 @@ func (p *screenPlay) view() screenPlayView {
 	if p.cur != nil {
 		v.Title, v.Subtitle, v.Duration = p.cur.title, p.cur.subtitle, p.cur.plan.Duration
 	}
+	v.screenExtras = p.extrasLocked()
 	return v
 }
 
@@ -423,7 +429,7 @@ func (p *screenPlay) control(action string, value float64) error {
 	cur, pos := p.cur, p.positionLocked()
 	p.mu.Unlock()
 	if cur == nil || p.over() {
-		return errors.New("still starting on the TV")
+		return errStarting
 	}
 	var err error
 	switch action {
@@ -451,6 +457,14 @@ func (p *screenPlay) control(action string, value float64) error {
 		}
 	case "subtitle":
 		err = p.setSubtitle(conn, cur, int(value))
+	case "audio":
+		err = p.setAudio(cur, int(value))
+	case "next":
+		err = p.playNext()
+	case "volume":
+		err = conn.SetVolume(value, false)
+	case "mute":
+		err = setMuted(conn, value != 0)
 	}
 	p.wake()
 	return err
@@ -518,13 +532,14 @@ func (p *screenPlay) next() bool {
 	p.mu.Lock()
 	req, cur := p.req, p.cur
 	p.alone++
-	ok := req.Autoplay && p.alone <= unattendedMax && cur != nil && cur.item.Kind == "episode" && cur.file.Extra == ""
+	ok := (req.Autoplay || p.advance) && p.alone <= unattendedMax && cur != nil && cur.item.Kind == "episode" && cur.file.Extra == ""
 	var sub *store.Stream
 	for i := range p.tracks {
 		if p.tracks[i].Index == req.Subtitle {
 			sub = &p.tracks[i]
 		}
 	}
+	p.advance = false
 	p.mu.Unlock()
 	if !ok {
 		return false
@@ -552,8 +567,15 @@ func (p *screenPlay) next() bool {
 			}
 		}
 	}
+	audio := p.audioFor(files[0])
 	p.mu.Lock()
 	p.req = req
+	if p.inside >= 0 {
+		p.audio, p.inside = -1, audio
+	} else {
+		p.audio = audio
+	}
+	p.skipped = screenSkipped{}
 	p.setLocked("starting", req.Start)
 	p.mu.Unlock()
 	return true
@@ -589,14 +611,14 @@ func (p *screenPlay) playTitle() screens.Status {
 	first := screenTry{stereo: limits.Stereo > 0, h264: limits.H264 > 0}
 	// Players on the TV itself (FCast) get the original file: they decode
 	// most of what a TV can. A failure there says nothing about Cast.
-	original := p.dev.Kind == screens.FCast
+	whole, refused := p.wholeFile(), false
 	try := first
 	retried := false
 	for {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
 		}
-		direct := original && !p.imageSubtitle()
+		direct := whole && !p.imageSubtitle()
 		cur, err := p.open(try, direct)
 		if err != nil {
 			return screens.Status{State: screens.Failed, Reason: err.Error()}
@@ -627,6 +649,7 @@ func (p *screenPlay) playTitle() screens.Status {
 		p.mu.Unlock()
 		s.Sess.Stop(cur.plan.SessionID, p.user)
 		if again && !st.State.Final() {
+			whole = p.wholeFile() && !refused
 			continue
 		}
 		if st.State != screens.Failed || p.quitting() || p.stopped {
@@ -639,7 +662,7 @@ func (p *screenPlay) playTitle() screens.Status {
 		} else if direct {
 			// Its own word for what it can't play is all there is: send
 			// what every player takes.
-			original, try = false, screenTry{stereo: true, h264: true, server: true}
+			whole, refused, try = false, true, screenTry{stereo: true, h264: true, server: true}
 		} else {
 			video := ""
 			if v := cur.file.Info.Video(); v != nil {
@@ -691,10 +714,13 @@ func (p *screenPlay) open(try screenTry, direct bool) (*openedPlan, error) {
 		return nil, errors.New("playing on a TV was turned off")
 	}
 	p.mu.Lock()
-	r := p.req
+	r, audio := p.req, p.audio
+	if audio < 0 && !direct {
+		audio = p.inside
+	}
 	p.mu.Unlock()
 	req := planReq{ItemID: r.ItemID}
-	req.FileID, req.Start, req.Audio, req.Subtitle = r.FileID, r.Start, -1, r.Subtitle
+	req.FileID, req.Start, req.Audio, req.Subtitle = r.FileID, r.Start, audio, r.Subtitle
 	req.AudioLang, req.VoiceBoost, req.Mode = r.AudioLang, r.VoiceBoost, "auto"
 	if direct {
 		// Subtitles are sent beside the file, if the player takes any.
@@ -804,8 +830,11 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 		p.setLocked("buffering", start)
 	}
 	p.mu.Unlock()
+	p.loaded(conn, cur)
 	beat := time.NewTicker(screenBeat)
 	defer beat.Stop()
+	skip := time.NewTicker(screenSkipCheck)
+	defer skip.Stop()
 	played, was := false, ""
 	for {
 		var end *screens.Status
@@ -815,6 +844,8 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 			end = &screens.Status{State: screens.Closed}
 		case <-beat.C:
 			save = true
+		case <-skip.C:
+			p.autoSkip(conn, cur)
 		case <-p.signal:
 		}
 		p.mu.Lock()
@@ -834,8 +865,8 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 			p.setLocked(string(st.State), st.Position)
 		}
 		pos, paused, reload := p.positionLocked(), p.state == "paused", p.reload
-		buffering := p.state == "buffering"
-		save = save || end != nil || p.state != was
+		buffering, advance := p.state == "buffering", p.advance
+		save = save || end != nil || advance || p.state != was
 		was = p.state
 		p.mu.Unlock()
 		if ok {
@@ -852,6 +883,8 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 			}
 		}
 		switch {
+		case end == nil && advance:
+			return screens.Status{State: screens.Ended, Position: pos}
 		case end == nil && reload:
 			return screens.Status{State: screens.Paused, Position: pos}
 		case end == nil:

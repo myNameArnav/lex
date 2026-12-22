@@ -178,8 +178,9 @@ func (r Reader) Uint8(n int) uint8 {
 	return 0
 }
 
-func (r Reader) Bool(n int) bool     { return r.Uint8(n) != 0 }
-func (r Reader) Uint32(n int) uint32 { return r.u32(r.field(n)) }
+func (r Reader) Bool(n int) bool       { return r.Uint8(n) != 0 }
+func (r Reader) Uint32(n int) uint32   { return r.u32(r.field(n)) }
+func (r Reader) Float32(n int) float32 { return math.Float32frombits(r.Uint32(n)) }
 
 func (r Reader) Uint64(n int) uint64 {
 	if i := r.field(n); i >= 0 && i+8 <= len(r.b) {
