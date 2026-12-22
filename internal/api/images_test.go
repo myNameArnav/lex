@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha1"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -339,7 +341,7 @@ func TestNativeSizeWebP(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, width := range []int{160, 320} {
-		path, err := s.resized(src, width, true)
+		path, err := s.resized(context.Background(), src, width, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -355,11 +357,43 @@ func TestNativeSizeWebP(t *testing.T) {
 		if err := os.WriteFile(path, make([]byte, buf.Len()+1), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.resized(src, width, true); err != nil || got != src {
+		if got, err := s.resized(context.Background(), src, width, true); err != nil || got != src {
 			t.Fatalf("larger cached variant: %q, %v", got, err)
 		}
 	}
-	if got, err := s.resized(src, 160, false); err != nil || got != src {
+	if got, err := s.resized(context.Background(), src, 160, false); err != nil || got != src {
 		t.Fatalf("JPEG fallback: %q, %v", got, err)
+	}
+}
+
+// Artwork nobody waits for any more isn't encoded, and doesn't hold up the
+// artwork of the page opened next.
+func TestResizeSkipsAbandonedRequests(t *testing.T) {
+	s := &Server{Images: meta.NewImageCache(t.TempDir()), resizeSem: make(chan struct{}, 1)}
+	src := filepath.Join(t.TempDir(), "poster.jpg")
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 500, 750)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, b.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.resizeSem <- struct{}{} // another image is being encoded
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.resized(ctx, src, 320, true)
+		done <- err
+	}()
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting request: %v, want it cancelled", err)
+	}
+	<-s.resizeSem
+	if _, err := s.resized(ctx, src, 320, true); !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned request with a free slot: %v, want it cancelled", err)
+	}
+	if _, err := s.resized(context.Background(), src, 320, true); err != nil {
+		t.Fatal(err)
 	}
 }

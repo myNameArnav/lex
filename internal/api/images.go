@@ -246,8 +246,10 @@ func (s *Server) serveImageCached(w http.ResponseWriter, r *http.Request, p, cac
 	if wd := snapWidth(qInt(r, "w", 0)); wd > 0 {
 		// The format follows Accept, so caches must key on it.
 		w.Header().Add("Vary", "Accept")
-		if rp, err := s.resized(p, wd, acceptsWebP(r)); err == nil {
+		if rp, err := s.resized(r.Context(), p, wd, acceptsWebP(r)); err == nil {
 			p = rp
+		} else if r.Context().Err() != nil {
+			return
 		} else {
 			s.Log.Debugf("resize %s: %v", p, err)
 		}
@@ -316,7 +318,7 @@ const resizeVersion = "sharp|"
 
 // resized caps the width without upscaling. WebP clients can also benefit
 // at the original dimensions. Reuse the source if encoding saves no bytes.
-func (s *Server) resized(src string, w int, webp bool) (string, error) {
+func (s *Server) resized(ctx context.Context, src string, w int, webp bool) (string, error) {
 	st, err := os.Stat(src)
 	if err != nil {
 		return "", err
@@ -342,8 +344,17 @@ func (s *Server) resized(src string, w int, webp bool) (string, error) {
 	if path := cached(); path != "" {
 		return path, nil
 	}
-	s.resizeSem <- struct{}{}
+	// A page left behind drops its artwork requests: don't make the next
+	// page's wait for them. Over HTTP/2 a scroll can leave dozens.
+	select {
+	case s.resizeSem <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 	defer func() { <-s.resizeSem }()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if path := cached(); path != "" {
 		return path, nil
 	}
