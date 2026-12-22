@@ -2,6 +2,7 @@ package trickplay
 
 import (
 	"bytes"
+	"image"
 	"image/jpeg"
 	"os"
 	"os/exec"
@@ -178,7 +179,7 @@ func TestGenerateResumesAfterLastWholeSheet_FFmpeg(t *testing.T) {
 	}
 }
 
-// sheetDiff is the mean absolute difference of two sheets' pixels (0–255).
+// sheetDiff is the mean absolute difference of two sheets' brightness (0–255).
 func sheetDiff(t *testing.T, a, b string) float64 {
 	t.Helper()
 	load := func(p string) []byte {
@@ -190,29 +191,18 @@ func sheetDiff(t *testing.T, a, b string) float64 {
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		r := img.Bounds()
-		out := make([]byte, 0, r.Dx()*r.Dy())
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			for x := r.Min.X; x < r.Max.X; x++ {
-				c, _, _, _ := img.At(x, y).RGBA()
-				out = append(out, byte(c>>8))
-			}
-		}
-		return out
+		// The luma plane itself: At() per pixel is slow under the race detector.
+		return img.(*image.YCbCr).Y
 	}
 	pa, pb := load(a), load(b)
 	if len(pa) != len(pb) {
 		t.Fatalf("%s and %s differ in size", a, b)
 	}
-	var sum float64
-	for i := range pa {
-		d := float64(pa[i]) - float64(pb[i])
-		if d < 0 {
-			d = -d
-		}
-		sum += d
+	sum := 0
+	for i, v := range pa {
+		sum += max(int(v), int(pb[i])) - min(int(v), int(pb[i]))
 	}
-	return sum / float64(len(pa))
+	return float64(sum) / float64(len(pa))
 }
 
 // The cleanup sweep keeps a paused generation while its file is unchanged,
