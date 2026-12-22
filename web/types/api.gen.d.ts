@@ -486,6 +486,7 @@ export interface Plan {
   limitKbps: number;
   hls: boolean;
   segments?: string;
+  surround?: boolean;
   clientAudio?: ClientAudio | null;
   clientRemux?: boolean;
   fragmentMs?: number;
@@ -885,6 +886,7 @@ export interface castProfileView {
 export interface castReq {
   profile: string;
   device: string;
+  stereo: boolean;
 }
 
 // api.channelView

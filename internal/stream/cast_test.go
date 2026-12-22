@@ -101,6 +101,47 @@ func TestCastRequestOverridesBrowser(t *testing.T) {
 	}
 }
 
+// Surround sound a Cast device has to decode is marked in the plan, and goes
+// out in stereo once the device is known to fail on it. Dolby Digital (Plus)
+// stays in surround on the devices that take it.
+func TestCastStereo(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.AudioChannels = 6
+	h264 := store.Stream{Index: 0, Codec: "h264", BitDepth: 8, Width: 1920, Height: 1080, CodecString: "avc1.640028"}
+	aac51 := store.Stream{Index: 1, Codec: "aac", Channels: 6, Default: true, CodecString: "mp4a.40.2"}
+	eac3 := store.Stream{Index: 1, Codec: "eac3", Channels: 6, Default: true, CodecString: "ec-3"}
+	for _, c := range []struct {
+		name, file, profile string
+		audio               store.Stream
+		max                 int
+		method              string
+		copy, surround      bool
+		ch                  string
+	}{
+		{"eac3 converted", "a.mkv", "chromecast", eac3, 0, "remux", false, true, "ch=6"},
+		{"eac3 converted, stereo", "a.mkv", "chromecast", eac3, 2, "remux", false, false, "ch=2"},
+		{"5.1 aac", "a.mkv", "uhd", aac51, 0, "remux", true, true, ""},
+		{"5.1 aac, stereo", "a.mkv", "uhd", aac51, 2, "remux", false, false, "ch=2"},
+		{"eac3 on Streamer", "a.mkv", "streamer", eac3, 0, "remux", true, false, ""},
+		{"eac3 on Streamer, stereo", "a.mkv", "streamer", eac3, 2, "remux", true, false, ""},
+		{"mp4", "a.mp4", "chromecast", aac51, 0, "direct", true, true, ""},
+		{"mp4, stereo", "a.mp4", "chromecast", aac51, 2, "transcode", false, false, "ch=2"},
+	} {
+		f := file("/m/"+c.file, h264, c.audio)
+		prof, _ := CastProfileFor(c.profile)
+		req := prof.Request(PlanRequest{Audio: -1, Subtitle: -1, Caps: chrome}, f)
+		req.HLSCopy = strings.HasSuffix(c.file, ".mkv")
+		req.Caps.MaxChannels = c.max
+		p, err := Decide(cfg, f, req, false)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if p.Method != c.method || p.AudioCopy != c.copy || p.Surround != c.surround || !strings.Contains(p.URL, c.ch) {
+			t.Errorf("%s: %s copy=%v surround=%v %s %v", c.name, p.Method, p.AudioCopy, p.Surround, p.URL, p.Reasons)
+		}
+	}
+}
+
 func TestCastClient(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                       "Chromecast",

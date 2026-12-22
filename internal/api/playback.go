@@ -35,6 +35,8 @@ type planReq struct {
 type castReq struct {
 	Profile string `json:"profile"`
 	Device  string `json:"device"`
+	// Stereo: this device failed on surround sound (Plan.Surround) before.
+	Stereo bool `json:"stereo"`
 }
 
 func (s *Server) creditsAt(f *store.File) float64 {
@@ -155,6 +157,9 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		}
 		cast = &prof
 		req.PlanRequest = prof.Request(req.PlanRequest, f)
+		if req.Cast.Stereo {
+			req.Caps.MaxChannels = 2
+		}
 		client = stream.CastClient(req.Cast.Device)
 	}
 	req.HLSCopy = s.HLS.CanCopy(f)

@@ -22,6 +22,10 @@ type Caps struct {
 	NativeVideo map[string]bool `json:"nativeVideo"` // <video src> support
 	Audio       map[string]bool `json:"audio"`       // MSE (fMP4) audio support
 	NativeAudio map[string]bool `json:"nativeAudio"`
+	// MaxChannels is the most channels of audio the client can decode and
+	// output, other than Dolby Digital (Plus); 0 is no limit. Browsers mix
+	// down what they can't output, but some Cast devices stop with an error.
+	MaxChannels int `json:"-"`
 	// ClientAudio lists the audio codecs the player can convert itself
 	// (WebAssembly), so the server copies them instead of transcoding.
 	ClientAudio []string `json:"clientAudio"`
@@ -79,6 +83,9 @@ type Plan struct {
 	// Segments is the HLS segment format (ts or m4s), which a Cast
 	// receiver must be told; set for Cast plans.
 	Segments string `json:"segments,omitempty"`
+	// Surround is set when the client has to decode more than two channels
+	// of audio itself: a TV that fails is tried again in stereo.
+	Surround bool `json:"surround,omitempty"`
 	// ClientAudio is set when the stream carries audio the player must
 	// convert to AAC itself; it describes the AAC it should produce.
 	ClientAudio *ClientAudio `json:"clientAudio,omitempty"`
@@ -355,6 +362,18 @@ func heightForBitrate(kbps int) int {
 	return 360
 }
 
+// surround reports whether a player that copies a must decode more than two
+// channels. Dolby Digital (Plus) is left to the codec lists: a device that
+// takes it takes it in surround.
+func surround(a *store.Stream) bool {
+	return a != nil && a.Channels > 2 && a.Codec != "ac3" && a.Codec != "eac3"
+}
+
+// tooManyChannels reports whether a has too many channels to copy.
+func (c Caps) tooManyChannels(a *store.Stream) bool {
+	return surround(a) && c.MaxChannels > 0 && a.Channels > c.MaxChannels
+}
+
 // Decide builds a playback plan.
 func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Plan, error) {
 	info := f.Info
@@ -419,6 +438,8 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		case a != nil && defaultAudio(info) != nil && a.Index != defaultAudio(info).Index:
 			directOK = false
 			reasons = append(reasons, "non-default audio track")
+		case req.Caps.tooManyChannels(a):
+			directOK = false
 		case overLimit(srcKbps, limit):
 			directOK = false
 		case burn != nil:
@@ -429,6 +450,7 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		plan.Method = "direct"
 		plan.URL = fmt.Sprintf("/api/files/%d/direct?sid=%s", f.ID, url.QueryEscape(req.SessionID))
 		plan.VideoCopy, plan.AudioCopy = true, true
+		plan.Surround = surround(a)
 		plan.VideoOut = describeVideo(v, true, 0, 0)
 		if a != nil {
 			plan.AudioOut = describeAudio(a, true, 0)
@@ -457,6 +479,9 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 	// ---- audio: copy or transcode ----
 	audioCopy, clientAudio := false, false
 	channels := cfg.AudioChannels
+	if req.Caps.MaxChannels > 0 {
+		channels = min(channels, req.Caps.MaxChannels)
+	}
 	if a != nil {
 		audioCopy = audioCaps[a.Codec] && a.CodecString != ""
 		// MPEG-TS segments (HLS transcodes) can't carry FLAC/ALAC/Vorbis/Opus.
@@ -469,6 +494,9 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		}
 		if !audioCopy {
 			reasons = append(reasons, fmt.Sprintf("audio codec %s not supported", a.Codec))
+		} else if req.Caps.tooManyChannels(a) {
+			audioCopy = false
+			reasons = append(reasons, fmt.Sprintf("%s audio not supported", chStr(a.Channels)))
 		}
 		if a.Channels > 0 && a.Channels < channels {
 			channels = a.Channels
@@ -571,9 +599,11 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 			plan.AudioOut = fmt.Sprintf("AAC %s %d kbps (browser)", chStr(channels), AudioBitrate(cfg, channels))
 		case audioCopy:
 			acodec = a.CodecString
+			plan.Surround = surround(a)
 			plan.AudioOut = describeAudio(a, true, 0)
 		default:
 			acodec = "mp4a.40.2"
+			plan.Surround = channels > 2
 			plan.AudioOut = fmt.Sprintf("AAC %s %d kbps", chStr(channels), AudioBitrate(cfg, channels))
 			if req.VoiceBoost && channels == 2 && VoiceDownmix(a) != "" {
 				p.Voice = true

@@ -61,12 +61,27 @@ export const casting = {
     return (prefs.get('castDevices') || {})[this.casting?.device] || 'chromecast';
   },
 
+  // castStereo: some devices stop with an error on 5.1 audio they have to
+  // decode, and can't say so beforehand. One that did gets stereo.
+  castStereo() {
+    return !!this.casting?.stereo || !!(prefs.get('castStereo') || {})[this.casting?.device];
+  },
+
+  keepCastStereo() {
+    const known = prefs.get('castStereo') || {};
+    if (!known[this.casting.device]) prefs.set('castStereo', { ...known, [this.casting.device]: true });
+  },
+
   castProfileLabel(key = this.castProfile()) {
     return (state.caps?.castProfiles || []).find((p) => p.key === key)?.label || 'Chromecast';
   },
 
   setCastProfile(key) {
     prefs.set('castDevices', { ...(prefs.get('castDevices') || {}), [this.casting.device]: key });
+    // Another device type gets surround sound tried again.
+    const { [this.casting.device]: _, ...stereo } = prefs.get('castStereo') || {};
+    prefs.set('castStereo', stereo);
+    this.casting.stereo = false;
     this.replan({ resume: true });
   },
 
@@ -125,7 +140,7 @@ export const casting = {
     const c = this.casting, plan = this.plan, f = this.file;
     const generation = this.attachGeneration;
     c.loaded = false;
-    c.start = start;
+    c.start = c.from = start;
     const url = abs(plan.url);
     const key = new URL(url).searchParams.get('k') || '';
     const mime = plan.hls ? 'application/x-mpegurl' : /\.webm$/i.test(f.name || '') ? 'video/webm' : 'video/mp4';
@@ -200,12 +215,20 @@ export const casting = {
     return md;
   },
 
-  // The TV couldn't play what the plan sent: transcode once (H.264/AAC
-  // plays on every Cast device), then give up and say so.
+  // The TV couldn't play what the plan sent. If that had surround sound, try
+  // stereo first: it can keep the video as it is. Then transcode once
+  // (H.264/AAC plays on every Cast device), then give up and say so.
   castFailed(why) {
     const c = this.casting;
     if (!c || this.closed) return;
     this.logEvent('fallback', `cast to ${c.device} (${this.castProfile()}) ${this.plan?.method}${this.plan?.hls ? ' (HLS)' : ''}: ${why}`);
+    if (this.plan?.surround && !this.castStereo()) {
+      c.stereo = true;
+      toast(`${c.device} couldn’t play this with surround sound. Trying stereo`);
+      // Replanning as before: a forced transcode stays one.
+      this.replan({ mode: c.failed ? 'transcode' : undefined, resume: true });
+      return;
+    }
     if (this.plan && this.plan.method !== 'transcode' && c.failed !== this.plan) {
       c.failed = this.plan;
       toast(`${c.device} couldn’t play the ${this.plan.method === 'direct' ? 'original file' : 'remuxed stream'}. Transcoding for it`);
@@ -226,6 +249,8 @@ export const casting = {
         if (c.loaded && p.isMediaLoaded) {
           // The SDK can clear the remote player before it reports a disconnect.
           c.start = p.currentTime;
+          // Stereo plays where surround failed: start with it next time.
+          if (c.stereo && p.currentTime > c.from + 3) this.keepCastStereo();
           this.renderTime();
           this.checkSkip();
           this.checkUpNext();

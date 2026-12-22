@@ -53,6 +53,7 @@ export const DEFAULTS = {
   skipFwd: 30,
   heartbeat: 10,
   castDevices: {},     // Cast device name → its capability profile (player/cast.js)
+  castStereo: {},      // Cast device name → true once it failed on 5.1 and played stereo
   showMissing: true,   // show pages list missing and upcoming episodes (missing.js)
   shortcuts: true,     // single-key app shortcuts (p, /, ?, g then a key)
   theme: 'system',     // system | dark | light (theme.js)
