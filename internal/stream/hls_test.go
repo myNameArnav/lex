@@ -1,11 +1,14 @@
 package stream
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,14 +21,15 @@ import (
 )
 
 // hlsTestFile makes a 40 s MKV (H.264 + AAC) whose keyframes are every
-// 2.5 s, so copied segments can't be 6 s long.
+// 2.5 s, so copied segments can't be 6 s long. Like most films it has
+// B-frames, so its first decode time is before its first picture.
 func hlsTestFile(t *testing.T) *store.File {
 	t.Helper()
 	fftest.Need(t)
 	path := filepath.Join(t.TempDir(), "clip.mkv")
 	out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=40",
 		"-f", "lavfi", "-i", "sine=f=440:d=40", "-c:v", "libx264", "-preset", "ultrafast", "-g", "60", "-keyint_min", "60",
-		"-sc_threshold", "0", "-c:a", "aac", "-shortest", path).CombinedOutput()
+		"-sc_threshold", "0", "-bf", "3", "-b_strategy", "0", "-c:a", "aac", "-shortest", path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("can't make test clip: %v %s", err, out)
 	}
@@ -37,19 +41,59 @@ func hlsTestFile(t *testing.T) *store.File {
 		}}}
 }
 
-// videoSpan returns the first and last video packet times in a segment.
-func videoSpan(t *testing.T, path string) (first, last float64) {
+// hevcTestFile is the same with HEVC, whose copied segments are fMP4. It's a
+// small gray clip made beforehand with x265, which Lex's FFmpeg doesn't have.
+func hevcTestFile(t *testing.T) *store.File {
 	t.Helper()
-	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+	f := *hlsTestFile(t)
+	info := *f.Info
+	info.Streams = slices.Clone(info.Streams)
+	info.Streams[0].Codec, info.Streams[0].CodecString = "hevc", "hvc1.1.6.L30.90"
+	f.Path, f.Info = filepath.Join("testdata", "hevc.mkv"), &info
+	return &f
+}
+
+// packetTimes returns the presentation times of a stream's packets in a
+// segment, sorted.
+func packetTimes(t *testing.T, path, stream string) []float64 {
+	t.Helper()
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time",
 		"-of", "csv=p=0", path).Output()
 	if err != nil {
 		t.Fatalf("ffprobe %s: %v", path, err)
 	}
-	lines := strings.Fields(strings.TrimSpace(string(out)))
-	first, _ = strconv.ParseFloat(strings.TrimSuffix(lines[0], ","), 64)
-	for _, l := range lines {
-		v, _ := strconv.ParseFloat(strings.TrimSuffix(l, ","), 64)
-		first, last = min(first, v), max(last, v)
+	var times []float64
+	for _, l := range strings.Fields(string(out)) {
+		v, err := strconv.ParseFloat(strings.TrimSuffix(l, ","), 64)
+		if err != nil {
+			t.Fatalf("ffprobe %s: %v", path, err)
+		}
+		times = append(times, v)
+	}
+	if len(times) == 0 {
+		t.Fatalf("no %s packets in %s", stream, path)
+	}
+	slices.Sort(times)
+	return times
+}
+
+// tsCounters returns the first and last continuity counter of each PID.
+func tsCounters(t *testing.T, path string) (first, last map[int]byte) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil || len(b)%188 != 0 {
+		t.Fatalf("%s: %d bytes, %v", path, len(b), err)
+	}
+	first, last = map[int]byte{}, map[int]byte{}
+	for ; len(b) > 0; b = b[188:] {
+		if b[3]&0x10 == 0 { // no payload: the counter doesn't move
+			continue
+		}
+		pid, n := int(b[1]&0x1f)<<8|int(b[2]), b[3]&0xf
+		if _, ok := first[pid]; !ok {
+			first[pid] = n
+		}
+		last[pid] = n
 	}
 	return first, last
 }
@@ -66,45 +110,120 @@ func newTestHLS(t *testing.T) *HLS {
 	return h
 }
 
+// Every segment holds exactly the pictures the playlist gives it, at
+// hlsClock plus their time in the file, whichever ffmpeg run made it.
 func TestHLSSegmentsMatchPlaylist_FFmpeg(t *testing.T) {
-	f := hlsTestFile(t)
 	cfg := store.DefaultConfig()
 	cfg.VideoEncoder, cfg.X264Preset = "libx264", "veryfast" // ARM's default preset has no B-frames
 	ff := FFInfo{Encoders: []string{"libx264"}}
-	for _, copy := range []bool{true, false} {
-		h := newTestHLS(t)
-		p := Params{FileID: 1, SessionID: "s-" + strconv.FormatBool(copy), VideoCopy: copy, AudioCopy: true, Audio: 1, Burn: -1, Bitrate: 800, Height: 180, Channels: 2}
-		if copy && !h.CanCopy(f) {
-			t.Fatal("no keyframe index for an MKV")
-		}
-		b := h.bounds(f, p)
-		if copy {
-			// Keyframes every 2.5 s: boundaries at 0, 7.5, 15, ...
-			if len(b) < 3 || b[1] != 7.5 {
-				t.Fatalf("copy boundaries = %v", b)
+	h264, hevc := hlsTestFile(t), hevcTestFile(t)
+	for _, c := range []struct {
+		name   string
+		file   *store.File
+		copy   bool
+		ext    string
+		bounds []float64
+	}{
+		// Keyframes every 2.5 s: copies are cut at 0, 7.5, 15, ...
+		{"copy", h264, true, ".ts", []float64{0, 7.5, 15}},
+		{"copy-hevc", hevc, true, ".m4s", []float64{0, 7.5, 15}},
+		{"transcode", h264, false, ".ts", []float64{0, 6, 12}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, f, ctx := newTestHLS(t), c.file, context.Background()
+			p := Params{FileID: 1, SessionID: "s", VideoCopy: c.copy, AudioCopy: true, Audio: 1, Burn: -1, Bitrate: 800, Height: 180, Channels: 2}
+			if c.copy && !h.CanCopy(f) {
+				t.Fatal("no keyframe index for an MKV")
 			}
-		} else if b[1] != 6 || b[2] != 12 {
-			t.Fatalf("transcode boundaries = %v", b)
-		}
-		pl := h.Playlist(f, p, nil)
-		if !strings.Contains(pl, "#EXTINF:") || !strings.HasSuffix(pl, "#EXT-X-ENDLIST\n") {
-			t.Fatalf("bad playlist:\n%s", pl)
-		}
-		// Segments 0-2 in order, then a seek to 4.
-		for _, n := range []int{0, 1, 2, 4} {
-			path, err := h.Segment(context.Background(), cfg, ff, f, p, n, 0)
-			if err != nil {
-				t.Fatalf("copy=%v segment %d: %v", copy, n, err)
+			b := h.bounds(f, p)
+			if len(b) < 6 || !slices.Equal(b[:3], c.bounds) {
+				t.Fatalf("boundaries = %v", b)
 			}
-			first, last := videoSpan(t, path)
-			frame := 1.0 / 24
-			if d := first - b[n]; d < -0.001 || d > frame+0.001 {
-				t.Errorf("copy=%v segment %d starts at %.3f, playlist says %.3f", copy, n, first, b[n])
+			pl := h.Playlist(f, p, nil)
+			if !strings.Contains(pl, "#EXTINF:") || !strings.HasSuffix(pl, "#EXT-X-ENDLIST\n") {
+				t.Fatalf("bad playlist:\n%s", pl)
 			}
-			if last >= b[n+1]-0.001 || last < b[n+1]-3*frame {
-				t.Errorf("copy=%v segment %d ends at %.3f, next starts at %.3f", copy, n, last, b[n+1])
+			var init []byte
+			segment := func(n int) string {
+				t.Helper()
+				path, err := h.Segment(ctx, cfg, ff, f, p, n, 0)
+				if err != nil {
+					t.Fatalf("segment %d: %v", n, err)
+				}
+				if filepath.Ext(path) != c.ext {
+					t.Fatalf("segment %d is %s", n, path)
+				}
+				if c.ext == ".ts" {
+					return path
+				}
+				// A player keeps the init segment it got first, so every
+				// run has to make the same one.
+				ip, err := h.Segment(ctx, cfg, ff, f, p, -1, 0)
+				if err != nil {
+					t.Fatalf("init segment: %v", err)
+				}
+				head, _ := os.ReadFile(ip)
+				if init == nil {
+					init = head
+				} else if !bytes.Equal(init, head) {
+					t.Errorf("the init segment changed at segment %d", n)
+				}
+				body, _ := os.ReadFile(path)
+				whole := filepath.Join(t.TempDir(), "whole.mp4")
+				if err := os.WriteFile(whole, slices.Concat(init, body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return whole
 			}
-		}
+			const frame = 1.0 / 24
+			near := func(a, b float64) bool { return math.Abs(a-b) < 0.002 } // MKV times are in ms
+			var prev string
+			// In order from the start, then runs that start at segment 4, 0
+			// and 1, as after a seek or for a segment deleted since.
+			for i, n := range []int{0, 1, 2, 4, 0, 1} {
+				if i > 2 {
+					j := h.job(f, p)
+					<-j.done
+					os.Remove(j.raw(n))
+					os.Remove(j.served(n))
+				}
+				path := segment(n)
+				if start := h.job(f, p).start; i > 2 && start != n {
+					t.Fatalf("segment %d came from the run that started at %d", n, start)
+				}
+				v := packetTimes(t, path, "v:0")
+				first, last := v[0]-hlsClock, v[len(v)-1]-hlsClock
+				if !near(first, b[n]) || !near(last, b[n+1]-frame) {
+					t.Errorf("segment %d runs from %.3f to %.3f, playlist says %.3f to %.3f", n, first, last, b[n], b[n+1]-frame)
+				}
+				if want := int(math.Round((b[n+1] - b[n]) / frame)); len(v) != want {
+					t.Errorf("segment %d has %d pictures, want %d", n, len(v), want)
+				}
+				if n == 0 {
+					// The sound starts with the picture, but for AAC's priming.
+					if a := packetTimes(t, path, "a:0")[0] - hlsClock; a < -0.05 || a > 0.002 {
+						t.Errorf("sound starts at %.3f", a)
+					}
+				} else if i == 1 || i == 2 {
+					// Same run as the segment before: the sound carries on
+					// from it, and so do the TS packet counters.
+					was, now := packetTimes(t, prev, "a:0"), packetTimes(t, path, "a:0")
+					if gap := now[0] - was[len(was)-1]; gap < 0.015 || gap > 0.030 {
+						t.Errorf("segment %d's sound starts %.3f s after the last packet before it", n, gap)
+					}
+					if c.ext == ".ts" {
+						_, end := tsCounters(t, prev)
+						start, _ := tsCounters(t, path)
+						for pid, n1 := range start {
+							if want := (end[pid] + 1) & 0xf; n1 != want {
+								t.Errorf("segment %d: PID %d's counter starts at %d, want %d", n, pid, n1, want)
+							}
+						}
+					}
+				}
+				prev = path
+			}
+		})
 	}
 }
 

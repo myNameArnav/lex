@@ -46,6 +46,14 @@ var errHLSStopped = errors.New("playback session ended")
 // B-frames), which would land on the keyframe before a boundary.
 const copySeekPad = 0.15
 
+// hlsClock is the timestamp of a file's start in its segments. With B-frames
+// the first decode time is before the first picture, and AAC starts with a
+// little priming: at 0 those would be negative, which neither MPEG-TS nor
+// fMP4 can hold. ffmpeg would then shift that one segment later than the
+// others, over the next one's start. Players line the segments up with the
+// playlist, so the offset doesn't show. Apple's sample streams start at 10 s too.
+const hlsClock = 10
+
 type HLS struct {
 	root   string
 	ffmpeg string
@@ -603,8 +611,7 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		// A keyframe on every boundary (t counts from this run's start,
 		// which is itself a boundary).
 		args = append(args, "-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", HLSSegment))
-		// B-frames make the first DTS negative, which MPEG-TS can't hold:
-		// ffmpeg would shift all of segment 0 later, over segment 1's start.
+		// No B-frames, like the Pi's hardware encoder.
 		args = append(args, "-bf", "0")
 	}
 	// Cut times are relative to the first packet: this run's boundary.
@@ -613,7 +620,7 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		times = append(times, strconv.FormatFloat(b-j.bounds[seg]-0.001, 'f', 3, 64))
 	}
 	args = append(args, "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-		"-avoid_negative_ts", "disabled", "-max_muxing_queue_size", "4096",
+		"-avoid_negative_ts", "disabled", "-output_ts_offset", strconv.Itoa(hlsClock), "-max_muxing_queue_size", "4096",
 		"-f", "segment", "-segment_start_number", strconv.Itoa(seg),
 		"-segment_list", filepath.Join(j.dir, "list.csv"), "-segment_list_type", "csv", "-reset_timestamps", "0")
 	if len(times) > 0 {
@@ -622,9 +629,18 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		args = append(args, "-segment_time", "100000")
 	}
 	if j.ext == "m4s" {
-		args = append(args, "-segment_format", "mp4", "-segment_format_options", "movflags=+frag_keyframe+empty_moov+default_base_moof")
+		// Each segment is an MP4 of its own, which ffmpeg starts at time 0
+		// unless told to keep the timestamps: frag_discont writes them, and
+		// the other two stop it shifting them.
+		args = append(args, "-segment_format", "mp4", "-segment_format_options",
+			"movflags=+frag_keyframe+empty_moov+default_base_moof+frag_discont:use_editlist=0:avoid_negative_ts=disabled")
 	} else {
-		args = append(args, "-segment_format", "mpegts", "-muxdelay", "0", "-muxpreload", "0")
+		// One muxer for the whole run keeps the packet counters going from
+		// segment to segment. When they restart, Apple's player takes it for
+		// packet loss and drops the last picture of the segment before.
+		// flush_packets: a segment is complete in its file before it's listed.
+		args = append(args, "-segment_format", "mpegts", "-muxdelay", "0", "-muxpreload", "0",
+			"-individual_header_trailer", "0", "-segment_format_options", "flush_packets=1")
 	}
 	args = append(args, strings.TrimSuffix(j.raw(seg), strconv.Itoa(seg)+filepath.Ext(j.raw(seg)))+"%d"+filepath.Ext(j.raw(seg)))
 	ctx, cancel := context.WithCancel(context.Background())
