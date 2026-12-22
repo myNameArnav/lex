@@ -6,8 +6,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -31,6 +33,11 @@ type Load struct {
 // TV is a stand-in TV.
 type TV struct {
 	Addr string
+	Key  string // the fingerprint an FCast v4 TV announces
+	// Ask makes an FCast v4 TV ask about a Load; the answer comes on it.
+	Ask chan bool
+	// AudioTracks is how many an FCast v4 TV finds in a file.
+	AudioTracks int
 	// Refuse says why the TV can't play a load, or "".
 	Refuse func(Load) string
 	// App is what the TV shows before anything is played.
@@ -38,16 +45,19 @@ type TV struct {
 	// FixedVolume: it can't be changed over the network.
 	FixedVolume bool
 
-	mu     sync.Mutex
-	level  float64
-	muted  bool
-	conns  map[net.Conn]func(op string)
-	loads  []Load
-	state  string // "", playing, paused
-	pos    float64
-	media  int
-	ours   bool // the media player is on screen
-	tracks []int
+	mu        sync.Mutex
+	level     float64
+	muted     bool
+	conns     map[net.Conn]func(op string)
+	loads     []Load
+	state     string // "", playing, paused
+	pos       float64
+	media     int
+	ours      bool // the media player is on screen
+	tracks    []int
+	subs      []string
+	audio     int // the file's audio track an FCast v4 TV plays
+	withdrawn bool
 }
 
 func start(t testing.TB, ln net.Listener, tv *TV, serve func(net.Conn)) *TV {
@@ -266,8 +276,8 @@ func (tv *TV) fcast(c net.Conn) {
 	}
 }
 
-// NewCast starts a Google Cast receiver.
-func NewCast(t testing.TB) *TV {
+// certificate makes a self-signed certificate and its key's fingerprint.
+func certificate(t testing.TB) (tls.Certificate, string) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -277,7 +287,15 @@ func NewCast(t testing.TB) *TV {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	sum := sha256.Sum256(pub)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// NewCast starts a Google Cast receiver.
+func NewCast(t testing.TB) *TV {
+	cert, _ := certificate(t)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
 	if err != nil {
 		t.Fatal(err)
 	}

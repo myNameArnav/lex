@@ -88,7 +88,7 @@ func (r *remoteTest) never(what string, bad func() bool) {
 func (r *remoteTest) last() screenstest.Load { l := r.tv.Loads(); return l[len(l)-1] }
 
 func eachScreen(t *testing.T, f func(*remoteTest)) {
-	for _, kind := range []string{screens.Cast, screens.FCast} {
+	for _, kind := range []string{screens.Cast, screens.FCast, fcast4} {
 		t.Run(kind, func(t *testing.T) { f(newRemoteTest(t, kind)) })
 	}
 }
@@ -168,10 +168,31 @@ func TestScreenAudio(t *testing.T) {
 	})
 }
 
+// An FCast v4 TV that lists the file's tracks switches between them itself.
+func TestScreenAudioInFile(t *testing.T) {
+	r := newRemoteTest(t, fcast4)
+	r.tv.AudioTracks = 2
+	r.play(r.eps[0], "")
+	r.control(`{"action":"audio","value":2}`, 200)
+	r.until("English", func(v screenPlayView) bool { return v.AudioTrack == 2 && v.State == "playing" })
+	eventually(t, "the TV playing English", func() bool { return r.tv.Audio() == 1 })
+	if len(r.tv.Loads()) != 1 {
+		t.Errorf("loaded again: %+v", r.tv.Loads())
+	}
+	r.control(`{"action":"next"}`, 200)
+	r.until("the second in English", func(v screenPlayView) bool {
+		return v.ItemID == r.eps[1] && v.State == "playing" && v.AudioTrack == 2
+	})
+	eventually(t, "the TV playing English again", func() bool { return r.tv.Audio() == 1 })
+	if n := len(r.tv.Loads()); n != 2 || !strings.Contains(r.last().URL, "/direct") {
+		t.Errorf("%d loads, last %+v", n, r.last())
+	}
+}
+
 func TestScreenVolume(t *testing.T) {
 	eachScreen(t, func(r *remoteTest) {
 		r.play(r.eps[0], "")
-		if r.s.screens.plays["tv1"].dev.Kind == screens.FCast {
+		if d := r.s.screens.plays["tv1"].dev; d.Kind == screens.FCast && d.Key == "" {
 			r.control(`{"action":"mute","value":1}`, 502) // back to what?
 		}
 		r.control(`{"action":"volume","value":0.3}`, 200)

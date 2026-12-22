@@ -241,7 +241,7 @@ function bar(first, owner) {
     control('seek', t);
   };
 
-  const ready = () => p.state !== 'failed' && p.state !== 'starting';
+  const ready = () => !['failed', 'starting', 'waiting'].includes(p.state);
 
   const control = async (action, value = 0) => {
     // Shown at once; the answer corrects it.
@@ -272,7 +272,7 @@ function bar(first, owner) {
     title.textContent = [p.title, p.subtitle].filter(Boolean).join(' · ') || 'Starting…';
     title.href = `#${location.hash.startsWith('#/pocket') ? '/pocket' : ''}/item/${p.itemId}`;
     const tv = p.screen.name;
-    const say = failed ? p.error : { starting: `Starting on ${tv}…`, buffering: `Buffering on ${tv}`, paused: `Paused on ${tv}` }[p.state] || `Playing on ${tv}`;
+    const say = failed ? p.error : { starting: `Starting on ${tv}…`, waiting: `Waiting for ${tv}. If it asks, allow Lex.`, buffering: `Buffering on ${tv}`, paused: `Paused on ${tv}` }[p.state] || `Playing on ${tv}`;
     if (status.textContent !== say) status.textContent = say;
     el.classList.toggle('failed', failed);
     if (!on && el.contains(document.activeElement)) held = /** @type {HTMLElement} */ (document.activeElement);

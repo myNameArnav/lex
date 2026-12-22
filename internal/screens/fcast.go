@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// FCast v3: a uint32 length (little endian, counting the opcode), an opcode
+// FCast v3, for players that don't announce v4 (fcast4.go): a uint32 length (little endian, counting the opcode), an opcode
 // and a JSON body, over plain TCP.
 
 const (
@@ -154,10 +154,12 @@ func (k *fcastConn) Load(m Media) error {
 	return err
 }
 
-func (k *fcastConn) Pause() error          { return k.command(fcPause, nil) }
-func (k *fcastConn) Resume() error         { return k.command(fcResume, nil) }
-func (k *fcastConn) Seek(t float64) error  { return k.command(fcSeek, msg{"time": t}) }
-func (k *fcastConn) SetTrack(id int) error { return ErrTracks }
+func (k *fcastConn) Pause() error                { return k.command(fcPause, nil) }
+func (k *fcastConn) Resume() error               { return k.command(fcResume, nil) }
+func (k *fcastConn) Seek(t float64) error        { return k.command(fcSeek, msg{"time": t}) }
+func (k *fcastConn) SetTrack(id int) error       { return ErrTracks }
+func (k *fcastConn) Subtitles() bool             { return false }
+func (k *fcastConn) SetAudio(n, count int) error { return ErrTracks }
 
 func (k *fcastConn) command(op byte, body msg) error {
 	k.mu.Lock()
@@ -198,16 +200,20 @@ func fcastEncode(op byte, body msg) []byte {
 	if body != nil {
 		j, _ = json.Marshal(body)
 	}
-	b := binary.LittleEndian.AppendUint32(nil, uint32(len(j)+1))
-	return append(append(b, op), j...)
+	return fcastPacket(op, j)
 }
 
-func fcastDecode(r io.Reader) (op byte, body []byte, err error) {
+func fcastPacket(op byte, body []byte) []byte {
+	b := binary.LittleEndian.AppendUint32(nil, uint32(len(body)+1))
+	return append(append(b, op), body...)
+}
+
+func fcastDecode(r io.Reader, most uint32) (op byte, body []byte, err error) {
 	var n uint32
 	if err = binary.Read(r, binary.LittleEndian, &n); err != nil {
 		return
 	}
-	if n < 1 || n > fcMax {
+	if n < 1 || n > most {
 		return 0, nil, errors.New("bad packet size")
 	}
 	b := make([]byte, n)
@@ -240,7 +246,7 @@ func (k *fcastConn) read() {
 	}()
 	for {
 		k.c.SetReadDeadline(time.Now().Add(silence))
-		op, body, err := fcastDecode(k.c)
+		op, body, err := fcastDecode(k.c, fcMax)
 		if err != nil {
 			return
 		}

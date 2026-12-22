@@ -12,8 +12,8 @@ func TestVolume(t *testing.T) {
 	each(t, func(t *testing.T, kind string, tv *screenstest.TV) {
 		c, _ := dial(t, kind, tv)
 		c.Busy()
-		// Only a Cast device says how loud it is before anything changes it.
-		if v := c.Volume(); v == nil || v.Known != (kind == screens.Cast) || (v.Known && v.Level != 0.5) {
+		// Only a v3 player does not say how loud it is before anything changes it.
+		if v := c.Volume(); v == nil || v.Known != (kind != screens.FCast) || (v.Known && v.Level != 0.5) {
 			t.Fatalf("at first %+v", v)
 		}
 		is := func(what string, level float64, muted bool) {
@@ -42,7 +42,7 @@ func TestVolume(t *testing.T) {
 		eventually(t, func() bool { l, m := tv.Volume(); return !m && l == 0.3 })
 		tv.Turn(0.8, false)
 		is("turned up on the TV", 0.8, false)
-		if kind == screens.FCast {
+		if kind != screens.Cast {
 			tv.Turn(0, false)
 			is("silenced on the TV", 0.8, true)
 		}

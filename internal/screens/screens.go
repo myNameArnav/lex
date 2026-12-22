@@ -1,7 +1,7 @@
 // Package screens finds the TVs on the local network and plays media on
 // them, so the server can drive a TV itself with no browser left open. It
 // speaks two protocols: Google Cast (castv2.go) and FCast, an open one
-// (fcast.go, https://docs.fcast.org/protocol/v3/).
+// (fcast4.go, and fcast.go for players that only know version 3 of it).
 //
 // The TV fetches the media from the server itself; only commands and
 // positions go over the connection here.
@@ -26,6 +26,11 @@ type Device struct {
 	Model string `json:"model,omitempty"`
 	Kind  string `json:"kind"`
 	Addr  string `json:"-"` // host:port
+	// Key is the fingerprint of the TV's public key (FCast v4), or "". The
+	// connection is encrypted to that key and fails with any other.
+	// It isn't remembered: FCast's own player makes a new one each time it
+	// starts.
+	Key string `json:"-"`
 }
 
 // Media is something to play. URLs are absolute, as the TV fetches them.
@@ -63,6 +68,9 @@ const (
 	Failed    State = "failed" // the TV reported an error (Status.Reason)
 	Closed    State = "closed" // stopped on the TV, or something else took over
 	Lost      State = "lost"   // the connection dropped
+	// Waiting: the TV hasn't said anything about a Load. It is probably
+	// asking whether this server may play on it.
+	Waiting State = "waiting"
 )
 
 // Final reports whether no more status follows for the media.
@@ -87,8 +95,13 @@ type Conn interface {
 	Pause() error
 	Resume() error
 	Seek(seconds float64) error
+	// Subtitles reports whether SetTrack works on this TV.
+	Subtitles() bool
 	// SetTrack shows the subtitle track with this ID, or none for 0.
 	SetTrack(id int) error
+	// SetAudio plays the nth (from 0) of the file's audio tracks, of which
+	// there are count. ErrTracks if the TV can't, or lists others.
+	SetAudio(n, count int) error
 	// Volume is how loud the TV is (volume.go), or nil when that can't be
 	// set from here.
 	Volume() *Volume
@@ -103,8 +116,11 @@ type Conn interface {
 	Close()
 }
 
-// ErrTracks: the device has no way to switch subtitles from here.
-var ErrTracks = errors.New("choose subtitles on the TV")
+// ErrTracks: the device has no way to switch this track from here.
+var ErrTracks = errors.New("choose the track on the TV")
+
+// ErrNotAllowed: whoever is at the TV didn't let this server play on it.
+var ErrNotAllowed = errors.New("it wasn't allowed on the TV")
 
 // ErrVolume: the TV's volume can't be set from here.
 var ErrVolume = errors.New("change the volume on the TV")
@@ -120,9 +136,12 @@ const (
 	silence = 20 * time.Second
 )
 
-// Dial connects to d. on receives what the TV reports, from one goroutine;
-// it must not block.
+// Dial connects to d. on receives what the TV reports, in order, and must
+// not block. Only Waiting may come at the same time as something else.
 func Dial(d Device, on func(Status)) (Conn, error) {
+	if d.Kind == FCast && d.Key != "" {
+		return dialFCast4(d.Addr, d.Key, on)
+	}
 	if d.Kind == FCast {
 		return dialFCast(d.Addr, on)
 	}

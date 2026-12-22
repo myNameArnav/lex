@@ -1,0 +1,622 @@
+package screens
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net"
+	"strconv"
+	"sync"
+	"time"
+
+	"lex/internal/flat"
+)
+
+// FCast v4 (https://docs.fcast.org/protocol/v4/): the packets of v3, but
+// after a plain Version from each side the connection becomes TLS 1.3, with
+// a key the TV announces, and the messages are FlatBuffers. Numbers below
+// are those of the schema, fcast.fbs.
+
+const (
+	fcFlat = 20
+
+	fc4Max = 512 << 10 // largest packet
+
+	m4Load           = 1
+	m4Progress       = 2
+	m4Volume         = 3
+	m4State          = 4
+	m4SenderIntro    = 6
+	m4ReceiverIntro  = 7
+	m4Stop           = 8
+	m4Tracks         = 13
+	m4ChangeTrack    = 14
+	m4AddSubtitle    = 16
+	m4ProgressPeriod = 17
+	m4Error          = 23
+
+	s4Idle      = 0
+	s4Buffering = 1
+	s4Playing   = 2
+	s4Paused    = 3
+	s4Ended     = 4
+
+	trackAudio        = 1 // MediaTrackType
+	trackSubtitle     = 2
+	trackMetaAudio    = 2 // MediaTrackMetadata
+	trackMetaSubtitle = 3
+
+	// fc4Silent is after how long without a word about a Load the TV is
+	// taken to be asking whether to allow it: there is no message for that.
+	fc4Silent = 3 * time.Second
+	// fc4Allow is how long someone has to answer it.
+	fc4Allow = 2 * time.Minute
+	// fc4Why is how long after going idle a TV may say that it failed.
+	fc4Why = 500 * time.Millisecond
+)
+
+var err4Kinds = []string{"it didn't understand the request", "it couldn't get the file", "seek out of range", "volume out of range",
+	"speed out of range", "it doesn't support the format", "it didn't understand the request", "it can't do that now",
+	"no such queue position", "it is playing that", "its queue is full", "it didn't understand the request", "an error in the player"}
+
+type fcast4Conn struct {
+	raw  net.Conn // LocalIP
+	c    *tls.Conn
+	on   func(Status)
+	dead chan struct{}
+
+	wmu  sync.Mutex
+	sent uint32 // packets sent, which is how an Error names one
+
+	mu       sync.Mutex
+	loaded   bool // Load ran and the media hasn't ended
+	started  bool // the TV reported it playing
+	state    uint8
+	url      string
+	dur, pos float64
+	resuming bool   // it may say 0 before it gets to where the Load starts
+	load     uint32 // number of the Load packet
+	failed   chan string
+	signs    chan struct{} // the TV is working on the Load
+	media    []Track
+	added    map[int]string    // subtitles sent, by ID, and what they are called there
+	tracks   map[string]uint32 // the TV's subtitle tracks by name, nil until it lists them
+	audio    []uint32          // its audio tracks
+	vol      Volume
+	subs     bool        // it takes subtitles
+	ending   *time.Timer // reports the end after Idle
+	busy     bool
+	hello    chan struct{} // closed at the introduction
+	greeted  bool
+	known    chan struct{} // closed once it said what it is doing
+	told     bool
+	closing  bool
+}
+
+// parseKey reads the fingerprint of a TV's key, or returns nil.
+func parseKey(s string) []byte {
+	if b, err := base64.StdEncoding.DecodeString(s); err == nil && len(b) == sha256.Size {
+		return b
+	}
+	return nil
+}
+
+// dialFCast4 connects to a TV that announced key. One that then doesn't
+// speak v4, or has another key, isn't that TV: there is no going back to an
+// unencrypted version.
+func dialFCast4(addr, key string, on func(Status)) (*fcast4Conn, error) {
+	raw, err := net.DialTimeout("tcp", addr, dialTimeout)
+	if err != nil {
+		return nil, err
+	}
+	raw.SetDeadline(time.Now().Add(dialTimeout))
+	c, err := upgrade(raw, parseKey(key))
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	raw.SetDeadline(time.Time{})
+	k := &fcast4Conn{raw: raw, c: c, on: on, sent: 1, dead: make(chan struct{}), hello: make(chan struct{}), known: make(chan struct{})}
+	go k.read()
+	go func() {
+		t := time.NewTicker(pingEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-k.dead:
+				return
+			case <-t.C:
+				k.send(fcPing, nil)
+			}
+		}
+	}()
+	// The names are how a TV recognises a sender it allowed: keep them.
+	_, err = k.message(m4SenderIntro, flat.Table{flat.Table{"Lex", "Lex"}})
+	if err == nil {
+		_, err = k.message(m4ProgressPeriod, flat.Table{uint64(time.Second / time.Microsecond)})
+	}
+	if err != nil {
+		k.Close()
+		return nil, err
+	}
+	return k, nil
+}
+
+func upgrade(raw net.Conn, key []byte) (*tls.Conn, error) {
+	if _, err := raw.Write(fcastEncode(fcVersion, msg{"version": 4})); err != nil {
+		return nil, err
+	}
+	// Read to the byte: what follows may be TLS already.
+	op, body, err := fcastDecode(raw, fcMax)
+	if err != nil {
+		return nil, err
+	}
+	var v struct{ Version int }
+	if json.Unmarshal(body, &v); op != fcVersion || v.Version < 4 {
+		return nil, errors.New("the TV announced FCast v4 but doesn't speak it")
+	}
+	c := tls.Client(raw, &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		// The certificate is self-signed and names nobody. Its key is what
+		// counts, and TLS has the TV prove that it holds it.
+		InsecureSkipVerify: true,
+		VerifyConnection: func(s tls.ConnectionState) error {
+			got := sha256.Sum256(s.PeerCertificates[0].RawSubjectPublicKeyInfo)
+			if subtle.ConstantTimeCompare(got[:], key) != 1 {
+				return errors.New("the TV's key isn't the one it announced")
+			}
+			return nil
+		},
+	})
+	return c, c.Handshake()
+}
+
+func (k *fcast4Conn) LocalIP() net.IP { return localIP(k.raw) }
+
+func (k *fcast4Conn) Close() {
+	k.mu.Lock()
+	k.closing = true
+	k.mu.Unlock()
+	k.raw.Close()
+}
+
+// Busy: a TV that plays something says so right after its introduction.
+func (k *fcast4Conn) Busy() string {
+	k.wait(k.hello, 2*time.Second)
+	k.wait(k.known, 300*time.Millisecond)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.busy {
+		return "another video"
+	}
+	return ""
+}
+
+func (k *fcast4Conn) wait(ch chan struct{}, d time.Duration) {
+	select {
+	case <-ch:
+	case <-k.dead:
+	case <-time.After(d):
+	}
+}
+
+func (k *fcast4Conn) Subtitles() bool {
+	k.wait(k.hello, 2*time.Second)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.subs
+}
+
+func (k *fcast4Conn) Load(m Media) error {
+	// Its greeting may tell of what it played before.
+	k.Busy()
+	title := m.Title
+	if m.Subtitle != "" {
+		title += " · " + m.Subtitle
+	}
+	mime := m.Mime
+	if m.Segments != "" {
+		mime = "application/vnd.apple.mpegurl"
+	}
+	item := flat.Table{mime, m.URL, micros(m.Start), nil, nil, nil, title}
+	res, signs := make(chan string, 1), make(chan struct{}, 1)
+	k.mu.Lock()
+	k.loaded, k.started, k.failed, k.signs = true, false, res, signs
+	k.url, k.dur, k.pos, k.state, k.resuming = m.URL, m.Duration, m.Start, s4Idle, m.Start > 0
+	k.media, k.added, k.tracks, k.audio = m.Tracks, map[int]string{}, nil, nil
+	k.mu.Unlock()
+	_, err := k.message(m4Load, flat.Table{uint8(1), item})
+	if err == nil {
+		err = k.starting(res, signs, m.Start)
+	}
+	k.mu.Lock()
+	k.failed, k.signs = nil, nil
+	if err != nil {
+		k.loaded = false
+	}
+	k.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	// Also for none: the player may show a track of the file by itself.
+	// The video plays on without the subtitles if this fails.
+	k.SetTrack(m.Track)
+	return nil
+}
+
+// starting waits for a Load to play, fail or be turned down.
+func (k *fcast4Conn) starting(res chan string, signs chan struct{}, at float64) error {
+	quiet := time.NewTimer(fc4Silent)
+	defer quiet.Stop()
+	limit := time.NewTimer(fc4Allow)
+	defer limit.Stop()
+	silent := true
+	for {
+		select {
+		case why := <-res:
+			if why == "" {
+				return nil
+			}
+			if silent {
+				// Turned down, if it also hangs up.
+				k.wait(nil, time.Second) // only for the hang-up
+				select {
+				case <-k.dead:
+					return ErrNotAllowed
+				default:
+				}
+			}
+			return errors.New("the TV couldn't play it (" + why + ")")
+		case <-k.dead:
+			return errClosed
+		case <-signs:
+			if silent {
+				silent = false
+				limit.Reset(fcStart)
+			}
+		case <-quiet.C:
+			if silent {
+				k.on(Status{State: Waiting, Position: at})
+			}
+		case <-limit.C:
+			if silent {
+				k.message(m4Stop, flat.Table{})
+				return ErrNotAllowed
+			}
+			return errors.New("the TV couldn't play it (it didn't start in time)")
+		}
+	}
+}
+
+func (k *fcast4Conn) Pause() error  { return k.setState(s4Paused) }
+func (k *fcast4Conn) Resume() error { return k.setState(s4Playing) }
+
+func (k *fcast4Conn) setState(s uint8) error {
+	return k.command(m4State, flat.Table{s})
+}
+
+func (k *fcast4Conn) Seek(t float64) error {
+	return k.command(m4Progress, flat.Table{micros(t)})
+}
+
+func (k *fcast4Conn) command(typ uint8, body flat.Table) error {
+	k.mu.Lock()
+	ok := k.started
+	k.mu.Unlock()
+	if !ok {
+		return errors.New("still starting on the TV")
+	}
+	_, err := k.message(typ, body)
+	return err
+}
+
+// SetTrack sends a subtitle file the first time it is chosen, as the TV
+// fetches each one it is given.
+func (k *fcast4Conn) SetTrack(id int) error {
+	if id == 0 {
+		return k.command(m4ChangeTrack, flat.Table{nil, uint8(trackSubtitle)})
+	}
+	k.mu.Lock()
+	var t *Track
+	names := map[string]int{}
+	name := ""
+	for i := range k.media {
+		// Tracks are told apart by name there.
+		n := k.media[i].Name
+		if names[n]++; names[n] > 1 {
+			n += " (" + strconv.Itoa(names[n]) + ")"
+		}
+		if k.media[i].ID == id {
+			t, name = &k.media[i], n
+		}
+	}
+	_, sent := k.added[id]
+	there, ok := k.tracks[name]
+	subs := k.subs
+	k.mu.Unlock()
+	switch {
+	case !subs || t == nil:
+		return ErrTracks
+	case sent && ok:
+		return k.command(m4ChangeTrack, flat.Table{there, uint8(trackSubtitle)})
+	}
+	if err := k.command(m4AddSubtitle, flat.Table{t.URL, true, name}); err != nil {
+		return err
+	}
+	k.mu.Lock()
+	k.added[id] = name
+	k.mu.Unlock()
+	return nil
+}
+
+// SetAudio goes by the order of the tracks: their names are often missing
+// or the same.
+func (k *fcast4Conn) SetAudio(n, count int) error {
+	// The list comes about when the video starts.
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		k.mu.Lock()
+		listed, audio, started := k.tracks != nil, k.audio, k.started
+		k.mu.Unlock()
+		switch {
+		case listed && n < len(audio) && len(audio) == count:
+			return k.command(m4ChangeTrack, flat.Table{audio[n], uint8(trackAudio)})
+		case listed || !started || time.Now().After(end):
+			return ErrTracks
+		}
+	}
+}
+
+func (k *fcast4Conn) Stop() error {
+	k.mu.Lock()
+	// The TV may not confirm it.
+	k.loaded, k.started, k.busy = false, false, false
+	k.mu.Unlock()
+	_, err := k.message(m4Stop, flat.Table{})
+	return err
+}
+
+func (k *fcast4Conn) Rejoin(old Conn) error {
+	o, ok := old.(*fcast4Conn)
+	if !ok {
+		return errClosed
+	}
+	// What it is doing now comes with its greeting. Nothing, if it was
+	// restarted.
+	busy := k.Busy() != ""
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.loaded || !busy {
+		return errClosed
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.url != "" && k.url != o.url {
+		return errClosed // someone else's
+	}
+	k.loaded, k.started, k.url, k.dur = true, true, o.url, o.dur
+	k.load = ^uint32(0)
+	k.media, k.added = o.media, o.added
+	if k.tracks == nil {
+		k.tracks, k.audio = o.tracks, o.audio
+	}
+	if !k.vol.Known {
+		k.vol = o.vol
+	}
+	if k.pos == 0 {
+		k.pos = o.pos
+	}
+	return nil
+}
+
+func micros(seconds float64) uint64 { return uint64(max(0, seconds) * 1e6) }
+
+// message sends a FlatBuffers message and returns the packet's number.
+func (k *fcast4Conn) message(typ uint8, body flat.Table) (uint32, error) {
+	b := flat.Encode(flat.Table{typ, body})
+	k.wmu.Lock()
+	defer k.wmu.Unlock()
+	n := k.sent
+	if typ == m4Load {
+		k.mu.Lock()
+		k.load = n
+		k.mu.Unlock()
+	}
+	return n, k.write(fcFlat, b)
+}
+
+func (k *fcast4Conn) send(op byte, body []byte) error {
+	k.wmu.Lock()
+	defer k.wmu.Unlock()
+	return k.write(op, body)
+}
+
+func (k *fcast4Conn) write(op byte, body []byte) error {
+	k.sent++
+	k.c.SetWriteDeadline(time.Now().Add(castAsk))
+	if _, err := k.c.Write(fcastPacket(op, body)); err != nil {
+		return errClosed
+	}
+	return nil
+}
+
+func (k *fcast4Conn) read() {
+	defer func() {
+		k.raw.Close()
+		close(k.dead)
+		k.mu.Lock()
+		quiet, pos := k.closing, k.pos
+		k.mu.Unlock()
+		if !quiet {
+			k.on(Status{State: Lost, Position: pos, Reason: errClosed.Error()})
+		}
+	}()
+	for {
+		k.c.SetReadDeadline(time.Now().Add(silence))
+		op, body, err := fcastDecode(k.c, fc4Max)
+		if err != nil {
+			return
+		}
+		switch op {
+		case fcPing:
+			k.send(fcPong, nil)
+		case fcFlat:
+			p := flat.Decode(body)
+			if st, ok := k.receive(p.Uint8(0), p.Table(1)); ok {
+				k.on(st)
+			}
+		}
+	}
+}
+
+// receive takes a message from the TV and returns what to report of it.
+func (k *fcast4Conn) receive(typ uint8, m flat.Reader) (st Status, ok bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	switch typ {
+	case m4ReceiverIntro:
+		k.subs = m.Table(1).Table(0).Bool(7)
+		if !k.greeted {
+			k.greeted = true
+			close(k.hello)
+		}
+	case m4Load:
+		// Somebody's: one's own isn't sent back.
+		url := m.Table(1).String(1)
+		if m.Uint8(0) != 1 {
+			url = "another queue"
+		}
+		if k.started && url != k.url {
+			return k.endLocked(Closed, ""), true
+		}
+		if !k.loaded {
+			k.url = url
+			k.busy = true
+		}
+	case m4Stop:
+		if k.started {
+			return k.endLocked(Closed, ""), true
+		}
+	case m4Progress:
+		if at := m.Uint64(0); at > 0 || (m.Has(0) && !k.resuming) {
+			k.pos = float64(at) / 1e6
+			k.resuming = false
+		}
+		if d := m.Uint64(1); d > 0 {
+			k.dur = float64(d) / 1e6
+		}
+		return k.statusLocked()
+	case m4Volume:
+		k.vol = k.vol.heard(float64(m.Float32(0)))
+	case m4Tracks:
+		k.tracks, k.audio = map[string]uint32{}, nil
+		for _, t := range m.Tables(0) {
+			if t.Uint8(3) == trackMetaAudio {
+				k.audio = append(k.audio, t.Uint32(0))
+			}
+			if t.Uint8(3) == trackMetaSubtitle && t.String(2) != "" {
+				// Added ones come last, so they win over a namesake.
+				k.tracks[t.String(2)] = t.Uint32(0)
+			}
+		}
+		k.signLocked()
+	case m4State:
+		return k.stateLocked(m.Uint8(0))
+	case m4Error:
+		return k.errorLocked(m)
+	}
+	return Status{}, false
+}
+
+func (k *fcast4Conn) signLocked() {
+	if k.signs != nil {
+		select {
+		case k.signs <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (k *fcast4Conn) stateLocked(s uint8) (Status, bool) {
+	k.state = s
+	if !k.loaded {
+		k.busy = s == s4Buffering || s == s4Playing || s == s4Paused
+	}
+	if !k.told {
+		k.told = true
+		close(k.known)
+	}
+	if !k.loaded {
+		return Status{}, false
+	}
+	if !k.started {
+		// Until it plays, the rest may be about what was there before.
+		if s != s4Playing {
+			if s == s4Buffering {
+				k.signLocked()
+			}
+			return Status{State: Buffering, Position: k.pos}, s == s4Buffering
+		}
+		k.started = true
+		if k.failed != nil {
+			k.failed <- ""
+			k.failed = nil
+		}
+	}
+	switch s {
+	case s4Ended:
+		return k.endLocked(Ended, ""), true
+	case s4Idle:
+		// Closed on the TV, or an error that is reported next.
+		st := k.endLocked(Closed, "")
+		k.ending = time.AfterFunc(fc4Why, func() { k.on(st) })
+		return Status{}, false
+	}
+	return k.statusLocked()
+}
+
+func (k *fcast4Conn) statusLocked() (Status, bool) {
+	st := Status{Position: k.pos}
+	switch k.state {
+	case s4Buffering:
+		st.State = Buffering
+	case s4Playing:
+		st.State = Playing
+	case s4Paused:
+		st.State = Paused
+	default:
+		return st, false
+	}
+	return st, k.started
+}
+
+func (k *fcast4Conn) endLocked(s State, why string) Status {
+	k.loaded, k.started = false, false
+	return Status{State: s, Position: k.pos, Reason: why}
+}
+
+// errorLocked: an error is about the media when it names the Load or
+// nothing at all. Others are about a command, and the media plays on.
+func (k *fcast4Conn) errorLocked(m flat.Reader) (Status, bool) {
+	if m.Has(1) && m.Uint32(1) != k.load {
+		return Status{}, false
+	}
+	idled := k.ending != nil && k.ending.Stop()
+	k.ending = nil
+	if !k.loaded && !idled {
+		return Status{}, false
+	}
+	why := "playback error"
+	if i := int(m.Uint8(0)); i < len(err4Kinds) {
+		why = err4Kinds[i]
+	}
+	if k.failed != nil {
+		k.failed <- why
+		k.failed = nil
+		k.loaded = false
+		return Status{}, false
+	}
+	return k.endLocked(Failed, why), true
+}

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+
+	"lex/internal/flat"
 )
 
 // Volume is how loud a TV is.
@@ -71,34 +73,64 @@ func (k *castConn) volume(v msg) error {
 	return err
 }
 
-// ---------- FCast v3 ----------
+// ---------- FCast ----------
 
 const (
 	fcVolumeUpdate = 7
 	fcSetVolume    = 8
 )
 
-// A player reports its volume only when something else changes it, and has
-// no mute: a silent one is muted, and its last level is kept to go back to.
+// heard is v after the player reported level. It has no mute: a silent one
+// is muted, and its last level is kept to go back to.
+func (v Volume) heard(level float64) Volume {
+	level = clampLevel(math.Round(level*1000) / 1000) // v4 has fewer digits
+	if level == 0 && v.Known && v.Level > 0 {
+		v.Muted = true
+		return v
+	}
+	return Volume{Level: level, Known: true}
+}
+
+// guess is v for showing: players start at full volume.
+func (v Volume) guess() *Volume {
+	if !v.Known {
+		v.Level = 1
+	}
+	return &v
+}
+
+// A v3 player reports its volume only when something else changes it; v4
+// ones also at first.
 func (k *fcastConn) keepVolume(level float64) {
-	level = clampLevel(level)
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if level == 0 && k.vol.Known && k.vol.Level > 0 {
-		k.vol.Muted = true
-		return
-	}
-	k.vol = Volume{Level: level, Known: true}
+	k.vol = k.vol.heard(level)
 }
 
 func (k *fcastConn) Volume() *Volume {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	v := k.vol
-	if !v.Known {
-		v.Level = 1 // where players start
+	return k.vol.guess()
+}
+
+func (k *fcast4Conn) Volume() *Volume {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.vol.guess()
+}
+
+func (k *fcast4Conn) SetVolume(level float64, muted bool) error {
+	level = clampLevel(level)
+	out := level
+	if muted {
+		out = 0
 	}
-	return &v
+	// Kept first: the player repeats it.
+	k.mu.Lock()
+	k.vol = Volume{Level: level, Muted: muted, Known: true}
+	k.mu.Unlock()
+	_, err := k.message(m4Volume, flat.Table{float32(out)})
+	return err
 }
 
 func (k *fcastConn) SetVolume(level float64, muted bool) error {

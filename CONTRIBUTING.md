@@ -105,6 +105,7 @@ internal/version   version number and build commit
 web/static         vanilla JavaScript UI (bundled only for releases)
 web/types          TypeScript declarations for the UI (not served); api.gen.d.ts is generated
 internal/apitypes  generates web/types/api.gen.d.ts from internal/api (cmd/lex-apitypes)
+internal/flat      reads and writes FlatBuffers, for FCast v4
 web/static/vendor  prebuilt third-party browser code (JASSUB subtitle renderer, FFmpeg audio converter)
 wasm/audio         source of the browser's AC-3/E-AC-3/DTS/TrueHD → AAC converter (scripts/build-audio-wasm.sh)
 wasm/remux         source of the browser's MKV/WebM → fragmented MP4 remuxer (scripts/build-remux-wasm.sh)
