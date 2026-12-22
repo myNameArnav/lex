@@ -204,7 +204,9 @@ export async function showView(ctx, d) {
   missingP.then(() => {
     if (!ctx.isCurrent() || !missing.length) return;
     const text = missingSummary(missing, today);
-    summary.textContent = text;
+    summary.replaceChildren(text, ' ', h('a', {
+      class: 'plain-link', href: '#/settings/interface?field=Show%20missing%20episodes',
+    }, 'Episode display settings'));
     summary.hidden = !text;
     const regular = () => [.../** @type {HTMLCollectionOf<HTMLElement>} */ (tabs.children)].filter((b) => +b.dataset.season > 0);
     for (const n of absentSeasons(missing, seasons.map((s) => s.season))) {
@@ -224,7 +226,7 @@ export async function showView(ctx, d) {
     cta = updated;
     redraw();
   });
-  const page = h('div', null, hero(it, poster, info),
+  const page = h('div', { class: 'item-page' }, hero(it, poster, info),
     h('div', { class: 'page', style: { paddingTop: 0 } }, h('h2', { class: 'sr-only' }, 'Episodes'),
       h('div', { class: 'season-bar' }, tabs, more, protection), summary, list),
     extrasRow(it, d.extras), castRow(it));

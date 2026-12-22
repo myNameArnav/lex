@@ -142,7 +142,7 @@ test('search → navigate → focus: typing, Enter, and the field is focused and
   const page = h('div', { class: 'settings-content' },
     h('div', { class: 'form-section' }, h('h2', null, 'Providers'),
       h('label', { class: 'field' }, h('span', null, 'Language'), h('input', { type: 'text' })),
-      h('label', { class: 'field' }, h('span', null, 'TMDB API key or read access token'), keyInput, h('div', { class: 'help' }, 'Saving a new key…')),
+      h('label', { class: 'field' }, h('span', null, 'TMDB API key or read access token', h('button', { class: 'info-btn' })), keyInput, h('div', { class: 'help' }, 'Saving a new key…')),
       h('label', { class: 'toggle-row' }, h('span', { class: 'lbl' }, h('b', null, 'Use TMDB')), h('span', { class: 'switch' }, h('input', { type: 'checkbox' })))),
     h('div', { class: 'form-section' }, h('h2', null, 'Seek previews')));
   let went = null;

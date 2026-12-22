@@ -26,6 +26,7 @@
 .side-nav .grp { color: var(--text3); font-size: 12.5px; font-weight: 600; padding: 16px 12px 6px; }
 /* 960px leaves tables (users, devices, backups, cache, history) room for a
    line per row; help text keeps a readable measure on its own. */
+.page.settings { max-width: 1300px; margin-inline: auto; }
 .settings-layout { display: grid; grid-template-columns: 232px minmax(0, 960px); gap: 40px; align-items: start; }
 .settings-side { position: sticky; top: calc(var(--top) + 20px); display: grid; gap: 14px; align-content: start; }
 .settings-side .side-nav { position: static; top: auto; }
@@ -33,7 +34,7 @@
 /* The page being left stays up, dimmed, until the next one is ready (after a
    short delay, so quick loads don't flicker). */
 .settings-content.pending { opacity: .5; pointer-events: none; transition-delay: .12s; }
-.settings .form-section { padding: 22px 24px; gap: 0; }
+.settings .form-section { padding: 20px 24px; gap: 0; }
 .settings .form-section > h2, .settings .form-section > .row:first-child, .settings .form-section > details > summary h2 { margin-bottom: 4px; }
 .settings .form-section > p.help, .settings .form-section > p.muted { margin: 0 0 8px !important; max-width: 64ch; }
 .settings .form-section > :not(h2, p.help, .err, .field, .toggle-row, .form-grid) { margin-top: 14px; }
@@ -42,7 +43,7 @@
    with a rule between rows. Lists, pickers and editors keep the full width. */
 .settings .form-grid { display: contents; }
 .settings .form-section > .field, .settings .form-section > .form-grid > .field, .settings .form-section > .toggle-row {
-  padding: 14px 0; border-top: 1px solid var(--line); margin: 0;
+  padding: 16px 0; border-top: 1px solid var(--line); margin: 0;
 }
 .settings .form-section > h2 + :is(.field, .toggle-row, .form-grid) { margin-top: 8px; }
 .settings .form-section > .field:not(:has(textarea, .check-chips, .title-picker)),
@@ -63,15 +64,33 @@
 .settings .form-section .field > .help, .settings .toggle-row .help { max-width: 64ch; }
 .settings .form-section > .help:not(p) { margin-top: 10px; }
 .settings .form-section > h2 + p.info-text + :is(.field, .toggle-row, .form-grid) { margin-top: 8px; }
-.info-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -3px 0 -3px 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text3); cursor: pointer; vertical-align: middle; flex: none; }
-.info-btn svg { width: 15px; height: 15px; }
-.info-btn:hover, .info-btn.on { color: var(--accent); }
+.info-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -6px 0 -6px 2px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text3); cursor: pointer; vertical-align: middle; flex: none; }
+.info-btn svg { width: 16px; height: 16px; }
+.info-btn:hover, .info-btn.on { background: var(--hover); color: var(--accent); }
 .info-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 h2.with-info { display: flex; align-items: center; }
 .toggle-row .lbl-name { display: flex; align-items: center; }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px !important; }
 .form-actions .err { min-height: 0; }
 .settings .save-bar { margin-top: 0; }
+.settings label.toggle-row:has(input:enabled) { cursor: pointer; }
+.settings label.toggle-row:has(input:enabled):hover b { color: var(--accent); }
+.settings .general-settings .form-section { padding-bottom: 8px; }
+.settings .general-settings > form { gap: 0; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; }
+.settings .general-settings > form .form-section { border: 0; padding-bottom: 0; }
+.general-settings .field > .help { font-weight: 400; line-height: 1.5; }
+.general-settings .save-bar { position: static; justify-content: end; flex-wrap: wrap; margin-inline: 24px; padding: 16px 0; background: none; backdrop-filter: none; }
+.general-settings .save-bar .btn { order: 1; min-width: 160px; }
+.general-settings .save-bar .btn:disabled:not([aria-busy]) { background: var(--bg3); border-color: var(--line); color: var(--text2); }
+.server-actions .lbl { min-width: 0; overflow-wrap: anywhere; }
+.server-actions .help { color: var(--text2); font-size: 13px; line-height: 1.5; }
+.server-actions .row { flex: none; justify-content: end; gap: 8px; }
+.server-actions .btn { min-width: 160px; }
+.server-actions .plain-link { background: none; border: none; padding: 0; cursor: pointer; }
+@media (pointer: coarse) {
+  .info-btn { width: 44px; height: 44px; margin-block: -10px; }
+  .server-actions .btn, .settings .save-bar .btn, .settings .side-nav a { min-height: 44px; }
+}
 /* A setting opened from search glows for a moment (no size change). */
 /* A setting picked in search flashes. The highlight is drawn on a layer that
    reaches past the row's sides, so the text and the control's focus ring sit
@@ -369,6 +388,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   .settings .form-section > .field > *, .settings .form-section > .form-grid > .field > * { grid-column: 1 !important; grid-row: auto !important; }
   .settings .form-section > .field > :is(input, select), .settings .form-section > .form-grid > .field > :is(input, select) { order: 3; }
   .settings .toggle-row { gap: 16px; }
+  .settings .server-actions .toggle-row { flex-direction: column; align-items: stretch; gap: 12px; }
+  .server-actions .row { display: grid; justify-content: stretch; }
+  .general-settings .save-bar { margin-inline: 16px; }
+  .general-settings .save-bar .btn, .server-actions .btn { width: 100%; }
 }
 @media (max-width: 700px) {
   .tbl.stack, .tbl.stack tbody { display: block; }

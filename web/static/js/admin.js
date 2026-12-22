@@ -1,6 +1,6 @@
 import { h, icons, motionOK, emptyState } from './ui.js';
 import { state, focusAfterRoute } from './app.js';
-import { GROUPS, PAGES, searchBox, reveal } from './settings-search.js';
+import { ENTRIES, GROUPS, PAGES, searchBox, reveal } from './settings-search.js';
 import { accountSection } from './admin/account.js';
 import { librariesSection } from './admin/libraries.js';
 import { liveTvSection } from './admin/livetv.js';
@@ -48,7 +48,8 @@ export async function settingsView(ctx, section) {
   })[section](ctx));
   // A search result on another page: show it once the route has put this
   // page up (and focused its heading).
-  const want = pendingReveal;
+  const field = ctx.query.get('field');
+  const want = field ? ENTRIES.find(e => e.page === section && e.label === field) : pendingReveal;
   pendingReveal = null;
   if (want && want.page === section) setTimeout(() => { if (ctx.isCurrent() && content.isConnected) reveal(content, want, { smooth: false }); });
   // On narrow screens the nav is a horizontal strip: once the view is shown,

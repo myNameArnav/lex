@@ -314,10 +314,7 @@ function mediaView(ctx, d, compatReq, revealed = false) {
   info.push(h('h1', null, hidden ? fmtEpisode(it) : it.title));
   info.push(facts(it, [
     isEp && !hidden && !datedEpisode(it) ? h('span', null, fmtEpisode(it)) : null, // a dated one's code is its air date, already shown
-    file && !file.unreadable ? h('span', { class: 'pill' }, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
-    file?.cached ? h('span', { class: 'pill', title: 'Plays from the SSD cache' }, 'SSD') : null,
-    d.segments?.find((s) => s.kind === 'intro') ? h('span', { class: 'pill pill-ic', title: 'Intro detected' }, h('span', { 'aria-hidden': 'true', html: icons.check }), 'Intro') : null,
-    d.segments?.find((s) => s.kind === 'credits') ? h('span', { class: 'pill pill-ic', title: 'End credits detected' }, h('span', { 'aria-hidden': 'true', html: icons.check }), 'Credits') : null,
+    file && !file.unreadable ? h('span', null, [resLabel(file.width, file.height), file.hdr].filter(Boolean).join(' ') || file.container) : null,
     // Size the final slot with the longest verdict. A late response must
     // never wrap the facts onto a new line and move Play under the pointer.
     compat ? h('span', { class: 'title-compat' },
@@ -346,7 +343,7 @@ function mediaView(ctx, d, compatReq, revealed = false) {
   if (!hidden && it.tagline) info.push(h('div', { class: 'tagline' }, it.tagline));
   if (!hidden) info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));
   retryWhileFetching(ctx, it);
-  if (file) info.push(fileSummary(file), compat.pop);
+  if (file) info.push(fileSummary(file, d.segments), compat.pop);
   if (isEp) {
     // Long titles truncate inside the button rather than widen the page.
     const epLink = (e, dir) => {
@@ -360,7 +357,7 @@ function mediaView(ctx, d, compatReq, revealed = false) {
   const director = (it.cast || []).filter((p) => p.role === 'Director');
   if (director.length) info.push(h('p', { class: 'muted small' }, 'Directed by ', director.map((p, i) => [i ? ', ' : '', h('a', { class: 'plain-link', href: personHref(p.name) }, p.name)])));
   if (it.studios?.length) info.push(h('p', { class: 'muted small', style: { marginTop: '4px' } }, it.studios.slice(0, 4).join(' · ')));
-  const view = h('div', null, hero(it, poster, info, isEp && d.show ? d.show : it, hidden),
+  const view = h('div', { class: 'item-page' }, hero(it, poster, info, isEp && d.show ? d.show : it, hidden),
     isEp ? seasonEpisodes(ctx, it, onChange, backdrop) : null, hidden ? null : [extrasRow(it, d.extras), castRow(it, true)]);
   return view;
 }
@@ -458,7 +455,7 @@ function compatBadge(fileId, req, now, episode = '') {
 }
 
 /** @param {fileView} f */
-function fileSummary(f) {
+function fileSummary(f, segments) {
   const s = f.info?.streams || [];
   const v = s.find((x) => x.type === 'video');
   const auds = s.filter((x) => x.type === 'audio');
@@ -471,6 +468,9 @@ function fileSummary(f) {
   if (f.subtitles?.length) bits.push(plural(f.subtitles.length, 'subtitle'));
   bits.push(fmtBytes(f.size));
   if (f.bitrate) bits.push(fmtBitrate(f.bitrate));
+  if (f.cached) bits.push('Cached on SSD');
+  if (segments?.some(s => s.kind === 'intro')) bits.push('Intro detected');
+  if (segments?.some(s => s.kind === 'credits')) bits.push('Credits detected');
   return h('p', { class: 'muted small', style: { marginTop: '10px' } }, bits.join(' · '));
 }
 
