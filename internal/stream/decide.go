@@ -124,8 +124,8 @@ type Params struct {
 	Voice     bool   // centre-weighted stereo downmix (VoiceDownmix)
 	HW        bool   // use hardware decoding (set by the server, not the URL)
 	Input     string // path to read (SSD cache copy or original)
-	// Silence: the audio track has ended before Start, so send a moment of
-	// silence for it (see buildArgs). Not part of a plan's URL: streamFile
+	// Silence: the audio track has ended before Start, so send silence for
+	// it (see silenceInput). Not part of a plan's URL: streamFile
 	// sets it, or the player (silence=1) after a stream without audio.
 	Silence bool
 }

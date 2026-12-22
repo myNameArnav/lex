@@ -717,18 +717,20 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 		return n, incomplete, rerr, true
 	}
 	n, incomplete, rerr, ok := start()
-	if ok && n == 0 && p.HW && r.Context().Err() == nil {
-		// Hardware decode failed to start: retry in software once.
+	// Each retry changes one parameter for good, so there are at most two.
+	for ok && (n == 0 || incomplete) && r.Context().Err() == nil {
 		<-job.Done()
-		s.Log.Warnf("hardware decoding failed for %s (%s); retrying in software", filepath.Base(f.Path), strings.TrimSpace(job.StderrTail()))
-		p.HW = false
-		args, _ = stream.BuildArgs(cfg, s.FF, f, p)
-		n, incomplete, rerr, ok = start()
-	}
-	if ok && incomplete && !p.Silence && r.Context().Err() == nil {
-		// The audio track ended before this point.
-		s.Log.Infof("no audio from %.0f s on in %s; sending silence", p.Start, filepath.Base(f.Path))
-		p.Silence = true
+		tail := strings.TrimSpace(job.StderrTail())
+		if noAudio := incomplete || (len(args.Stage2) > 0 && stream.NoAudioFound(tail)); noAudio && p.Audio >= 0 && !p.Silence {
+			// The audio track ended before this point.
+			s.Log.Infof("no audio from %.0f s on in %s; sending silence", p.Start, filepath.Base(f.Path))
+			p.Silence = true
+		} else if n == 0 && p.HW {
+			s.Log.Warnf("hardware decoding failed for %s (%s); retrying in software", filepath.Base(f.Path), tail)
+			p.HW = false
+		} else {
+			break
+		}
 		args, _ = stream.BuildArgs(cfg, s.FF, f, p)
 		n, incomplete, rerr, ok = start()
 	}
@@ -749,6 +751,9 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	h.Set("X-Start-Time", strconv.FormatFloat(p.Start, 'f', 3, 64))
+	if p.Silence {
+		h.Set("X-Lex-Silence", "1")
+	}
 	w.WriteHeader(200)
 	flusher, _ := w.(http.Flusher)
 	rc := http.NewResponseController(w)

@@ -276,6 +276,8 @@ export class MseEngine {
         this.httpError(gen, res.status, msg, serverError);
         return;
       }
+      // The server found the audio over by itself.
+      if (res.headers?.get('X-Lex-Silence')) this.silence = true;
       reader = res.body.getReader();
     }
     let pending = [], pendingBytes = 0, lastFlush = performance.now();
@@ -402,7 +404,8 @@ export class MseEngine {
     this.fetching = false;
     this.ended = true;
     const end = this.bufferedEnd();
-    if (this.duration && end >= this.duration - 2) this.finish(gen);
+    // Silence lasts to the end of the picture (a transcode): that's all.
+    if (this.duration && (end >= this.duration - 2 || (this.silence && this.streamBuffered))) this.finish(gen);
     // Otherwise the stream stopped early; tick() resumes it when needed.
     else if (!this.finishTail()) this.stopped(gen);
   }

@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -65,7 +69,7 @@ func TestSilenceReplacesTheAudioTrack(t *testing.T) {
 	}{
 		{"copy", Params{VideoCopy: true, AudioCopy: true, Audio: 1, Burn: -1, Silence: true}, []string{"-itsoffset 138.000 ", "-map 1:0 -c:a eac3 "}},
 		{"encode", Params{VideoCopy: true, Audio: 1, Burn: -1, Silence: true}, []string{"-map 1:0 -c:a aac "}},
-		{"with burned-in subtitles", Params{Audio: 1, Burn: 3, Height: 360, Silence: true}, []string{"-map 2:0 -c:a aac "}},
+		{"with burned-in subtitles", Params{Audio: 1, Burn: 3, Height: 360, Silence: true}, []string{"-map 2:0 -c:a aac ", " -shortest "}},
 		{"no encoder", Params{VideoCopy: true, AudioCopy: true, Audio: 2, Burn: -1, Silence: true}, []string{"-map 0:2 -c:a copy "}},
 		{"not asked for", Params{VideoCopy: true, AudioCopy: true, Audio: 1, Burn: -1}, []string{"-map 0:1 -c:a copy "}},
 	} {
@@ -81,5 +85,72 @@ func TestSilenceReplacesTheAudioTrack(t *testing.T) {
 				t.Errorf("silence %v in %s", !silent, got)
 			}
 		})
+	}
+}
+
+// The hardware encoder's two stages, with libx264 for the first: past the
+// end of the audio the MPEG-TS between them has none to identify, for a
+// complete file too, whether the audio is copied or converted.
+func TestHardwareEncodeSilence(t *testing.T) {
+	for _, bin := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not installed")
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.mkv")
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=20", "-f", "lavfi", "-i", "sine=d=4:sample_rate=48000",
+		"-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "eac3", path).CombinedOutput(); err != nil {
+		t.Fatalf("make fixture: %v %s", err, out)
+	}
+	cfg := store.DefaultConfig()
+	cfg.VideoEncoder = "h264_v4l2m2m"
+	run := func(t *testing.T, codec string, p Params) (mp4 []byte, stderr string) {
+		t.Helper()
+		f := file(path, store.Stream{Index: 0, Codec: "h264", Width: 320, Height: 180, FrameRate: 24}, store.Stream{Index: 1, Codec: codec, Channels: 1, SampleRate: 48000})
+		p.Audio, p.Burn, p.Start, p.Height, p.Bitrate = 1, -1, 10, 180, 500
+		cmd, err := BuildArgs(cfg, FFInfo{}, f, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, a := range cmd.Args {
+			switch a {
+			case "h264_v4l2m2m":
+				cmd.Args[i] = "libx264"
+			case "-num_capture_buffers": // libx264 has no such option
+				cmd.Args[i], cmd.Args[i+1] = "-preset", "ultrafast"
+			}
+		}
+		j, err := StartJob("ffmpeg", cmd, p, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mp4, _ = io.ReadAll(j.Stdout)
+		<-j.Done()
+		return mp4, j.StderrTail()
+	}
+	for _, copied := range []bool{true, false} {
+		if mp4, stderr := run(t, "eac3", Params{AudioCopy: copied}); len(mp4) > 0 || !NoAudioFound(stderr) {
+			t.Errorf("audio copied %v: %d bytes, not recognised as missing audio: %s", copied, len(mp4), stderr)
+		}
+	}
+	for codec, encoder := range silenceEncoders {
+		mp4, stderr := run(t, codec, Params{AudioCopy: true, Silence: true})
+		out := filepath.Join(dir, codec+".mp4")
+		os.WriteFile(out, mp4, 0o600)
+		info, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_name:packet=stream_index,pts_time", "-of", "compact", out).Output()
+		last := map[string]float64{}
+		for _, l := range strings.Split(string(info), "\n") {
+			if rest, ok := strings.CutPrefix(l, "packet|stream_index="); ok {
+				i, at, _ := strings.Cut(rest, "|pts_time=")
+				if v, _ := strconv.ParseFloat(at, 64); v > last[i] {
+					last[i] = v
+				}
+			}
+		}
+		// The silence lasts as long as the picture.
+		if err != nil || !strings.Contains(string(info), "codec_name="+codec) || last["0"] < 19.5 || last["1"] < 19 || last["1"] > 20.5 {
+			t.Errorf("%s (%s): %v, last packets %v, %s", codec, encoder, err, last, stderr)
+		}
 	}
 }

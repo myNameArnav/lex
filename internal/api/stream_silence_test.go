@@ -19,6 +19,12 @@ import (
 // function that requests its remux from t seconds in.
 func streamServer(t *testing.T, ffmpeg, file string, duration float64) func(at string) *httptest.ResponseRecorder {
 	t.Helper()
+	_, get := streamServerQuery(t, ffmpeg, file, duration, "h264")
+	return func(at string) *httptest.ResponseRecorder { return get("vc=1&ac=1&a=1&sid=s1&t=" + at) }
+}
+
+func streamServerQuery(t *testing.T, ffmpeg, file string, duration float64, video string) (*Server, func(query string) *httptest.ResponseRecorder) {
+	t.Helper()
 	s, h := securityServer(t)
 	s.Sess = stream.NewManager(s.St, s.Log)
 	s.Cache = cache.New(s.St, s.Log, t.TempDir())
@@ -32,13 +38,13 @@ func streamServer(t *testing.T, ffmpeg, file string, duration float64) func(at s
 		t.Fatal(err)
 	}
 	if err := s.St.SaveProbe(id, &store.MediaInfo{Duration: duration, Bitrate: 1_000_000, Streams: []store.Stream{
-		{Index: 0, Type: "video", Codec: "h264", Width: 320, Height: 180, Default: true},
+		{Index: 0, Type: "video", Codec: video, Width: 320, Height: 180, Default: true},
 		{Index: 1, Type: "audio", Codec: "eac3", Channels: 1, SampleRate: 48000, Default: true},
 	}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	return func(at string) *httptest.ResponseRecorder {
-		return adminRequest(t, h, token, "GET", "/api/files/"+strconv.FormatInt(id, 10)+"/stream?vc=1&ac=1&a=1&sid=s1&t="+at, "")
+	return s, func(query string) *httptest.ResponseRecorder {
+		return adminRequest(t, h, token, "GET", "/api/files/"+strconv.FormatInt(id, 10)+"/stream?"+query, "")
 	}
 }
 
@@ -122,5 +128,72 @@ func TestStreamReportsAnUnusableMP4(t *testing.T) {
 	b, _ := os.ReadFile(calls)
 	if runs := strings.Split(strings.TrimSpace(string(b)), "\n"); len(runs) != 2 || strings.Contains(runs[0], "anullsrc") || !strings.Contains(runs[1], "anullsrc") {
 		t.Fatalf("ffmpeg runs: %q", runs)
+	}
+}
+
+// The Pi's encoder goes through MPEG-TS, and its second stage gives up when
+// that has no audio, which a complete file's credits can lack too. Only
+// that is retried with silence: a failed encoder or decoder is still
+// reported, or retried, as before.
+func TestHardwareEncodePastTheEndOfTheAudio(t *testing.T) {
+	const head = `printf '\000\000\000\020ftypiso5\000\000\002\000\000\000\000\014moov1234'`
+	for _, tc := range []struct {
+		name           string
+		stage1, stage2 string // shell; stage 2 only runs with video to read
+		code           int
+		runs           []string // each run's "hw" decoding and "silence"
+	}{
+		{"no audio", "echo video", `case "$*" in *anullsrc*) ` + head + `;; *) echo 'sample rate not set' >&2; exit 234;; esac`, 200, []string{"hw", "hw silence"}},
+		{"hardware decoding fails too", `case "$*" in *hwaccel*) echo 'Failed to get HW surface' >&2; exit 1;; *) echo video;; esac`,
+			`case "$*" in *anullsrc*) ` + head + `;; *) echo 'sample rate not set' >&2; exit 234;; esac`, 200, []string{"hw", "", "silence"}},
+		{"the encoder fails", "echo 'Could not find a valid device' >&2; exit 1", head, 500, []string{"hw", ""}},
+		{"silence doesn't help", "echo video", "echo 'sample rate not set' >&2; exit 234", 500, []string{"hw", "hw silence", "silence"}},
+		{"audio", "echo video", head, 200, []string{"hw"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			calls, ffmpeg, movie := filepath.Join(dir, "calls"), filepath.Join(dir, "ffmpeg"), filepath.Join(dir, "movie.mkv")
+			// Stage 1 logs the run; stage 2 (which reads pipe:0) has the silence.
+			script := "#!/bin/sh\ncase \"$*\" in\n*pipe:0*)\n  case \"$*\" in *anullsrc*) echo silence >> '" + calls + "';; esac\n" +
+				"  if [ -z \"$(cat)\" ]; then echo 'Invalid data found when processing input' >&2; exit 183; fi\n  " + tc.stage2 + ";;\n" +
+				"*)\n  case \"$*\" in *hwaccel*) echo run hw >> '" + calls + "';; *) echo run >> '" + calls + "';; esac\n  " + tc.stage1 + ";;\nesac\n"
+			if err := os.WriteFile(ffmpeg, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			os.WriteFile(movie, []byte("x"), 0o600)
+			s, get := streamServerQuery(t, ffmpeg, movie, 30, "hevc")
+			cfg := s.St.Config()
+			cfg.VideoEncoder, cfg.HWDecode = "h264_v4l2m2m", true
+			if _, err := s.St.SaveConfig(cfg); err != nil {
+				t.Fatal(err)
+			}
+			s.FF.V4L2Device, s.FF.HEVCHWDecode = true, true
+			w := get("vc=0&ac=0&a=1&sid=s1&t=12")
+			b, _ := os.ReadFile(calls)
+			// The stages start together: their order within a run varies.
+			var runs []string
+			silences := 0
+			for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+				if l == "silence" {
+					silences++
+				} else {
+					runs = append(runs, strings.TrimSpace(strings.TrimPrefix(l, "run")))
+				}
+			}
+			var want []string
+			wantSilences := 0
+			for _, r := range tc.runs {
+				if strings.HasSuffix(r, "silence") {
+					wantSilences++
+				}
+				want = append(want, strings.TrimSpace(strings.TrimSuffix(r, "silence")))
+			}
+			if w.Code != tc.code || strings.Join(runs, ",") != strings.Join(want, ",") || silences != wantSilences {
+				t.Fatalf("status %d, runs %q with %d of silence; want %d, %q with %d", w.Code, runs, silences, tc.code, want, wantSilences)
+			}
+			if got := w.Header().Get("X-Lex-Silence") != ""; got != (tc.code == 200 && wantSilences > 0) {
+				t.Errorf("X-Lex-Silence set: %v", got)
+			}
+		})
 	}
 }

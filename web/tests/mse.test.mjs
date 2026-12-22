@@ -535,6 +535,23 @@ test('a server stream without any audio is asked for again with silence, until t
   f.engine.destroy();
 });
 
+test('a transcode the server gave silence ends where its picture does', async () => {
+  for (const silence of ['1', null]) {
+    const f = await fixture(async () => {
+      let reads = 0;
+      return { ok: true, headers: { get: (name) => (name === 'X-Lex-Silence' ? silence : null) }, body: { getReader: () => ({ cancel: async () => {},
+        read: async () => (reads++ ? { done: true } : { value: new Uint8Array([2]), done: false }) }) } };
+    });
+    void f.engine.load(610, false);
+    await f.advance(500);
+    // Buffered to 625 of 1200 s: any other stream is resumed from there.
+    assert.equal(f.engine.eos, silence === '1');
+    await f.advance(500);
+    assert.equal(f.requests.length > 1, silence !== '1');
+    f.engine.destroy();
+  }
+});
+
 test('persistent frame drift after a resume requests a fresh pipeline once', async () => {
   const f = await fixture(hanging);
   const { video, engine } = f;
