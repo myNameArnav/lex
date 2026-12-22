@@ -720,8 +720,16 @@ a.person:focus-visible { outline-offset: 2px; }
 .episode .ep-play svg { width: 40px; height: 40px; }
 .episode h3 { margin: 0 0 4px; font-size: 15.5px; }
 .episode .num { color: var(--text3); font-weight: 700; margin-right: 2px; }
-.episode p { max-width: 90ch; margin: 6px 0 0; color: var(--text2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.episode p { margin: 6px 0 0; color: var(--text2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .episode .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; color: var(--text3); font-size: 12.5px; }
+/* As many columns as fit: a row across a wide screen would leave its watched
+   button far from the text. */
+@media (min-width: 901px) {
+  .episodes { grid-template-columns: repeat(auto-fill, minmax(min(620px, 100%), 1fr)); gap: 10px 24px; }
+  .episode { align-items: start; }
+  .episode p { -webkit-line-clamp: 3; line-clamp: 3; }
+  .episode .side { align-self: center; }
+}
 .season-eps .section-title { margin: 0 0 10px 10px; }
 .episode.current { background: var(--bg3); }
 /* Missing and upcoming episodes (missing.js): placeholders, not playable. */

@@ -26,7 +26,7 @@ People open Lex to watch something. Make the next action easy to find and keep i
 
 ## Titles and episodes
 
-- Use the full width, with the same outer edge as Home and the top bar. A narrow centered column leaves blank sides on wide displays. Keep headings, facts and paragraphs aligned to the start. Align poster, season navigation, episodes and shelf headings to that edge.
+- Use the full width, with the same outer edge as Home and the top bar. A narrow centered column leaves blank sides on wide displays. Keep headings, facts and paragraphs aligned to the start. Align poster, season navigation, episodes and shelf headings to that edge. Lay episodes out in columns when they fit, so a row never stretches across the screen.
 - Show the whole backdrop beside the text, from below the top bar. Use a neutral fade only where text needs contrast. Check both themes with bright art, dark art and no art.
 - Keep summaries around 60–75 characters per line. Wrap long titles and allow actions to reflow. Avoid empty columns and fixed heights that leave gaps below short titles.
 - Show the title, useful viewing facts and Play or Resume first. Keep technical file details below the synopsis. Reserve space for late compatibility answers so Play stays put.
