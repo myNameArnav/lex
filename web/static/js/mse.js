@@ -57,6 +57,7 @@ export class MseEngine {
     this.retries = 0;
     this.stalls = 0; // consecutive resumes that added nothing
     this.resumeAfter = 0;
+    this.silence = false; // see finishTail
     this.streamFrom = 0;
     this.fetching = false;
     this.ended = false;
@@ -249,7 +250,7 @@ export class MseEngine {
     this.streamBuffered = false;
     this.conv?.cancel();
     const conv = this.conv = this.clientAudio ? new AudioConverter(this.audioWorker, this.clientAudio) : null;
-    if (!keep) { this.stalls = 0; this.resumeAfter = 0; }
+    if (!keep) { this.stalls = 0; this.resumeAfter = 0; this.silence = false; }
     await this.whenIdle();
     if (gen !== this.gen) return;
     try { if (this.ms.readyState === 'open') this.sb.abort(); } catch {}
@@ -264,7 +265,7 @@ export class MseEngine {
     } else {
       let res;
       try {
-        res = await fetch(`${this.url}&t=${Math.max(0, t).toFixed(3)}`, { signal: ctrl.signal, credentials: 'same-origin', cache: 'no-store' });
+        res = await fetch(`${this.url}&t=${Math.max(0, t).toFixed(3)}${this.silence ? '&silence=1' : ''}`, { signal: ctrl.signal, credentials: 'same-origin', cache: 'no-store' });
       } catch (e) {
         if (gen === this.gen && !ctrl.signal.aborted && e.name !== 'AbortError') this.networkError(gen, e);
         return;
@@ -409,13 +410,22 @@ export class MseEngine {
   // The audio can end before the picture (under the credits). Only what
   // both tracks have counts as buffered, so a stream from past the audio's
   // end buffers nothing, however much video it brings. Ending the
-  // MediaSource stretches the shorter track to the end. If that doesn't
-  // cover the rest of the file, the stream did stop early: reopen.
+  // MediaSource stretches the shorter track to the end, which is where the
+  // picture ends: before the stated duration in a cut-off file. If that
+  // adds nothing past the stream's start, it did stop early: reopen.
   finishTail() {
     if (this.streamBuffered || this.streamBytes < TAIL_BYTES || !this.duration) return false;
     if (this.sb.updating || this.ms.readyState !== 'open') return false;
+    // Browsers play no picture beside an audio track without a single
+    // packet. The browser's remuxer adds one; the server does when asked.
+    if (!this.silence && !this.remuxWorker && !this.conv?.config) {
+      this.silence = true;
+      this.load(this.streamFrom, true);
+      return true;
+    }
     try { this.ms.endOfStream(); } catch { return false; }
-    if (this.ahead() > 0 && this.bufferedEnd() >= this.duration - 2) {
+    const end = this.bufferedEnd();
+    if (this.ahead() > 0 && (end > this.streamFrom + 1 || end >= this.duration - 2)) {
       this.eos = true;
       return true;
     }

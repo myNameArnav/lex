@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -268,6 +269,12 @@ func BuildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) (Command, e
 	return Command{Args: out, Stage2: stage2}, nil
 }
 
+// silenceEncoders are ffmpeg's own encoders for the codecs a stream can
+// copy, for Params.Silence: the player expects the codec it was promised.
+var silenceEncoders = map[string]string{
+	"aac": "aac", "ac3": "ac3", "eac3": "eac3", "truehd": "truehd", "dts": "dca", "flac": "flac", "alac": "alac", "opus": "opus",
+}
+
 func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, error) {
 	info := f.Info
 	if info == nil {
@@ -314,6 +321,21 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 		if audio == nil || audio.Type != "audio" {
 			audio = nil
 		}
+	}
+	silence := ""
+	if audio != nil && p.Silence {
+		silence = "aac"
+		if p.AudioCopy {
+			silence = silenceEncoders[audio.Codec]
+		}
+	}
+	if silence != "" {
+		// A stream needs a packet of every track: the (E-)AC-3 and TrueHD
+		// sample entries are built from one, and browsers play no picture
+		// beside an empty audio track. Under a second, so the player can
+		// tell it from audio that goes on (mse.js, finishTail).
+		at := p.Start + info.StartTime
+		args = append(args, "-f", "lavfi", "-itsoffset", strconv.FormatFloat(at, 'f', 3, 64), "-t", "0.5", "-i", "anullsrc=r=48000:cl=stereo")
 	}
 
 	if p.VideoCopy {
@@ -363,7 +385,13 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 				"-sc_threshold", "0", "-x264-params", "rc-lookahead=10:ref=2")
 		}
 	}
-	if audio != nil {
+	if silence != "" {
+		input := 1
+		if !p.VideoCopy && p.Burn >= 0 {
+			input = 2
+		}
+		args = append(args, "-map", fmt.Sprintf("%d:0", input), "-c:a", silence, "-strict", "experimental")
+	} else if audio != nil {
 		args = append(args, "-map", fmt.Sprintf("0:%d", audio.Index))
 		if p.AudioCopy {
 			args = append(args, "-c:a", "copy")
@@ -405,6 +433,28 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 		"-min_frag_duration", strconv.Itoa(cfg.FragmentMs*1000),
 		"pipe:1")
 	return args, nil
+}
+
+// ReadHead reads the start of a job's MP4 into buf, up to at least the size
+// of its moov box. incomplete reports a moov without one: ffmpeg found no
+// packet to build an (E-)AC-3 or TrueHD sample entry from (the track ended
+// before Params.Start), wrote what it had and exited as if all was well.
+func ReadHead(r io.Reader, buf []byte) (n int, incomplete bool, err error) {
+	if n, err = io.ReadAtLeast(r, buf, 8); err != nil {
+		return n, false, err
+	}
+	moov := int(min(binary.BigEndian.Uint32(buf), uint32(len(buf)))) // after the ftyp
+	if moov+8 > len(buf) {
+		return n, false, nil
+	}
+	if n < moov+8 {
+		var m int
+		m, err = io.ReadAtLeast(r, buf[n:], moov+8-n)
+		if n += m; err != nil {
+			return n, false, err
+		}
+	}
+	return n, string(buf[moov:moov+8]) == "\x00\x00\x00\x00moov", nil
 }
 
 // StartJob launches ffmpeg (and the optional remux stage). Stdout carries

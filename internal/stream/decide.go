@@ -124,6 +124,10 @@ type Params struct {
 	Voice     bool   // centre-weighted stereo downmix (VoiceDownmix)
 	HW        bool   // use hardware decoding (set by the server, not the URL)
 	Input     string // path to read (SSD cache copy or original)
+	// Silence: the audio track has ended before Start, so send a moment of
+	// silence for it (see buildArgs). Not part of a plan's URL: streamFile
+	// sets it, or the player (silence=1) after a stream without audio.
+	Silence bool
 }
 
 func (p Params) Query() url.Values {
@@ -167,6 +171,7 @@ func ParseParams(fileID int64, q url.Values) Params {
 		FileID: fileID, SessionID: q.Get("sid"), VideoCopy: q.Get("vc") == "1", AudioCopy: q.Get("ac") == "1",
 		Audio: atoi("a", -1), Burn: atoi("burn", -1), Bitrate: atoi("br", 4000), Height: atoi("h", 720), Channels: atoi("ch", 2), Start: start,
 		SW: q.Get("sw") == "1", Voice: q.Get("vb") == "1",
+		Silence: q.Get("silence") == "1",
 	}
 }
 
