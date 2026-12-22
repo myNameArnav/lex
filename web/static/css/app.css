@@ -364,8 +364,9 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 .topbar {
   position: fixed; top: 0; left: 0; right: 0; height: var(--top); z-index: 50;
   display: flex; align-items: center; gap: 14px; padding: var(--sat) max(22px, var(--sar)) 0 max(22px, var(--sal));
-  background: rgba(var(--bg-rgb),.9);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  /* Opaque: a backdrop blur is redone for every frame of a scroll, which
+     weak GPUs can't keep up with, and plain translucency shows ghosts. */
+  background: var(--bg);
   border-bottom: 1px solid var(--hairline);
 }
 .logo { display: flex; flex: none; white-space: nowrap; align-items: center; gap: 8px; font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
