@@ -101,6 +101,55 @@ func TestCastRequestOverridesBrowser(t *testing.T) {
 	}
 }
 
+// Some Cast receivers stop with an error on AAC with more than two channels,
+// so it's sent in stereo even when the server is set to 5.1. Dolby Digital
+// (Plus) stays in surround on the devices that take it.
+func TestCastStereo(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.AudioChannels = 6
+	h264 := store.Stream{Index: 0, Codec: "h264", BitDepth: 8, Width: 1920, Height: 1080, CodecString: "avc1.640028"}
+	aac51 := store.Stream{Index: 1, Codec: "aac", Channels: 6, Default: true, CodecString: "mp4a.40.2"}
+	eac3 := store.Stream{Index: 1, Codec: "eac3", Channels: 6, Default: true, CodecString: "ec-3"}
+	for _, c := range []struct {
+		name, profile string
+		audio         store.Stream
+		copy          bool
+		ch            string
+		reason        string
+	}{
+		{"eac3 converted", "chromecast", eac3, false, "ch=2", "audio codec eac3"},
+		{"5.1 aac converted", "uhd", aac51, false, "ch=2", "5.1 audio not supported"},
+		{"eac3 copied on Streamer", "streamer", eac3, true, "", ""},
+	} {
+		f := file("/m/a.mkv", h264, c.audio)
+		prof, _ := CastProfileFor(c.profile)
+		req := prof.Request(PlanRequest{Audio: -1, Subtitle: -1, Caps: chrome}, f)
+		req.HLSCopy = true
+		p, err := Decide(cfg, f, req, false)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if p.Method != "remux" || p.AudioCopy != c.copy || !strings.Contains(p.URL, c.ch) || !strings.Contains(strings.Join(p.Reasons, ";"), c.reason) {
+			t.Errorf("%s: %s copy=%v %s %v", c.name, p.Method, p.AudioCopy, p.URL, p.Reasons)
+		}
+	}
+	// An MP4 plays as it is first; the retry after an error is in stereo.
+	mp4 := file("/m/a.mp4", h264, aac51)
+	prof, _ := CastProfileFor("chromecast")
+	for mode, want := range map[string]string{"auto": "direct", "transcode": "transcode"} {
+		p, err := Decide(cfg, mp4, prof.Request(PlanRequest{Audio: -1, Subtitle: -1, Mode: mode, Caps: chrome}, mp4), false)
+		if err != nil || p.Method != want || (want == "transcode" && (p.AudioCopy || !strings.Contains(p.URL, "ch=2"))) {
+			t.Errorf("mp4 %s: %+v %v", mode, p, err)
+		}
+	}
+	// A browser still gets the server's 5.1.
+	f := file("/m/a.mkv", h264, eac3)
+	p, err := Decide(cfg, f, PlanRequest{Audio: -1, Subtitle: -1, Caps: chrome}, false)
+	if err != nil || !strings.Contains(p.URL, "ch=6") {
+		t.Errorf("browser: %+v %v", p, err)
+	}
+}
+
 func TestCastClient(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                       "Chromecast",

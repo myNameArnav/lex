@@ -22,6 +22,12 @@ type Caps struct {
 	NativeVideo map[string]bool `json:"nativeVideo"` // <video src> support
 	Audio       map[string]bool `json:"audio"`       // MSE (fMP4) audio support
 	NativeAudio map[string]bool `json:"nativeAudio"`
+	// MaxChannels is the most channels of decoded audio to put in a stream
+	// made for the client; 0 is no limit. Browsers mix down what they can't
+	// output, but some Cast receivers stop with an error. A file that can
+	// play as it is still does: the player transcodes if that fails, and
+	// skipping it would cost devices that manage a needless transcode.
+	MaxChannels int `json:"-"`
 	// ClientAudio lists the audio codecs the player can convert itself
 	// (WebAssembly), so the server copies them instead of transcoding.
 	ClientAudio []string `json:"clientAudio"`
@@ -355,6 +361,13 @@ func heightForBitrate(kbps int) int {
 	return 360
 }
 
+// tooManyChannels reports whether a has too many channels to copy.
+// Dolby Digital (Plus) is left to the codec lists: a device that takes it
+// takes it in surround.
+func (c Caps) tooManyChannels(a *store.Stream) bool {
+	return a != nil && c.MaxChannels > 0 && a.Channels > c.MaxChannels && a.Codec != "ac3" && a.Codec != "eac3"
+}
+
 // Decide builds a playback plan.
 func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Plan, error) {
 	info := f.Info
@@ -457,6 +470,9 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 	// ---- audio: copy or transcode ----
 	audioCopy, clientAudio := false, false
 	channels := cfg.AudioChannels
+	if req.Caps.MaxChannels > 0 {
+		channels = min(channels, req.Caps.MaxChannels)
+	}
 	if a != nil {
 		audioCopy = audioCaps[a.Codec] && a.CodecString != ""
 		// MPEG-TS segments (HLS transcodes) can't carry FLAC/ALAC/Vorbis/Opus.
@@ -469,6 +485,9 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 		}
 		if !audioCopy {
 			reasons = append(reasons, fmt.Sprintf("audio codec %s not supported", a.Codec))
+		} else if req.Caps.tooManyChannels(a) {
+			audioCopy = false
+			reasons = append(reasons, fmt.Sprintf("%s audio not supported", chStr(a.Channels)))
 		}
 		if a.Channels > 0 && a.Channels < channels {
 			channels = a.Channels

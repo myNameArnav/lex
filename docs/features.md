@@ -42,6 +42,7 @@ The receiver can't say which codecs it decodes, so pick the device type in
 the player's Settings → Cast device. The default, Chromecast, gets H.264 and
 AAC, which every Cast device plays; the 4K and Google TV types also get HEVC,
 VP9 or AV1 as they are, and the Google TV Streamer gets Dolby Digital (Plus).
+Converted audio is sent in stereo, because some devices stop on 5.1 AAC.
 Text subtitles go to the TV as WebVTT; image subtitles are burned in. Each
 cast shows in the dashboard and history as its own play, named after the
 device.
