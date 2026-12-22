@@ -35,8 +35,12 @@ type TV struct {
 	Refuse func(Load) string
 	// App is what the TV shows before anything is played.
 	App string
+	// FixedVolume: it can't be changed over the network.
+	FixedVolume bool
 
 	mu     sync.Mutex
+	level  float64
+	muted  bool
 	conns  map[net.Conn]func(op string)
 	loads  []Load
 	state  string // "", playing, paused
@@ -75,6 +79,22 @@ func (tv *TV) Now() (state string, pos float64, tracks []int) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 	return tv.state, tv.pos, tv.tracks
+}
+
+// Volume returns how loud the TV is.
+func (tv *TV) Volume() (level float64, muted bool) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.level, tv.muted
+}
+
+// Turn changes the volume as the TV's own remote control would. A player
+// (FCast) has no mute.
+func (tv *TV) Turn(level float64, muted bool) {
+	tv.mu.Lock()
+	tv.level, tv.muted = level, muted
+	tv.mu.Unlock()
+	tv.tell("volume")
 }
 
 // At moves playback to pos and reports it.
@@ -156,7 +176,7 @@ func NewFCast(t testing.TB) *TV {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tv := &TV{}
+	tv := &TV{level: 0.5}
 	return start(t, ln, tv, tv.fcast)
 }
 
@@ -176,7 +196,12 @@ func (tv *TV) fcast(c net.Conn) {
 		send(6, msg{"state": map[string]int{"": 0, "playing": 1, "paused": 2}[state], "time": pos})
 	}
 	defer tv.join(c, func(op string) {
-		if op == "error" {
+		switch op {
+		case "volume":
+			level, _ := tv.Volume()
+			send(7, msg{"generationTime": time.Now().UnixMilli(), "volume": level})
+			return
+		case "error":
 			send(9, msg{"message": "decoder failed"})
 		}
 		update(op)
@@ -195,6 +220,7 @@ func (tv *TV) fcast(c net.Conn) {
 			URL       string
 			Container string
 			Time      float64
+			Volume    float64
 			Metadata  struct{ Title string }
 		}
 		json.Unmarshal(b[1:], &m)
@@ -218,6 +244,11 @@ func (tv *TV) fcast(c net.Conn) {
 				tv.pos = m.Time
 			}
 			tv.mu.Unlock()
+		case 8:
+			tv.mu.Lock()
+			tv.level = m.Volume
+			tv.mu.Unlock()
+			continue
 		case 12:
 			send(13, nil)
 			continue
@@ -250,7 +281,7 @@ func NewCast(t testing.TB) *TV {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tv := &TV{}
+	tv := &TV{level: 0.5}
 	return start(t, ln, tv, tv.cast)
 }
 
@@ -282,8 +313,12 @@ func (tv *TV) cast(c net.Conn) {
 		} else if tv.App != "" {
 			apps = append(apps, msg{"appId": "X", "displayName": tv.App, "sessionId": "x", "transportId": "x"})
 		}
+		vol := msg{"level": tv.level, "muted": tv.muted, "controlType": "attenuation", "stepInterval": 0.05}
+		if tv.FixedVolume {
+			vol["controlType"] = "fixed"
+		}
 		tv.mu.Unlock()
-		send(nsReceiver, msg{"type": "RECEIVER_STATUS", "requestId": id, "status": msg{"applications": apps}})
+		send(nsReceiver, msg{"type": "RECEIVER_STATUS", "requestId": id, "status": msg{"applications": apps, "volume": vol}})
 	}
 	media := func(id any, idle string) {
 		tv.mu.Lock()
@@ -303,7 +338,7 @@ func (tv *TV) cast(c net.Conn) {
 		case "error":
 			send(nsMedia, msg{"type": "ERROR", "requestId": 0, "detailedErrorCode": 100})
 			media(0, "ERROR")
-		case "closed":
+		case "closed", "volume":
 			receiver(0)
 		}
 	})()
@@ -322,7 +357,11 @@ func (tv *TV) cast(c net.Conn) {
 			RequestID      int
 			CurrentTime    *float64
 			ActiveTrackIDs []int
-			Media          struct {
+			Volume         struct {
+				Level *float64
+				Muted *bool
+			}
+			Media struct {
 				ContentURL, ContentType string
 				Metadata                struct{ Title string }
 			}
@@ -364,6 +403,13 @@ func (tv *TV) cast(c net.Conn) {
 			tv.state = "playing"
 		case "SEEK":
 			tv.pos = at
+		case "SET_VOLUME":
+			if m.Volume.Level != nil {
+				tv.level = *m.Volume.Level
+			}
+			if m.Volume.Muted != nil {
+				tv.muted = *m.Volume.Muted
+			}
 		case "EDIT_TRACKS_INFO":
 			tv.tracks = m.ActiveTrackIDs
 		}

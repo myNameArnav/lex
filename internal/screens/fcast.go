@@ -52,6 +52,7 @@ type fcastConn struct {
 	hello   chan struct{} // closed at the receiver's Initial message
 	greeted bool
 	closing bool
+	vol     Volume
 }
 
 func dialFCast(addr string, on func(Status)) (*fcastConn, error) {
@@ -181,13 +182,13 @@ func (k *fcastConn) Rejoin(old Conn) error {
 		return errClosed
 	}
 	o.mu.Lock()
-	loaded, dur, pos := o.loaded, o.dur, o.pos
+	loaded, dur, pos, vol := o.loaded, o.dur, o.pos, o.vol
 	o.mu.Unlock()
 	if !loaded {
 		return errClosed
 	}
 	k.mu.Lock()
-	k.loaded, k.started, k.dur, k.pos = true, true, dur, pos
+	k.loaded, k.started, k.dur, k.pos, k.vol = true, true, dur, pos, vol
 	k.mu.Unlock()
 	return nil
 }
@@ -266,6 +267,13 @@ func (k *fcastConn) read() {
 			}
 			json.Unmarshal(body, &m)
 			k.fail(clean(m.Message))
+		case fcVolumeUpdate:
+			var m struct {
+				Volume *float64 `json:"volume"`
+			}
+			if json.Unmarshal(body, &m) == nil && m.Volume != nil {
+				k.keepVolume(*m.Volume)
+			}
 		case fcPlaybackUpdate:
 			var m struct {
 				State    int     `json:"state"`

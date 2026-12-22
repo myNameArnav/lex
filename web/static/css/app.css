@@ -1240,6 +1240,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tvr-remotes:not(:empty) { border-top: 1px solid var(--line); padding-bottom: var(--sab); }
 .tvr-remote { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: center; gap: 4px 24px; padding: 10px calc(34px + var(--sar)) 10px calc(34px + var(--sal)); }
 .tvr-remote + .tvr-remote { border-top: 1px solid var(--line); }
+/* The Skip button takes room from the title only, so nothing else moves. */
+.tvr-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tvr-text { flex: 1; min-width: 0; }
+.tvr-skip { flex: none; }
 .tvr-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvr-title:hover { text-decoration: underline; }
 .tvr-title:focus-visible { outline-offset: -2px; }
@@ -1248,7 +1252,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tvr-buttons { display: flex; align-items: center; gap: 4px; }
 .tvr-buttons .btn { width: 44px; height: 44px; }
 .tvr-buttons .btn svg { width: 22px; height: 22px; }
-.tvr-buttons .btn[hidden], .tvr-remote.failed :is(.tvr-line, .btn:not(:last-child)) { display: none; }
+.tvr-remote .btn[hidden], .tvr-remote.failed :is(.tvr-line, .tvr-buttons .btn:not(:last-child)) { display: none; }
+.tvr-volume:popover-open { display: flex; align-items: center; gap: 4px; width: min(300px, calc(100vw - 24px)); padding: 4px 14px 4px 4px; }
+.tvr-volume .btn { flex: none; width: 44px; height: 44px; }
+.tvr-volume .tvr-time { min-width: 46px; margin-left: 8px; text-align: right; }
 .tvr-line { display: flex; align-items: center; gap: 10px; }
 .tvr-time { flex: none; min-width: 48px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text2); }
 .tvr-time:first-child { text-align: right; }
@@ -1262,11 +1269,17 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tvr-range:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
 .tvr-range:focus-visible::-moz-range-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
 .tvr-range:disabled { cursor: default; opacity: .5; }
+/* Too narrow for one row with the Skip button beside the title. */
+@media (max-width: 1100px) {
+  .tvr-remote { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; padding-bottom: 4px; }
+  .tvr-line { grid-column: 1 / -1; }
+}
 @media (max-width: 760px) {
   .tvr-remote { grid-template-columns: minmax(0, 1fr) auto; padding: 8px calc(16px + var(--sar)) 6px calc(16px + var(--sal)); gap: 0 8px; }
-  .tvr-buttons { grid-row: 3; grid-column: 1 / -1; justify-content: space-evenly; }
-  .tvr-line { grid-column: 1 / -1; }
-  .tvr-info { grid-column: 1 / -1; }
+  .tvr-buttons { grid-row: 3; grid-column: 1 / -1; justify-content: space-between; gap: 0; }
+  .tvr-buttons .btn { flex: 0 1 44px; }
+  .tvr-info { grid-column: 1 / -1; min-height: 44px; }
+  .tvr-skip { height: 44px; }
   .tvr-remote.failed .tvr-info { grid-column: 1; }
   .tvr-remote.failed .tvr-buttons { grid-row: 1; grid-column: 2; }
   .tvr-time { min-width: 0; }
