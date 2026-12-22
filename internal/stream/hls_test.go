@@ -69,7 +69,7 @@ func newTestHLS(t *testing.T) *HLS {
 func TestHLSSegmentsMatchPlaylist_FFmpeg(t *testing.T) {
 	f := hlsTestFile(t)
 	cfg := store.DefaultConfig()
-	cfg.VideoEncoder = "libx264"
+	cfg.VideoEncoder, cfg.X264Preset = "libx264", "veryfast" // ARM's default preset has no B-frames
 	ff := FFInfo{Encoders: []string{"libx264"}}
 	for _, copy := range []bool{true, false} {
 		h := newTestHLS(t)
