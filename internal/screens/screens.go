@@ -89,6 +89,12 @@ type Conn interface {
 	Seek(seconds float64) error
 	// SetTrack shows the subtitle track with this ID, or none for 0.
 	SetTrack(id int) error
+	// Volume is how loud the TV is (volume.go), or nil when that can't be
+	// set from here.
+	Volume() *Volume
+	// SetVolume sets the level, 0 to 1, and whether the TV is muted. A muted
+	// TV keeps its level.
+	SetVolume(level float64, muted bool) error
 	// Stop ends playback and gives the screen back.
 	Stop() error
 	// Rejoin takes over what old, a lost connection to the same TV, was
@@ -99,6 +105,9 @@ type Conn interface {
 
 // ErrTracks: the device has no way to switch subtitles from here.
 var ErrTracks = errors.New("choose subtitles on the TV")
+
+// ErrVolume: the TV's volume can't be set from here.
+var ErrVolume = errors.New("change the volume on the TV")
 
 // errClosed answers a command after the connection ended.
 var errClosed = errors.New("the TV closed the connection")

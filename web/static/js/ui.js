@@ -570,12 +570,13 @@ let activeMenu = null;
 export function closePopupMenu() { activeMenu?.close(false); }
 
 // popupMenu opens a menu for anchor (a button). items: { label, icon?,
-// onClick } | '-' (separator) | { note } (dim text). Opening it again from
+// checked?, onClick } | '-' (separator) | { note } (dim text). Opening it again from
 // the same anchor closes it. Arrow keys, Home/End and Escape work as in a
 // native menu; it closes on outside clicks, navigation, resize and when the
 // page scroll moves the anchor. onClick may be async: a rejection toasts.
+// checked (true or false) makes it a choice with a check mark on the current one.
 /**
- * @typedef {{ label?: string, icon?: string, onClick?: () => any, note?: string } | '-'} PopupItem
+ * @typedef {{ label?: string, icon?: string, checked?: boolean, onClick?: () => any, note?: string } | '-'} PopupItem
  * @param {HTMLElement} anchor
  * @param {PopupItem[]} items
  */
@@ -589,10 +590,11 @@ export function popupMenu(anchor, items) {
   const menu = h('div', { class: 'menu popup', role: 'menu', style: { position: 'fixed' } }, items.map((it) => {
     if (it === '-') return h('hr', { role: 'separator' });
     if (it.note) return h('div', { class: 'menu-note', role: 'none' }, it.note);
-    const b = h('button', { type: 'button', role: 'menuitem', tabindex: '-1', onclick: () => {
+    const choice = it.checked != null, icon = choice ? (it.checked ? 'check' : 'blank') : it.icon;
+    const b = h('button', { type: 'button', role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(it.checked) : null, tabindex: '-1', onclick: () => {
       close(true);
       Promise.resolve().then(it.onClick).catch((e) => { if (e?.name !== 'AbortError') toast(e?.message || String(e), 'error'); });
-    } }, it.icon ? h('span', { html: icons[it.icon] }) : null, it.label);
+    } }, icon ? h('span', { html: icons[icon] }) : null, it.label);
     buttons.push(b);
     return b;
   }));

@@ -5,9 +5,10 @@
 
 import { api } from './api.js';
 import { prefs } from './prefs.js';
-import { trackKey, trackPrefs } from './track-memory.js';
+import { rememberTracks, trackKey, trackPrefs } from './track-memory.js';
+import { skipNow } from './tv-skip.js';
 import { pickAudio, pickSubtitle } from './player/tracks.js';
-import { h, icons, spinner, fmtTime, modal, confirmDialog, popupMenu, run, streamLabel, toast } from './ui.js';
+import { h, icons, spinner, fmtTime, modal, confirmDialog, linkPopover, popupMenu, run, streamLabel, toast } from './ui.js';
 
 /** @typedef {import('../../types/api.gen').Item} Item */
 /** @typedef {import('../../types/api.gen').fileView} FileView */
@@ -57,7 +58,8 @@ export function playOnTV(it, file) {
     const tp = trackPrefs(trackKey(it), (k) => prefs.get(k));
     const body = {
       itemId: it.id, fileId: file.id, start, subtitle: pickSubtitle(file, pickAudio(file, tp.audioLang), tp), audioLang: tp.audioLang || '',
-      voiceBoost: !!prefs.get('voiceBoost'), autoplay: !!prefs.get('autoplayNext'), hideSpoilers: !!prefs.get('hideSpoilers'), replace: false,
+      voiceBoost: !!prefs.get('voiceBoost'), autoplay: !!prefs.get('autoplayNext'), hideSpoilers: !!prefs.get('hideSpoilers'),
+      autoSkipIntro: !!prefs.get('autoSkipIntro'), autoSkipCredits: !!prefs.get('autoSkipCredits'), replace: false,
     };
     btn.setAttribute('aria-busy', 'true');
     btn.disabled = true;
@@ -152,6 +154,9 @@ export const mountRemote = () => remote.mount();
 function bar(first, owner) {
   const id = first.screen.id;
   let p = first, at = performance.now(), dragging = false;
+  // The button that gets the focus back once the TV has started something.
+  /** @type {HTMLElement | null} */
+  let held = null;
   /** Commands sent but not answered: polls sent before them are stale. */
   let sent = 0;
 
@@ -162,17 +167,46 @@ function bar(first, owner) {
   toggle.classList.add('tvr-toggle');
   const back = btn('back10', 'Back 10 seconds', () => seek(now() - 10));
   const fwd = btn('fwd30', 'Forward 30 seconds', () => seek(now() + 30));
-  const cc = btn('cc', 'Subtitles', () => popupMenu(cc, [
-    { label: 'Off', icon: p.track < 0 ? 'check' : 'blank', onClick: () => control('subtitle', -1) },
-    ...p.tracks.map((t) => ({ label: streamLabel(t), icon: p.track === t.index ? 'check' : 'blank', onClick: () => control('subtitle', t.index) })),
-  ]));
+  const next = btn('next', 'Next episode', () => control('next'));
+  // One menu for both kinds of track: a phone has no room for two buttons.
+  const tracks = btn('cc', '', () => popupMenu(tracks, trackItems()));
+  const trackItems = () => {
+    /** @type {import('./ui.js').PopupItem[]} */
+    const items = [];
+    if (p.audio.length > 1) {
+      items.push({ note: 'Audio' }, ...p.audio.map((t) => ({ label: streamLabel(t), checked: p.audioTrack === t.index, onClick: () => chooseAudio(t) })));
+      // Such a player gets the original file, and another track as a stream.
+      if (p.screen.kind === 'fcast' && !p.tracks.length) items.push({ note: 'Only the default track comes with the file’s subtitles' });
+    }
+    if (p.tracks.length) {
+      if (items.length) items.push('-');
+      items.push({ note: 'Subtitles' }, { label: 'Off', checked: p.track < 0, onClick: () => control('subtitle', -1) },
+        ...p.tracks.map((t) => ({ label: streamLabel(t), checked: p.track === t.index, onClick: () => control('subtitle', t.index) })));
+    }
+    return items;
+  };
+  /** @param {import('../../types/api.gen').Stream} t */
+  const chooseAudio = (t) => {
+    if (t.index === p.audioTrack) return;
+    // As in the player: the show goes on in this language, here and there.
+    if (t.language) rememberTracks(trackKey({ id: p.itemId, showId: p.showId }), { audioLang: t.language });
+    return control('audio', t.index);
+  };
+  const vol = volume(btn, (action, value) => control(action, value));
   const stop = btn('stop', 'Stop', () => control('stop'));
   const range = h('input', { type: 'range', class: 'tvr-range', min: 0, step: 1, 'aria-label': 'Position' });
   const cur = h('span', { class: 'tvr-time' }), left = h('span', { class: 'tvr-time' });
   const line = h('div', { class: 'tvr-line' }, cur, range, left);
+  // Skip intro, Skip credits, or on to the next episode, while it applies.
+  const skipLabel = h('span');
+  const skip = h('button', { type: 'button', class: 'btn tvr-skip', hidden: true, onclick: () => {
+    const s = skipNow(p, now());
+    if (s?.next) control('next');
+    else if (s) seek(s.to);
+  } }, skipLabel, h('span', { html: icons.next }));
   const el = h('section', { class: 'tvr-remote' },
-    h('div', { class: 'tvr-info' }, title, status),
-    h('div', { class: 'tvr-buttons' }, back, toggle, fwd, cc, stop), line);
+    h('div', { class: 'tvr-info' }, h('div', { class: 'tvr-text' }, title, status), skip),
+    h('div', { class: 'tvr-buttons' }, back, toggle, fwd, next, tracks, vol.btn, stop), line, vol.pop);
 
   const now = () => Math.min(p.position + (p.state === 'playing' ? (performance.now() - at) / 1000 : 0), p.duration || Infinity);
   const tick = () => {
@@ -182,6 +216,17 @@ function bar(first, owner) {
     range.setAttribute('aria-valuetext', `${fmtTime(t)} of ${fmtTime(p.duration)}`);
     cur.textContent = fmtTime(t);
     left.textContent = fmtTime(p.duration);
+    const s = ready() ? skipNow(p, now()) : null;
+    if (s) skipLabel.textContent = s.label;
+    if (skip.hidden === !s) return;
+    // It goes away once used: the keyboard stays on the remote.
+    const had = document.activeElement === skip;
+    skip.hidden = !s;
+    if (!had || !skip.hidden) return;
+    if (!toggle.disabled) return toggle.focus({ preventScroll: true });
+    // Firefox leaves the focus on a hidden button.
+    skip.blur();
+    held = toggle;
   };
   const timer = setInterval(tick, 500);
 
@@ -196,8 +241,11 @@ function bar(first, owner) {
     control('seek', t);
   };
 
+  const ready = () => p.state !== 'failed' && p.state !== 'starting';
+
   const control = async (action, value = 0) => {
     // Shown at once; the answer corrects it.
+    if (action === 'next' || action === 'audio') paint({ ...p, position: now(), state: 'starting' });
     if (action === 'pause' || action === 'resume') {
       const t = now();
       paint({ ...p, position: t, state: action === 'pause' ? 'paused' : 'playing' });
@@ -210,8 +258,9 @@ function bar(first, owner) {
       else if (n === sent) paint(v);
     } catch (err) {
       el.inert = false;
-      if (err.status === 404) owner.refresh();
-      else toast(err.message, 'error');
+      if (err.status === 404 || action === 'next' || action === 'audio') owner.refresh();
+      if (err.status === 404) return;
+      toast(err.message, 'error');
     }
   };
 
@@ -219,14 +268,20 @@ function bar(first, owner) {
   const paint = (v) => {
     p = v;
     at = performance.now();
-    const failed = p.state === 'failed', ready = !failed && p.state !== 'starting';
+    const failed = p.state === 'failed', on = ready();
     title.textContent = [p.title, p.subtitle].filter(Boolean).join(' · ') || 'Starting…';
     title.href = `#${location.hash.startsWith('#/pocket') ? '/pocket' : ''}/item/${p.itemId}`;
-    const on = p.screen.name;
-    const say = failed ? p.error : { starting: `Starting on ${on}…`, buffering: `Buffering on ${on}`, paused: `Paused on ${on}` }[p.state] || `Playing on ${on}`;
+    const tv = p.screen.name;
+    const say = failed ? p.error : { starting: `Starting on ${tv}…`, buffering: `Buffering on ${tv}`, paused: `Paused on ${tv}` }[p.state] || `Playing on ${tv}`;
     if (status.textContent !== say) status.textContent = say;
     el.classList.toggle('failed', failed);
-    for (const b of [toggle, back, fwd, cc, range]) b.disabled = !ready;
+    if (!on && el.contains(document.activeElement)) held = /** @type {HTMLElement} */ (document.activeElement);
+    for (const b of [toggle, back, fwd, tracks, vol.btn, range]) b.disabled = !on;
+    next.disabled = !on || !p.next;
+    if (on && held) {
+      if (document.activeElement === document.body || document.activeElement === held) (held === next && next.disabled ? toggle : held).focus({ preventScroll: true });
+      held = null;
+    }
     const paused = p.state === 'paused';
     const label = paused ? 'Play' : 'Pause';
     if (toggle.title !== label) {
@@ -239,7 +294,17 @@ function bar(first, owner) {
       stop.title = 'Dismiss';
       stop.setAttribute('aria-label', 'Dismiss');
     }
-    cc.hidden = !p.tracks.length;
+    // Kept for the last episode, so nothing moves on arriving there.
+    next.hidden = !p.showId;
+    const subs = p.tracks.length > 0, auds = p.audio.length > 1;
+    const what = subs && auds ? 'Audio and subtitles' : auds ? 'Audio' : 'Subtitles';
+    tracks.hidden = !subs && !auds;
+    if (tracks.title !== what) {
+      tracks.innerHTML = icons[subs ? 'cc' : 'audio'];
+      tracks.title = what;
+      tracks.setAttribute('aria-label', what);
+    }
+    vol.paint(p.volume);
     range.max = String(Math.floor(p.duration || 0));
     tick();
   };
@@ -256,5 +321,70 @@ function bar(first, owner) {
       before = sent;
     },
     end() { clearInterval(timer); el.remove(); },
+  };
+}
+
+/**
+ * volume is the Volume button and its popover, a mute button and a slider.
+ * @param {(icon: string, label: string, on?: () => void) => HTMLButtonElement} button
+ * @param {(action: string, value: number) => Promise<void>} control
+ */
+function volume(button, control) {
+  /** @type {import('../../types/api.gen').Volume} */
+  let v = { level: 0, muted: false, known: false };
+  // Moves of the slider while a command is under way: only the last counts.
+  /** @type {number | null} */
+  let wanted = null;
+  let sending = false, moving = false, silent = false;
+
+  const btn = button('volume', 'Volume');
+  const mute = button('volume', 'Mute', async () => {
+    show({ ...v, muted: !v.muted });
+    await control('mute', v.muted ? 1 : 0);
+  });
+  const range = h('input', { type: 'range', class: 'tvr-range', min: 0, max: 100, step: 5, 'aria-label': 'Volume', autofocus: true });
+  const out = h('span', { class: 'tvr-time' });
+  const pop = h('div', { class: 'info-text tvr-volume', popover: 'auto', role: 'group', 'aria-label': 'Volume' }, mute, range, out);
+  linkPopover(btn, pop);
+
+  const show = (to) => {
+    v = to;
+    const quiet = v.muted || (v.known && v.level === 0);
+    const text = !v.known ? '' : v.muted ? 'Muted' : `${Math.round(v.level * 100)}%`;
+    if (quiet !== silent) btn.innerHTML = mute.innerHTML = icons[quiet ? 'mute' : 'volume'];
+    silent = quiet;
+    mute.title = v.muted ? 'Unmute' : 'Mute';
+    mute.setAttribute('aria-label', mute.title);
+    mute.disabled = !v.known;
+    const at = Math.round((v.muted ? 0 : v.level) * 100);
+    if (!moving) range.value = String(at);
+    range.style.setProperty('--at', `${moving ? range.value : at}%`);
+    range.setAttribute('aria-valuetext', text || 'Not known yet');
+    out.textContent = text;
+  };
+
+  range.addEventListener('input', async () => {
+    moving = true;
+    wanted = +range.value / 100;
+    show({ level: wanted, muted: false, known: true });
+    if (sending) return;
+    sending = true;
+    while (wanted != null) {
+      const level = wanted;
+      wanted = null;
+      await control('volume', level);
+    }
+    sending = false;
+  });
+  range.addEventListener('change', () => { moving = false; });
+
+  return {
+    btn, pop,
+    /** @param {Play['volume']} to */
+    paint(to) {
+      btn.hidden = !to;
+      if (!to || btn.disabled) pop.hidePopover?.();
+      if (to && !moving && wanted == null) show(to);
+    },
   };
 }

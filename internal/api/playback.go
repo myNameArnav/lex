@@ -47,6 +47,8 @@ func (s *Server) creditsAt(f *store.File) float64 {
 	return intro.CreditsStart(s.St.DB(), f.ItemID, f)
 }
 
+func episodeCode(it *store.Item) string { return fmt.Sprintf("S%02dE%02d", it.Season, it.Episode) }
+
 func (s *Server) displayTitle(it *store.Item) (string, string) {
 	showTitle := it.ShowTitle
 	// ItemForUser already joined the show. A reopened media request
@@ -57,8 +59,7 @@ func (s *Server) displayTitle(it *store.Item) (string, string) {
 		}
 	}
 	if it.Kind == "episode" && showTitle != "" {
-		ep := fmt.Sprintf("S%02dE%02d", it.Season, it.Episode)
-		return showTitle, ep + " · " + it.Title
+		return showTitle, episodeCode(it) + " · " + it.Title
 	}
 	if it.Year > 0 {
 		return it.Title, strconv.Itoa(it.Year)

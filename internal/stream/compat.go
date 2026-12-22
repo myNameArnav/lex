@@ -102,7 +102,7 @@ func Assess(cfg store.Config, f *store.File, req PlanRequest, remote bool) Verdi
 		add("direct", "video", vkey)
 	case a != nil && !caps.NativeAudio[a.Codec]:
 		add("direct", "audio", a.Codec)
-	case a != nil && defaultAudio(f.Info) != nil && a.Index != defaultAudio(f.Info).Index:
+	case a != nil && DefaultAudio(f.Info) != nil && a.Index != DefaultAudio(f.Info).Index:
 		add("direct", "track", a.Codec)
 	case overLimit:
 		add("direct", "bitrate", "")

@@ -864,6 +864,13 @@ export interface UserData {
   watchlist?: boolean;
 }
 
+// screens.Volume
+export interface Volume {
+  level: number;
+  muted: boolean;
+  known: boolean;
+}
+
 // api.adminLibrary
 export interface adminLibrary {
   elsewhere?: libraryShare[];
@@ -1100,6 +1107,12 @@ export interface screenPlayView {
   duration: number;
   tracks: Stream[];
   track: number;
+  showId?: number;
+  audio: Stream[];
+  audioTrack: number;
+  skips: Segment[];
+  next: string;
+  volume: Volume | null;
 }
 
 // api.screenReq
@@ -1112,6 +1125,8 @@ export interface screenReq {
   voiceBoost: boolean;
   autoplay: boolean;
   hideSpoilers: boolean;
+  autoSkipIntro: boolean;
+  autoSkipCredits: boolean;
   replace: boolean;
 }
 
