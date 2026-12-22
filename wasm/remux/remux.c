@@ -52,6 +52,15 @@ static int npending;
 static int qhead, qlen, qvideo, qeof, keyed;
 static AVPacket *pkt;
 
+// A start past the end of the audio (its track ends before the picture)
+// finds none to write. The (E-)AC-3 sample entry is built from a packet,
+// the player's converter opens on one, and browsers want some audio in an
+// audio track, so the file's first audio packet goes in, at its own time.
+// AUDIO_SCAN bounds how far a start reads to find out.
+#define AUDIO_SCAN (32 << 20)
+static AVPacket *first_audio;
+static int wrote_audio;
+
 static int fail(int code, const char *fmt, const char *what) {
   snprintf(err, sizeof err, fmt, what);
   return code;
@@ -125,6 +134,7 @@ EMSCRIPTEN_KEEPALIVE void rx_close(void) {
     avio_context_free(&in_pb);
   }
   av_packet_free(&pkt);
+  av_packet_free(&first_audio);
   av_freep(&out);
   out_len = out_cap = 0;
   vin = ain = -1;
@@ -194,9 +204,10 @@ static int read_packet(AVPacket *p) {
 }
 
 // Reads until LOOKAHEAD video frames wait behind the next one (or the file
-// ends).
-static int refill(void) {
-  while (!qeof && qlen < MAX_QUEUE && qvideo <= LOOKAHEAD) {
+// ends). With find_audio it reads on for an audio packet, up to AUDIO_SCAN.
+static int refill(int find_audio) {
+  int64_t scanned = 0;
+  while (!qeof && qlen < MAX_QUEUE && (qvideo <= LOOKAHEAD || (find_audio && scanned < AUDIO_SCAN))) {
     AVPacket *p = av_packet_alloc();
     if (!p) return AVERROR(ENOMEM);
     int r = read_packet(p);
@@ -220,9 +231,36 @@ static int refill(void) {
       qvideo++;
       pending[npending++] = p->pts;
     }
+    if (p->stream_index == ain) find_audio = 0;
+    scanned += p->size;
     queue[(qhead + qlen++) % MAX_QUEUE] = p;
   }
   return 0;
+}
+
+static int queued_audio(void) {
+  for (int i = 0; i < qlen; i++)
+    if (queue[(qhead + i) % MAX_QUEUE]->stream_index == ain) return 1;
+  return 0;
+}
+
+// Reads the file's first audio packet into first_audio (left NULL if the
+// track is empty as far as AUDIO_SCAN). Encoder priming comes before zero,
+// where a fragment can't start. Moves the reader.
+static int read_first_audio(void) {
+  int r = av_seek_frame(ic, vin, 0, AVSEEK_FLAG_BACKWARD);
+  if (r < 0) return r;
+  AVPacket *p = av_packet_alloc();
+  if (!p) return AVERROR(ENOMEM);
+  for (int64_t scanned = 0; scanned < AUDIO_SCAN; scanned += p->size, av_packet_unref(p)) {
+    if ((r = read_packet(p)) < 0) break;
+    if (p->stream_index == ain && p->pts != AV_NOPTS_VALUE && p->pts >= 0) {
+      first_audio = p;
+      return 0;
+    }
+  }
+  av_packet_free(&p);
+  return r == AVERROR_EOF ? 0 : r;
 }
 
 // The frame duration (for frames without one) and the DTS lead: at least
@@ -316,6 +354,39 @@ static void vp9_params(AVCodecParameters *par, const AVPacket *p) {
   if (par->color_space == AVCOL_SPC_UNSPECIFIED) par->color_space = spaces[space];
 }
 
+static int delays_moov(void) {
+  enum AVCodecID id = ain >= 0 ? ic->streams[ain]->codecpar->codec_id : AV_CODEC_ID_NONE;
+  return id == AV_CODEC_ID_AC3 || id == AV_CODEC_ID_EAC3;
+}
+
+// Muxes pkt, read from the input, and releases it.
+static int write_packet(void) {
+  AVStream *is = ic->streams[pkt->stream_index];
+  int video = pkt->stream_index == vin;
+  if (video) {
+    if (pkt->dts > pkt->pts) {
+      av_packet_unref(pkt);
+      return fail(-5, "%s", "frames reordered deeper than the lookahead");
+    }
+    if (pkt->duration <= 0) pkt->duration = frame_dur;
+  } else {
+    if (pkt->pts == AV_NOPTS_VALUE) pkt->pts = pkt->dts;
+    if (pkt->pts == AV_NOPTS_VALUE) {
+      av_packet_unref(pkt);
+      return 0;
+    }
+    pkt->dts = pkt->pts;
+    wrote_audio = 1;
+  }
+  AVStream *os = oc->streams[video ? vout : aout];
+  pkt->stream_index = os->index;
+  pkt->pos = -1;
+  av_packet_rescale_ts(pkt, is->time_base, os->time_base);
+  int r = av_interleaved_write_frame(oc, pkt);
+  av_packet_unref(pkt);
+  return r < 0 ? fail_av(r, "Writing the MP4") : 0;
+}
+
 // Starts the output at t seconds: the keyframe at or before it, with a new
 // init segment. Timestamps stay the file's, as with ffmpeg -copyts.
 EMSCRIPTEN_KEEPALIVE int rx_start(double t) {
@@ -331,16 +402,26 @@ EMSCRIPTEN_KEEPALIVE int rx_start(double t) {
   in_pb->eof_reached = 0;
   // The first start at 0 just carries on from the header; anything else
   // seeks through the file's index (Cues).
+  int64_t ts = av_rescale_q((int64_t)(t * AV_TIME_BASE), AV_TIME_BASE_Q, vs->time_base);
   if (t > 0 || started) {
-    int64_t ts = av_rescale_q((int64_t)(t * AV_TIME_BASE), AV_TIME_BASE_Q, vs->time_base);
     int r = av_seek_frame(ic, vin, ts, AVSEEK_FLAG_BACKWARD);
     if (r < 0) return fail_av(r, "Seeking");
   }
   started = 1;
   keyed = 0;
   last_dts = AV_NOPTS_VALUE;
-  int r = refill();
+  wrote_audio = 0;
+  int r = refill(ain >= 0);
   if (r < 0) return err[0] ? r : fail_av(r, "Reading the file");
+  int no_audio = ain >= 0 && !queued_audio();
+  if (no_audio && !first_audio) {
+    // The reader goes back to where it was: the same seek and lookahead.
+    clear_queue();
+    if ((r = read_first_audio()) < 0) return fail_av(r, "Reading the audio");
+    if ((r = av_seek_frame(ic, vin, ts, AVSEEK_FLAG_BACKWARD)) < 0) return fail_av(r, "Seeking");
+    keyed = 0;
+    if ((r = refill(1)) < 0) return err[0] ? r : fail_av(r, "Reading the file");
+  }
   measure();
 
   r = avformat_alloc_output_context2(&oc, NULL, "mp4", NULL);
@@ -372,22 +453,25 @@ EMSCRIPTEN_KEEPALIVE int rx_start(double t) {
   // composition offsets: B-frames start decoding before the first frame
   // shows, and without them that delay is what moves video later than
   // audio (MSE ignores the edit list that would undo it).
-  enum AVCodecID aid = ain >= 0 ? ic->streams[ain]->codecpar->codec_id : AV_CODEC_ID_NONE;
   AVDictionary *opts = NULL;
   av_dict_set(&opts, "movflags", "+frag_keyframe+empty_moov+default_base_moof+frag_discont+negative_cts_offsets", 0);
-  if (aid == AV_CODEC_ID_AC3 || aid == AV_CODEC_ID_EAC3) av_dict_set(&opts, "movflags", "+delay_moov", AV_DICT_APPEND);
+  if (delays_moov()) av_dict_set(&opts, "movflags", "+delay_moov", AV_DICT_APPEND);
   av_dict_set_int(&opts, "min_frag_duration", frag_us, 0);
   av_dict_set(&opts, "avoid_negative_ts", "disabled", 0);
   r = avformat_write_header(oc, &opts);
   av_dict_free(&opts);
   if (r < 0) return fail_av(r, "Writing the MP4 header");
+  if (no_audio && first_audio) {
+    if ((r = av_packet_ref(pkt, first_audio)) < 0) return fail_av(r, "Copying the audio");
+    if ((r = write_packet()) < 0) return r;
+  }
   avio_flush(oc->pb);
   return 0;
 }
 
 // The next packet to mux, with the video DTS set.
 static int next_packet(AVPacket *p) {
-  int r = refill();
+  int r = refill(0);
   if (r < 0) return r;
   if (!qlen) return AVERROR_EOF;
   AVPacket *q = queue[qhead];
@@ -410,35 +494,16 @@ EMSCRIPTEN_KEEPALIVE int rx_pump(void) {
   while (out_len == 0) {
     int r = next_packet(pkt);
     if (r == AVERROR_EOF) {
+      // The moov still waits for the (E-)AC-3 packet it's built from, and
+      // av_write_trailer would write half of one and report success.
+      if (ain >= 0 && !wrote_audio && delays_moov()) return fail(-6, "%s", "the audio track is empty");
       if ((r = av_write_trailer(oc)) < 0) return fail_av(r, "Finishing the MP4");
       avio_flush(oc->pb);
       finished = 1;
       return 1;
     }
     if (r < 0) return err[0] ? r : fail_av(r, "Reading the file");
-    AVStream *is = ic->streams[pkt->stream_index];
-    int video = pkt->stream_index == vin;
-    if (video) {
-      if (pkt->dts > pkt->pts) {
-        av_packet_unref(pkt);
-        return fail(-5, "%s", "frames reordered deeper than the lookahead");
-      }
-      if (pkt->duration <= 0) pkt->duration = frame_dur;
-    } else {
-      if (pkt->pts == AV_NOPTS_VALUE) pkt->pts = pkt->dts;
-      if (pkt->pts == AV_NOPTS_VALUE) {
-        av_packet_unref(pkt);
-        continue;
-      }
-      pkt->dts = pkt->pts;
-    }
-    AVStream *os = oc->streams[video ? vout : aout];
-    pkt->stream_index = os->index;
-    pkt->pos = -1;
-    av_packet_rescale_ts(pkt, is->time_base, os->time_base);
-    r = av_interleaved_write_frame(oc, pkt);
-    av_packet_unref(pkt);
-    if (r < 0) return fail_av(r, "Writing the MP4");
+    if ((r = write_packet()) < 0) return r;
     avio_flush(oc->pb);
   }
   return 0;

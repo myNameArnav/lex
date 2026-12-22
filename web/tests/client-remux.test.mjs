@@ -312,6 +312,27 @@ test('E-AC-3: remuxed, then converted to AAC by the browser audio converter', { 
   assert.ok(Math.abs(+a.duration - 12) < 0.1, `audio ends at ${a.duration}`);
 });
 
+// The credits often run on after the sound: a start there finds no audio.
+for (const codec of ['ac3', 'eac3', 'aac']) {
+  test(`a start after the last ${codec} packet still gives a complete stream`, { skip }, async () => {
+    const src = fixture(`tail-${codec}.mkv`, ...picture, '-f', 'lavfi', '-i', 'sine=f=440:sample_rate=48000:d=3', ...x264, '-c:a', codec);
+    // From a fresh open (a resume), and after playing the start.
+    const { mp4 } = await remux(src, { time: 8 });
+    assert.ok(mp4.equals((await remux(src, { time: 8, seekFirst: 0 })).mp4));
+    const file = write(`tail-${codec}.mp4`, mp4);
+    assert.deepEqual(streams(file).map((s) => s.codec_name), ['h264', codec]);
+    checkVideo(src, mp4, 8);
+    const audio = packets(file, 'a');
+    assert.ok(audio.length >= 1 && audio.every((p) => +p.pts_time >= 0 && +p.pts_time < 3.1), JSON.stringify(audio));
+    if (codec === 'aac') return;
+    // The browser's converter needs that packet to open its encoder.
+    const handle = await loadCodec();
+    const conv = new AudioConverter({ request: async (m) => handle(m) }, { channels: 2, bitrate: 192 });
+    const segs = [...await conv.push(mp4), ...await conv.end()];
+    checkVideo(src, Buffer.concat(segs), 8);
+  });
+}
+
 test('HEVC (B-frames) is tagged hvc1 like the server\'s remux', { skip: skip || (!encoders.includes('libx265') && 'no libx265') }, async () => {
   const src = fixture('hevc.mkv', ...picture, ...tone, '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'bframes=4:b-pyramid=1:keyint=48:min-keyint=48:scenecut=0:log-level=error', '-c:a', 'aac');
   const { mp4 } = await remux(src, { time: 6.5, seekFirst: 2 });
