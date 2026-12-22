@@ -50,10 +50,10 @@ async function loadUI() {
   const timers = [];
   const frames = [];
   const context = vm.createContext({
-    Node: dom.Node, document: dom.document, window: { addEventListener() {} },
+    Node: dom.Node, document: dom.document, window: { addEventListener() {}, removeEventListener() {} },
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
     requestAnimationFrame: (fn) => frames.push(fn), matchMedia: () => ({ matches: false }),
-    Date, Intl, String, Math, Promise,
+    Date, Intl, String, Math, Promise, innerHeight: 800,
   });
   const source = await readFile(new URL('../static/js/ui.js', import.meta.url), 'utf8');
   const module = new vm.SourceTextModule(source, { context });
@@ -325,4 +325,27 @@ test('setting help previews on mouse hover and keyboard focus, leaving taps to n
   btn.listeners.blur();
   timers.shift().fn();
   assert.equal(open, false);
+});
+
+test('a switch in a menu flips in place and leaves the menu open; a refresh closes only menus of the page', async () => {
+  const { ui, dom } = await loadUI();
+  const box = { bottom: 40, top: 10, left: 300, right: 330, width: 30 };
+  dom.document.documentElement = { clientWidth: 800 };
+  dom.document.removeEventListener = () => {};
+  Object.assign(dom.Element.prototype, { closest: () => null, getBoundingClientRect: () => box, offsetHeight: 100, offsetWidth: 200 });
+  const page = ui.h('main'), anchor = ui.h('button');
+  const seen = [];
+  const menu = ui.popupMenu(anchor, [{ label: 'Hide spoilers', icon: 'eyeOff', on: false, onToggle: (on) => seen.push(on) }]);
+  const item = menu.children[0];
+  assert.equal(item.getAttribute('role'), 'menuitemcheckbox');
+  item.listeners.click();
+  assert.equal(item.getAttribute('aria-checked'), 'true');
+  item.listeners.click();
+  assert.equal(item.getAttribute('aria-checked'), 'false');
+  assert.deepEqual(seen, [true, false]);
+  ui.closePopupMenu(page);
+  assert.equal(menu.parentNode, dom.body, 'its button is outside the page');
+  page.appendChild(anchor);
+  ui.closePopupMenu(page);
+  assert.equal(menu.parentNode, null);
 });

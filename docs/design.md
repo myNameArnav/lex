@@ -5,7 +5,7 @@ People open Lex to watch something. Make the next action easy to find and keep i
 ## Decide what happens by default
 
 - Start with the common task on a fresh account. Describe what happens on first use, on return and on another device.
-- Prefer an action at the point of need. Reveal one episode without turning off spoiler protection for every show.
+- Prefer an action at the point of need, but keep a choice for the whole account out of single pages: it belongs in the account menu and Settings. Reveal one episode without turning off spoiler protection for every show.
 - Add a preference when people repeatedly want different outcomes. Put the control or a direct link beside the behavior. Include the same preference in Settings search.
 - Choose opt-in for new behavior that interrupts watching, exposes private information, spends significant server resources or changes another person's experience. Never start an install or restart just because an update exists.
 - For reversible conveniences, consider an opt-out only when the benefit is clear on first use and stopping it takes one obvious action. Explain the decision in the PR.
