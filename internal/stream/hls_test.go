@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"lex/internal/fftest"
 	"lex/internal/logx"
 	"lex/internal/store"
 )
@@ -20,15 +21,13 @@ import (
 // 2.5 s, so copied segments can't be 6 s long.
 func hlsTestFile(t *testing.T) *store.File {
 	t.Helper()
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	fftest.Need(t)
 	path := filepath.Join(t.TempDir(), "clip.mkv")
 	out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=40",
 		"-f", "lavfi", "-i", "sine=f=440:d=40", "-c:v", "libx264", "-preset", "ultrafast", "-g", "60", "-keyint_min", "60",
 		"-sc_threshold", "0", "-c:a", "aac", "-shortest", path).CombinedOutput()
 	if err != nil {
-		t.Skipf("can't make test clip: %v %s", err, out)
+		t.Fatalf("can't make test clip: %v %s", err, out)
 	}
 	st, _ := os.Stat(path)
 	return &store.File{ID: 1, Path: path, Mtime: st.ModTime().Unix(), Size: st.Size(), Info: &store.MediaInfo{
@@ -67,10 +66,10 @@ func newTestHLS(t *testing.T) *HLS {
 	return h
 }
 
-func TestHLSSegmentsMatchPlaylist(t *testing.T) {
+func TestHLSSegmentsMatchPlaylist_FFmpeg(t *testing.T) {
 	f := hlsTestFile(t)
 	cfg := store.DefaultConfig()
-	cfg.VideoEncoder = "libx264"
+	cfg.VideoEncoder, cfg.X264Preset = "libx264", "veryfast" // ARM's default preset has no B-frames
 	ff := FFInfo{Encoders: []string{"libx264"}}
 	for _, copy := range []bool{true, false} {
 		h := newTestHLS(t)
@@ -109,7 +108,7 @@ func TestHLSSegmentsMatchPlaylist(t *testing.T) {
 	}
 }
 
-func TestHLSRestartsForDeletedSegment(t *testing.T) {
+func TestHLSRestartsForDeletedSegment_FFmpeg(t *testing.T) {
 	f := hlsTestFile(t)
 	cfg := store.DefaultConfig()
 	h := newTestHLS(t)
@@ -137,7 +136,7 @@ func TestHLSRestartsForDeletedSegment(t *testing.T) {
 	}
 }
 
-func TestHLSTranscodeLimitIsShared(t *testing.T) {
+func TestHLSTranscodeLimitIsShared_FFmpeg(t *testing.T) {
 	f := hlsTestFile(t)
 	cfg := store.DefaultConfig()
 	cfg.VideoEncoder = "libx264"
@@ -165,7 +164,7 @@ func TestHLSTranscodeLimitIsShared(t *testing.T) {
 	}
 }
 
-func TestHLSConcurrentRequestsAndStop(t *testing.T) {
+func TestHLSConcurrentRequestsAndStop_FFmpeg(t *testing.T) {
 	f := hlsTestFile(t)
 	cfg := store.DefaultConfig()
 	h := newTestHLS(t)
@@ -202,7 +201,7 @@ func (t *Transcodes) Count() int {
 // A file with an SSD copy is planned from the copy alone: the original's
 // drive may be asleep. A drive that can't be read isn't remembered as a file
 // without an index.
-func TestCanCopyReadsCachedCopy(t *testing.T) {
+func TestCanCopyReadsCachedCopy_FFmpeg(t *testing.T) {
 	clip := hlsTestFile(t)
 	h := newTestHLS(t)
 	f := *clip

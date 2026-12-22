@@ -2,6 +2,7 @@ package trickplay
 
 import (
 	"bytes"
+	"image"
 	"image/jpeg"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"lex/internal/fftest"
 	"lex/internal/logx"
 	"lex/internal/proc"
 	"lex/internal/store"
@@ -65,9 +67,7 @@ func TestResumeFrom(t *testing.T) {
 // through; newGen makes generators with an empty preview folder.
 func resumeFixture(t *testing.T) (f *store.File, ref *Meta, refDir string, newGen func() *Generator) {
 	t.Helper()
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	fftest.Need(t)
 	const dur = 1600
 	src := filepath.Join(t.TempDir(), "clip.mkv")
 	out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:r=4:d="+strconv.Itoa(dur),
@@ -121,7 +121,7 @@ func sameSheets(t *testing.T, g *Generator, f *store.File, ref *Meta, refDir str
 
 // A generation stopped for playback carries on afterwards and ends with the
 // same sheets as one that ran straight through.
-func TestGenerateResumesAfterPlayback(t *testing.T) {
+func TestGenerateResumesAfterPlayback_FFmpeg(t *testing.T) {
 	f, ref, refDir, newGen := resumeFixture(t)
 	defer func(p time.Duration) { proc.YieldEvery = p }(proc.YieldEvery)
 	proc.YieldEvery = 5 * time.Millisecond
@@ -143,15 +143,16 @@ func TestGenerateResumesAfterPlayback(t *testing.T) {
 		}
 		break
 	}
+	// It stops 1/8 of the way in, so this means pausing is broken.
 	if !paused {
-		t.Skip("FFmpeg finished before playback could stop it")
+		t.Fatal("FFmpeg finished before playback could stop it")
 	}
 	sameSheets(t, g, f, ref, refDir)
 }
 
 // After a stop that left sheets 1–3 and a fourth cut short, the next run
 // keeps 1–3 (FFmpeg seeks past them) and makes the rest.
-func TestGenerateResumesAfterLastWholeSheet(t *testing.T) {
+func TestGenerateResumesAfterLastWholeSheet_FFmpeg(t *testing.T) {
 	f, ref, refDir, newGen := resumeFixture(t)
 	g := newGen()
 	tmp := g.fileDir(f) + ".tmp"
@@ -178,7 +179,7 @@ func TestGenerateResumesAfterLastWholeSheet(t *testing.T) {
 	}
 }
 
-// sheetDiff is the mean absolute difference of two sheets' pixels (0–255).
+// sheetDiff is the mean absolute difference of two sheets' brightness (0–255).
 func sheetDiff(t *testing.T, a, b string) float64 {
 	t.Helper()
 	load := func(p string) []byte {
@@ -190,29 +191,18 @@ func sheetDiff(t *testing.T, a, b string) float64 {
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		r := img.Bounds()
-		out := make([]byte, 0, r.Dx()*r.Dy())
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			for x := r.Min.X; x < r.Max.X; x++ {
-				c, _, _, _ := img.At(x, y).RGBA()
-				out = append(out, byte(c>>8))
-			}
-		}
-		return out
+		// The luma plane itself: At() per pixel is slow under the race detector.
+		return img.(*image.YCbCr).Y
 	}
 	pa, pb := load(a), load(b)
 	if len(pa) != len(pb) {
 		t.Fatalf("%s and %s differ in size", a, b)
 	}
-	var sum float64
-	for i := range pa {
-		d := float64(pa[i]) - float64(pb[i])
-		if d < 0 {
-			d = -d
-		}
-		sum += d
+	sum := 0
+	for i, v := range pa {
+		sum += max(int(v), int(pb[i])) - min(int(v), int(pb[i]))
 	}
-	return sum / float64(len(pa))
+	return float64(sum) / float64(len(pa))
 }
 
 // The cleanup sweep keeps a paused generation while its file is unchanged,

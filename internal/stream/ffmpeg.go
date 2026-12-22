@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -238,7 +239,16 @@ func BuildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) (Command, e
 	if p.SW {
 		cfg.VideoEncoder = "libx264"
 	}
-	args, err := buildArgs(cfg, ff, f, p)
+	silence := ""
+	stage1 := p
+	if HWEncode(cfg, p) {
+		// Silence joins in the second stage: MPEG-TS can't carry every
+		// codec, nor half a second of TrueHD so that it's recognised.
+		if silence = silenceEncoder(f.Info, p); silence != "" {
+			stage1.Audio = -1
+		}
+	}
+	args, err := buildArgs(cfg, ff, f, stage1)
 	if err != nil || !HWEncode(cfg, p) {
 		return Command{Args: args}, err
 	}
@@ -252,12 +262,19 @@ func BuildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) (Command, e
 	}
 	out := append([]string{}, args[:mp4]...)
 	out = append(out, "-f", "mpegts", "-mpegts_copyts", "1", "pipe:1")
-	stage2 := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-copyts", "-f", "mpegts", "-i", "pipe:0", "-map", "0", "-c", "copy"}
-	if a := f.Info.StreamByIndex(p.Audio); a != nil && (!p.AudioCopy || a.Codec == "aac") {
-		stage2 = append(stage2, "-bsf:a", "aac_adtstoasc")
-	}
-	if a := f.Info.StreamByIndex(p.Audio); a != nil && p.AudioCopy && a.Codec == "truehd" {
-		stage2 = append(stage2, "-strict", "experimental")
+	stage2 := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-copyts", "-f", "mpegts", "-i", "pipe:0"}
+	if silence != "" {
+		stage2 = append(stage2, silenceInput(f.Info, p)...)
+		stage2 = append(stage2, "-map", "0", "-c:v", "copy")
+		stage2 = append(stage2, silenceOutput(1, silence, p)...)
+	} else {
+		stage2 = append(stage2, "-map", "0", "-c", "copy")
+		if a := f.Info.StreamByIndex(p.Audio); a != nil && (!p.AudioCopy || a.Codec == "aac") {
+			stage2 = append(stage2, "-bsf:a", "aac_adtstoasc")
+		}
+		if a := f.Info.StreamByIndex(p.Audio); a != nil && p.AudioCopy && a.Codec == "truehd" {
+			stage2 = append(stage2, "-strict", "experimental")
+		}
 	}
 	// delay_moov: the AAC AudioSpecificConfig only exists once
 	// aac_adtstoasc has seen a packet; writing the moov earlier leaves an
@@ -266,6 +283,58 @@ func BuildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) (Command, e
 		"-f", "mp4", "-movflags", "+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont",
 		"-min_frag_duration", strconv.Itoa(cfg.FragmentMs*1000), "pipe:1")
 	return Command{Args: out, Stage2: stage2}, nil
+}
+
+// silenceEncoders are ffmpeg's own encoders for the codecs a stream can
+// copy, for Params.Silence: the player expects the codec it was promised.
+var silenceEncoders = map[string]string{
+	"aac": "aac", "ac3": "ac3", "eac3": "eac3", "truehd": "truehd", "dts": "dca", "flac": "flac", "alac": "alac", "opus": "opus",
+}
+
+// silenceEncoder returns the encoder for p.Silence, or "" for none.
+func silenceEncoder(info *store.MediaInfo, p Params) string {
+	if !p.Silence || info == nil {
+		return ""
+	}
+	a := info.StreamByIndex(p.Audio)
+	switch {
+	case a == nil || a.Type != "audio":
+		return ""
+	case p.AudioCopy:
+		return silenceEncoders[a.Codec]
+	}
+	return "aac"
+}
+
+// silenceInput is the ffmpeg input for p.Silence. A stream needs a packet
+// of every track: the (E-)AC-3 and TrueHD sample entries are built from
+// one, and browsers play no picture beside an empty audio track.
+//
+// Copied video arrives in moments, and the player stretches the audio once
+// it has it all (mse.js, finishTail): under a second tells it to. A
+// transcode arrives as it's made, so its silence lasts as long as it does.
+func silenceInput(info *store.MediaInfo, p Params) []string {
+	in := []string{"-f", "lavfi", "-itsoffset", strconv.FormatFloat(p.Start+info.StartTime, 'f', 3, 64)}
+	if p.VideoCopy {
+		in = append(in, "-t", "0.5")
+	}
+	return append(in, "-i", "anullsrc=r=48000:cl=stereo")
+}
+
+func silenceOutput(input int, encoder string, p Params) []string {
+	out := []string{"-map", fmt.Sprintf("%d:0", input), "-c:a", encoder, "-strict", "experimental"}
+	if !p.VideoCopy {
+		out = append(out, "-shortest")
+	}
+	return out
+}
+
+// NoAudioFound reports whether the second stage of a hardware encode gave
+// up because the first one sent no audio it could identify, from what
+// ffmpeg printed. An encoder that fails sends no video either, and the
+// second stage then complains about its input instead.
+func NoAudioFound(stderr string) bool {
+	return strings.Contains(stderr, "sample rate not set") || strings.Contains(stderr, "Cannot map stream #0:1 - unsupported type")
 }
 
 func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, error) {
@@ -315,6 +384,10 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 			audio = nil
 		}
 	}
+	silence := silenceEncoder(info, p)
+	if silence != "" {
+		args = append(args, silenceInput(info, p)...)
+	}
 
 	if p.VideoCopy {
 		args = append(args, "-map", fmt.Sprintf("0:%d", v.Index), "-c:v", "copy")
@@ -363,7 +436,13 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 				"-sc_threshold", "0", "-x264-params", "rc-lookahead=10:ref=2")
 		}
 	}
-	if audio != nil {
+	if silence != "" {
+		input := 1
+		if !p.VideoCopy && p.Burn >= 0 {
+			input = 2
+		}
+		args = append(args, silenceOutput(input, silence, p)...)
+	} else if audio != nil {
 		args = append(args, "-map", fmt.Sprintf("0:%d", audio.Index))
 		if p.AudioCopy {
 			args = append(args, "-c:a", "copy")
@@ -405,6 +484,28 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 		"-min_frag_duration", strconv.Itoa(cfg.FragmentMs*1000),
 		"pipe:1")
 	return args, nil
+}
+
+// ReadHead reads the start of a job's MP4 into buf, up to at least the size
+// of its moov box. incomplete reports a moov without one: ffmpeg found no
+// packet to build an (E-)AC-3 or TrueHD sample entry from (the track ended
+// before Params.Start), wrote what it had and exited as if all was well.
+func ReadHead(r io.Reader, buf []byte) (n int, incomplete bool, err error) {
+	if n, err = io.ReadAtLeast(r, buf, 8); err != nil {
+		return n, false, err
+	}
+	moov := int(min(binary.BigEndian.Uint32(buf), uint32(len(buf)))) // after the ftyp
+	if moov+8 > len(buf) {
+		return n, false, nil
+	}
+	if n < moov+8 {
+		var m int
+		m, err = io.ReadAtLeast(r, buf[n:], moov+8-n)
+		if n += m; err != nil {
+			return n, false, err
+		}
+	}
+	return n, string(buf[moov:moov+8]) == "\x00\x00\x00\x00moov", nil
 }
 
 // StartJob launches ffmpeg (and the optional remux stage). Stdout carries
@@ -484,7 +585,7 @@ func StartJob(ffmpeg string, c Command, p Params, nice int) (*Job, error) {
 	outW.Close()
 	pw.Close()
 	errW.Close()
-	stderr := errR
+	stderr, stderrRead := errR, make(chan struct{})
 	proc.Nice(cmd.Process.Pid, nice)
 	j.mu.Lock()
 	j.prog.Updated = time.Now().UnixMilli()
@@ -523,6 +624,7 @@ func StartJob(ffmpeg string, c Command, p Params, nice int) (*Job, error) {
 		pr.Close()
 	}()
 	go func() {
+		defer close(stderrRead)
 		defer stderr.Close()
 		sc := bufio.NewScanner(stderr)
 		hw := usesHWAccel(args)
@@ -547,6 +649,11 @@ func StartJob(ffmpeg string, c Command, p Params, nice int) (*Job, error) {
 			if err2 := stage2.Wait(); err == nil {
 				err = err2
 			}
+		}
+		// Whoever waits for Done reads StderrTail next.
+		select {
+		case <-stderrRead:
+		case <-time.After(time.Second):
 		}
 		j.mu.Lock()
 		j.prog.Exited = true

@@ -12,19 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"lex/internal/fftest"
 	"lex/internal/library"
 	"lex/internal/logx"
 	"lex/internal/store"
 )
-
-func needFFmpeg(t *testing.T) {
-	t.Helper()
-	for _, bin := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skipf("%s not installed", bin)
-		}
-	}
-}
 
 func TestFontFileName(t *testing.T) {
 	for _, tc := range []struct{ tag, mime, want string }{
@@ -50,8 +42,8 @@ func TestFontFileName(t *testing.T) {
 
 // A crafted filename tag must not let the font dump write outside the fonts
 // folder.
-func TestFontsStayInFolder(t *testing.T) {
-	needFFmpeg(t)
+func TestFontsStayInFolder_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	root := t.TempDir()
 	font := filepath.Join(root, "font.bin")
 	os.WriteFile(font, []byte("not really a font"), 0o644)
@@ -153,8 +145,8 @@ func TestAssVTTConcurrent(t *testing.T) {
 	}
 }
 
-func TestConvertExternalSRT(t *testing.T) {
-	needFFmpeg(t)
+func TestConvertExternalSRT_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	s := NewSubs(t.TempDir(), "ffmpeg", "ffprobe", logx.New(10, false))
 	src := filepath.Join(t.TempDir(), "sub.srt")
 	os.WriteFile(src, []byte("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n"), 0o644)

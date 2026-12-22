@@ -674,67 +674,70 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 		writeSessionErr(w, err)
 		return
 	}
-	job, err := s.Sess.AttachJob(sess, cfg.MaxTranscodes, !p.VideoCopy, func() (*stream.Job, error) {
-		return stream.StartJob(s.FF.Path, args, p, cfg.FFmpegNice)
-	})
-	if err != nil {
-		if errors.Is(err, stream.ErrLimit) {
-			writeErr(w, 503, err.Error())
-			return
-		}
-		s.Log.Errorf("ffmpeg start for file %d: %v", f.ID, err)
-		writeErr(w, 500, "ffmpeg could not start; see admin logs")
-		return
-	}
-	s.Log.Debugf("ffmpeg %s | %s", strings.Join(args.Args, " "), strings.Join(args.Stage2, " "))
 	s.Sess.Touch(sess, 1)
 	defer s.Sess.Touch(sess, -1)
-	defer s.Sess.DetachJob(sess, job)
-	defer job.Stop()
-	defer job.Stdout.Close()
-
-	// Stop ffmpeg as soon as the client goes away.
-	go func(j *stream.Job) {
-		select {
-		case <-r.Context().Done():
-			j.Stop()
-		case <-j.Done():
+	var job *stream.Job
+	stop := func() {
+		if job != nil {
+			job.Stdout.Close()
+			job.Stop()
+			s.Sess.DetachJob(sess, job)
 		}
-	}(job)
+	}
+	defer stop()
 
 	buf := make([]byte, cfg.StreamBufferKB*1024)
-	// Wait for the first bytes before committing to a 200, so ffmpeg
-	// start-up errors can be reported properly.
-	n, rerr := io.ReadAtLeast(job.Stdout, buf[:min(len(buf), 4096)], 1)
-	if n == 0 && p.HW && r.Context().Err() == nil {
-		// Hardware decode failed to start: retry in software once.
-		<-job.Done()
-		s.Log.Warnf("hardware decoding failed for %s (%s); retrying in software", filepath.Base(f.Path), strings.TrimSpace(job.StderrTail()))
-		job.Stdout.Close()
-		p.HW = false
-		if args, err = stream.BuildArgs(cfg, s.FF, f, p); err == nil {
-			job, err = s.Sess.AttachJob(sess, cfg.MaxTranscodes, !p.VideoCopy, func() (*stream.Job, error) {
-				return stream.StartJob(s.FF.Path, args, p, cfg.FFmpegNice)
-			})
-		}
-		if err != nil {
-			s.Log.Errorf("ffmpeg retry for file %d: %v", f.ID, err)
+	// start runs ffmpeg and waits for the first bytes before a 200 is
+	// committed to, so its start-up errors can be reported properly and a
+	// failed attempt repeated differently. ok is false once it answered.
+	start := func() (n int, incomplete bool, rerr error, ok bool) {
+		stop()
+		j, err := s.Sess.AttachJob(sess, cfg.MaxTranscodes, !p.VideoCopy, func() (*stream.Job, error) {
+			return stream.StartJob(s.FF.Path, args, p, cfg.FFmpegNice)
+		})
+		if job = j; err != nil {
+			if errors.Is(err, stream.ErrLimit) {
+				writeErr(w, 503, err.Error())
+				return 0, false, nil, false
+			}
+			s.Log.Errorf("ffmpeg start for file %d: %v", f.ID, err)
 			writeErr(w, 500, "ffmpeg could not start; see admin logs")
-			return
+			return 0, false, nil, false
 		}
-		defer s.Sess.DetachJob(sess, job)
-		defer job.Stop()
-		defer job.Stdout.Close()
-		go func(j *stream.Job) {
+		s.Log.Debugf("ffmpeg %s | %s", strings.Join(args.Args, " "), strings.Join(args.Stage2, " "))
+		// Stop ffmpeg as soon as the client goes away.
+		go func() {
 			select {
 			case <-r.Context().Done():
 				j.Stop()
 			case <-j.Done():
 			}
-		}(job)
-		n, rerr = io.ReadAtLeast(job.Stdout, buf[:min(len(buf), 4096)], 1)
+		}()
+		n, incomplete, rerr = stream.ReadHead(j.Stdout, buf[:min(len(buf), 4096)])
+		return n, incomplete, rerr, true
 	}
-	if n == 0 {
+	n, incomplete, rerr, ok := start()
+	// Each retry changes one parameter for good, so there are at most two.
+	for ok && (n == 0 || incomplete) && r.Context().Err() == nil {
+		<-job.Done()
+		tail := strings.TrimSpace(job.StderrTail())
+		if noAudio := incomplete || (len(args.Stage2) > 0 && stream.NoAudioFound(tail)); noAudio && p.Audio >= 0 && !p.Silence {
+			// The audio track ended before this point.
+			s.Log.Infof("no audio from %.0f s on in %s; sending silence", p.Start, filepath.Base(f.Path))
+			p.Silence = true
+		} else if n == 0 && p.HW {
+			s.Log.Warnf("hardware decoding failed for %s (%s); retrying in software", filepath.Base(f.Path), tail)
+			p.HW = false
+		} else {
+			break
+		}
+		args, _ = stream.BuildArgs(cfg, s.FF, f, p)
+		n, incomplete, rerr, ok = start()
+	}
+	if !ok {
+		return
+	}
+	if n == 0 || incomplete {
 		<-job.Done()
 		msg := ffmpegMsg(job.StderrTail(), rerr)
 		if r.Context().Err() == nil {
@@ -748,6 +751,9 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	h.Set("X-Start-Time", strconv.FormatFloat(p.Start, 'f', 3, 64))
+	if p.Silence {
+		h.Set("X-Lex-Silence", "1")
+	}
 	w.WriteHeader(200)
 	flusher, _ := w.(http.Flusher)
 	rc := http.NewResponseController(w)

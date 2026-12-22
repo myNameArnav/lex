@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"lex/internal/fftest"
 	"lex/internal/logx"
 	"lex/internal/store"
 )
@@ -117,10 +118,8 @@ func TestDecideDrawsPGS(t *testing.T) {
 }
 
 // End to end: a PGS track muxed into MKV comes back out as the same .sup.
-func TestServeSup(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("no ffmpeg")
-	}
+func TestServeSup_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	supPath := filepath.Join(dir, "in.sup")
 	if err := os.WriteFile(supPath, testSup(), 0o600); err != nil {
@@ -130,7 +129,7 @@ func TestServeSup(t *testing.T) {
 	out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:d=5", "-copyts", "-i", supPath,
 		"-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "ultrafast", "-c:s", "copy", "-y", mkv).CombinedOutput()
 	if err != nil {
-		t.Skipf("ffmpeg can't mux PGS here: %v %s", err, out)
+		t.Fatalf("ffmpeg can't mux PGS here: %v %s", err, out)
 	}
 	s := NewSubs(filepath.Join(dir, "subs"), "ffmpeg", "ffprobe", logx.New(10, false))
 	os.MkdirAll(filepath.Join(dir, "subs"), 0o700)

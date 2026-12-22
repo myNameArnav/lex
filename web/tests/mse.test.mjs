@@ -538,6 +538,51 @@ test('conversion speed leaves out a paused or background tab', async () => {
   assert.deepEqual(f.engine.stats().convert, { speed: 5, share: 1 });
 });
 
+test('past the audio of a cut-off file, the picture plays to where it ends without reopening the stream', async () => {
+  const f = await tail(1 << 20, [[1098, 1110]]);
+  await f.advance(20000);
+  assert.deepEqual([f.engine.eos, f.eos, f.remuxStarts, f.errors], [true, 1, [1100], []]);
+  f.engine.destroy();
+});
+
+test('a server stream without any audio is asked for again with silence, until the next seek', async () => {
+  const f = await fixture(async () => {
+    let reads = 0;
+    return { ok: true, body: { getReader: () => ({ cancel: async () => {},
+      read: async () => (reads++ ? { done: true } : { value: new Uint8Array(1 << 20), done: false }) }) } };
+  });
+  f.engine.ms = { readyState: 'open', duration: 1200, endOfStream() { this.readyState = 'ended'; f.setRanges([[1098, 1110]]); } };
+  f.video.currentTime = 1100;
+  f.setRanges([]);
+  void f.engine.load(1100, false);
+  await f.advance(10000);
+  assert.deepEqual(f.requests, ['/stream?sid=test&t=1100.000', '/stream?sid=test&t=1100.000&silence=1']);
+  assert.deepEqual([f.engine.eos, f.errors], [true, []]);
+  f.engine.ms.readyState = 'open';
+  f.video.currentTime = 300;
+  void f.engine.load(300, false);
+  await f.flush();
+  assert.equal(f.requests[2], '/stream?sid=test&t=300.000');
+  f.engine.destroy();
+});
+
+test('a transcode the server gave silence ends where its picture does', async () => {
+  for (const silence of ['1', null]) {
+    const f = await fixture(async () => {
+      let reads = 0;
+      return { ok: true, headers: { get: (name) => (name === 'X-Lex-Silence' ? silence : null) }, body: { getReader: () => ({ cancel: async () => {},
+        read: async () => (reads++ ? { done: true } : { value: new Uint8Array([2]), done: false }) }) } };
+    });
+    void f.engine.load(610, false);
+    await f.advance(500);
+    // Buffered to 625 of 1200 s: any other stream is resumed from there.
+    assert.equal(f.engine.eos, silence === '1');
+    await f.advance(500);
+    assert.equal(f.requests.length > 1, silence !== '1');
+    f.engine.destroy();
+  }
+});
+
 test('persistent frame drift after a resume requests a fresh pipeline once', async () => {
   const f = await fixture(hanging);
   const { video, engine } = f;
@@ -582,4 +627,48 @@ test('a seek invalidates pending sync samples from a resumed stream', async () =
   assert.equal(engine.driftSamples, 0);
   assert.deepEqual(f.errors, []);
   engine.destroy();
+});
+
+// One complete stream of n bytes that buffers nothing: the audio ended
+// before where it starts. ended is what the browser shows once the
+// MediaSource has ended.
+async function tail(n, ended) {
+  const f = await fixture(hanging, { remux: () => {
+    let reads = 0;
+    return { read: async () => (reads++ ? { done: true } : { value: new Uint8Array(n), done: false }), cancel: async () => {} };
+  } });
+  f.eos = 0;
+  f.engine.ms = { readyState: 'open', duration: 1200, endOfStream() { f.eos++; this.readyState = 'ended'; f.setRanges(ended); } };
+  const { remove } = f.sb;
+  f.sb.remove = (start, end) => { if (f.engine.ms.readyState === 'ended') { f.engine.ms.readyState = 'open'; f.setRanges([]); } remove(start, end); };
+  f.video.currentTime = 1100;
+  f.setRanges([]);
+  void f.engine.load(1100, false);
+  return f;
+}
+
+test('a seek past the end of the audio plays the rest of the picture at once', async () => {
+  const f = await tail(1 << 20, [[1098, 1200]]);
+  await f.advance(500);
+  assert.equal(f.engine.eos, true);
+  await f.advance(20000);
+  assert.deepEqual([f.eos, f.remuxStarts, f.errors], [1, [1100], []]);
+  f.engine.destroy();
+});
+
+test('a stream that really stopped early is reopened and retried, not taken for the end', async () => {
+  const f = await tail(1 << 20, [[1098, 1100.5]]);
+  await f.advance(500);
+  assert.deepEqual([f.engine.eos, f.engine.ms.readyState], [false, 'open']);
+  await f.advance(20000);
+  assert.equal(f.remuxStarts.length, 3);
+  assert.equal(f.errors.length, 1);
+  f.engine.destroy();
+});
+
+test('a stream of headers alone does not end the MediaSource', async () => {
+  const f = await tail(1000, [[1098, 1200]]);
+  await f.advance(500);
+  assert.equal(f.eos, 0);
+  f.engine.destroy();
 });

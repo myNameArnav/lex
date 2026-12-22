@@ -103,6 +103,16 @@ export class AudioConverter {
   }
 
   async push(bytes) {
+    try {
+      return await this.convert(bytes);
+    } catch (e) {
+      // An MP4 that can't be parsed comes out the same on every retry: it
+      // isn't a lost connection.
+      throw e instanceof DOMException ? e : failure(e.message);
+    }
+  }
+
+  async convert(bytes) {
     this.reader.push(bytes);
     const out = [];
     for (let b; (b = this.reader.next());) {
