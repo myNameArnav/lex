@@ -84,6 +84,7 @@ const INDEX = {
       ['Font', 'typeface fredoka rounded system text headings'],
     ]],
     ['Shows', 'tv series episodes', [
+      ['Hide spoilers', 'unwatched episode titles thumbnails descriptions reveal'],
       ['Show missing episodes', 'missing upcoming unaired gaps next airing episode guide sonarr'],
     ]],
     ['Keyboard', 'shortcuts hotkeys', [
@@ -218,8 +219,8 @@ const INDEX = {
     ['Cached files', 'clear cache remove', []],
   ],
   server: [
-    ['General', '', [['Server name', 'title name branding'], ['Server updates', 'check for updates update server version upgrade'], ['Restart server', 'restart lex reboot']]],
-    ['Playback history', 'stats', [['Keep history for (days)', 'retention delete history stats']]],
+    ['Server preferences', '', [['Server name', 'title name branding'], ['Keep history for (days)', 'playback retention delete history stats']]],
+    ['Server maintenance', '', [['Server updates', 'check for updates update server version upgrade'], ['Restart server', 'restart lex reboot']]],
   ],
   users: [
     ['Users', 'accounts admin role library access reset password delete', []],
@@ -327,7 +328,7 @@ export function findSetting(root, e) {
 export function reveal(root, e, { smooth = true } = {}) {
   const el = findSetting(root, e);
   if (!el) return null;
-  let target = e.label ? [...el.querySelectorAll('input, select, textarea, button')].find((c) => !c.disabled && c.type !== 'hidden' && !c.hidden) : null;
+  let target = e.label ? [...el.querySelectorAll('input, select, textarea, button')].find((c) => !c.disabled && c.type !== 'hidden' && !c.hidden && !c.classList.contains('info-btn') && !c.classList.contains('hidden')) : null;
   if (!target) {
     // A section (or a locked setting): its heading takes focus.
     target = el.querySelector('summary') || el.querySelector('h2') || el;

@@ -302,7 +302,7 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 
 .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch i { position: absolute; inset: 0; background: var(--bg4); border-radius: 22px; transition: all var(--dur-base) var(--ease-out); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.switch i { position: absolute; inset: 0; background: var(--bg4); border-radius: 22px; transition: background-color var(--dur-base) var(--ease-out); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .switch i::before { content: ""; position: absolute; inset: 3px 21px 3px 3px; background: #fff; border-radius: 9px; }
 .switch input:checked + i { background: var(--accent-fill); box-shadow: none; }
 .switch input:checked + i::before { left: 21px; right: 3px; }
@@ -586,29 +586,23 @@ a.az:focus-visible { outline-offset: 0; }
   .grid .card:not(.land) .t { min-height: 2lh; }
 }
 
-/* Phones: Play across the width, the other text buttons sharing the next
-   row, then one row of icon buttons (the ::before is the line break). */
-@media (max-width: 520px) {
-  .actions { gap: 10px 8px; }
-  .actions > .btn.primary { flex: 1 0 100%; }
-  .actions > .btn:not(.icon):not(.primary) { flex: 1 1 0; order: 1; padding: 0 12px; }
-  .actions::before { content: ""; order: 2; flex-basis: 100%; margin-top: -10px; }
-  .actions > .btn.icon { order: 3; }
-}
-
 /* ---------- detail ---------- */
-.hero { position: relative; min-height: 560px; margin-top: calc(-1 * var(--top)); padding-top: var(--top); }
+/* Shared edges for the poster, season list, extras and cast. Keep the
+   backdrop full bleed and give long synopses a separate reading measure. */
+.item-page > :is(.page, .shelf), .item-page .hero-inner { max-width: 1160px; margin-inline: auto; }
+.hero { position: relative; margin-top: calc(-1 * var(--top)); padding-top: var(--top); }
 .hero-bg { position: absolute; inset: 0; overflow: hidden; }
 .hero-bg img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; opacity: 0; transition: opacity var(--dur-quick) var(--ease-out); }
 .hero-bg img.loaded { opacity: .55; }
 .hero-bg img.blur { filter: blur(40px) saturate(1.3); transform: scale(1.2); }
-.hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(var(--bg-rgb),.97) 0%, rgba(var(--bg-rgb),.88) 45%, rgba(var(--bg-rgb),.35) 100%), linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb),0) 45%); }
-.hero-inner { position: relative; display: flex; gap: 36px; padding: 48px 34px 30px; align-items: flex-start; }
-.hero-poster { width: 260px; flex: none; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); aspect-ratio: 2/3; background: var(--bg3); }
-.hero-poster.land { width: 420px; aspect-ratio: 16/9; }
+.hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(var(--bg-rgb),.97) 0%, rgba(var(--bg-rgb),.88) 45%, rgba(var(--bg-rgb),.35) 100%), linear-gradient(to top, var(--bg) 0%, rgba(var(--bg-rgb),0) 82%); }
+.hero-inner { position: relative; display: flex; gap: 40px; padding: 48px 34px 40px; align-items: flex-start; }
+.hero-poster { width: clamp(208px, 23vw, 280px); flex: none; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); aspect-ratio: 2/3; background: var(--bg3); }
+.hero-poster.land { width: min(34vw, 380px); aspect-ratio: 16/9; }
 .hero-poster img { opacity: 0; transition: opacity var(--dur-base) var(--ease-out);; width: 100%; height: 100%; object-fit: cover; }
-.hero-info { flex: 1; min-width: 0; max-width: 860px; }
-.hero-info h1 { font-size: 40px; line-height: 1.1; margin: 4px 0 8px; letter-spacing: -.025em; font-weight: 800; }
+.hero-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hero-info .overview { max-width: 72ch; font-size: 16px; }
+.hero-info h1 { font-size: clamp(32px, 3.4vw, 44px); line-height: 1.1; margin: 0 0 12px; letter-spacing: -.025em; font-weight: 600; text-wrap: balance; }
 .hero-info .kicker { color: var(--accent); font-weight: 700; font-size: 14px; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text2); font-weight: 600; margin-bottom: 10px; align-items: center; }
 /* How the file plays here: the same chip as the rating and resolution, with
@@ -631,16 +625,15 @@ a.az:focus-visible { outline-offset: 0; }
 .facts .rating { display: inline-flex; align-items: center; gap: 4px; }
 .facts .star { display: inline-flex; color: var(--accent); }
 .facts .star svg { width: 14px; height: 14px; }
-.facts .pill-ic { display: inline-flex; align-items: center; gap: 3px; }
-.facts .pill-ic svg { width: 11px; height: 11px; stroke-width: 3; }
 .tagline { font-style: italic; color: var(--text2); margin: 12px 0 6px; }
 .overview { font-size: 15px; line-height: 1.6; color: var(--text-body); margin: 10px 0 16px; max-width: 760px; }
-.genres { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 16px; }
-.genres span, .genres a { background: var(--hover-strong); border-radius: 20px; padding: 3px 12px; font-size: 12.5px; color: var(--text2); }
-.genres a:hover { background: var(--chip-hover); color: var(--text); }
+.genres { display: flex; gap: 4px 16px; flex-wrap: wrap; margin: 8px 0 16px; }
+.genres a { padding-block: 4px; font-size: 14px; color: var(--text2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.genres a:hover, .genres a:focus-visible { color: var(--accent); text-decoration-color: currentColor; }
 .collection-link { margin: -6px 0 16px; color: var(--text2); font-weight: 600; }
 .collection-link a, .plain-link, .compat p a { color: var(--accent); }
 .collection-link a:hover, .plain-link:hover, .compat p a:hover { text-decoration: underline; }
+.title-tools { display: flex; gap: inherit; flex-wrap: wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 10px; }
 .version-pick { gap: 10px; align-items: center; margin: 0 0 10px; max-width: 100%; }
 .version-pick select { min-width: 0; max-width: min(100%, 420px); text-overflow: ellipsis; }
@@ -672,8 +665,20 @@ a.person:focus-visible { outline-offset: 2px; }
 /* Season tabs and the selected season's ⋯ menu: the button keeps its size
    whichever season is picked, so the row never shifts. */
 .season-bar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); margin: 0 0 18px; max-width: 1200px; }
-.season-bar .tabs { flex: 1 1 auto; min-width: 0; border-bottom: none; margin: 0; }
+.season-bar .shelf-scroll { flex: 1 1 0; min-width: 0; }
+.season-bar .tabs { border-bottom: none; margin: 0; scroll-padding-inline: 36px; }
 .season-bar .season-more { flex: none; }
+.season-bar .shelf-arrow { bottom: 0; width: 36px; padding: 0; opacity: 1; background: var(--bg); }
+.season-bar .shelf-arrow:hover { color: var(--accent); }
+.season-bar .shelf-arrow svg { width: 20px; height: 20px; }
+/* Fade before the arrow, keeping the entire button clear of tab text. */
+.season-bar .shelf-scroll:has(.left:not([hidden])) { --fade-left: 36px; }
+.season-bar .shelf-scroll:has(.right:not([hidden])) { --fade-right: 36px; }
+.season-bar .tabs:not(:has(:focus-visible)) {
+  mask-image: linear-gradient(to right, transparent var(--fade-left, 0px), black calc(var(--fade-left, 0px) * 2),
+    black calc(100% - var(--fade-right, 0px) * 2), transparent calc(100% - var(--fade-right, 0px)));
+}
+.season-bar .shelf-scroll:has(.tabs :focus-visible) .shelf-arrow { opacity: 0; pointer-events: none; }
 /* Inside the button: the tab row scrolls, which would clip an outer ring. */
 .tabs button:focus-visible, .tabs a:focus-visible { outline-offset: -3px; border-radius: 6px; }
 .tabs .tab-count { margin-left: 7px; color: var(--text3); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -770,7 +775,6 @@ a.person:focus-visible { outline-offset: 2px; }
   .hero-bg img { -webkit-mask-image: linear-gradient(to right, transparent 30%, rgba(0,0,0,.12) 55%, #000 85%); mask-image: linear-gradient(to right, transparent 30%, rgba(0,0,0,.12) 55%, #000 85%); }
 }
 @media (max-width: 900px) {
-  .hero { min-height: 0; }
   .hero-inner { flex-direction: column; padding: 24px 16px; gap: 20px; }
   .hero-poster { width: 160px; }
   .hero-poster.land { width: 100%; max-width: 560px; }
@@ -780,10 +784,33 @@ a.person:focus-visible { outline-offset: 2px; }
   .episode { grid-template-columns: 140px minmax(0, 1fr) auto; gap: 12px; }
   .episode .side { align-self: start; }
 }
+@media (min-width: 700px) and (max-width: 900px) {
+  .hero-inner { flex-direction: row; gap: 24px; }
+  .hero-poster.land { width: 30%; }
+}
+/* Keep Play above the fold. Short titles and facts sit beside the
+   artwork, while actions and longer text can use the full row. */
+@media (max-width: 699px) {
+  .hero-inner { display: flow-root; padding: 20px 16px 24px; }
+  .hero-bg img.loaded { opacity: .24; }
+  .hero-bg { bottom: auto; height: calc(var(--top) + 280px); }
+  .hero-poster { float: left; width: clamp(92px, 28vw, 144px); margin: 0 16px 16px 0; border-radius: 8px; }
+  .hero-poster.land { float: none; width: 100%; max-width: none; margin-right: 0; }
+  .hero-info h1 { font-size: clamp(22px, 6vw, 28px); margin-bottom: 8px; text-wrap: pretty; }
+  .hero-info .facts { font-size: 13px; gap: 4px 10px; margin-bottom: 8px; }
+  .hero-info .genres { gap: 4px 12px; margin: 0 0 12px; }
+  .hero-info .genres a { font-size: 13px; }
+  .hero-info .collection-link, .hero-info .actions { clear: both; }
+  .hero-info .actions { gap: 8px; margin: 16px 0; }
+  .hero-info .actions > .btn { flex: 1 1 auto; padding-inline: 12px; max-width: 100%; white-space: normal; height: auto; min-height: 46px; }
+  .hero-info .title-tools { flex-basis: 100%; }
+  .hero-info .title-tools .btn { flex: 1 0 44px; }
+  .hero-info .overview { font-size: 15px; }
+}
 /* Landscape phones: art beside the title, so the title and Play are on the first screen. */
 @media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
-  .hero-inner { flex-direction: row; gap: 18px; }
-  .hero-poster { width: 120px; }
+  .hero-inner { display: flex; flex-direction: row; gap: 16px; }
+  .hero-poster { width: 120px; margin: 0; }
   .hero-poster.land { width: 240px; }
 }
 @media (max-width: 520px) {

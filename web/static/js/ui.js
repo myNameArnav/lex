@@ -510,7 +510,7 @@ export async function run(btn, fn, okMsg, { busyLabel } = {}) {
     const res = await fn();
     const ok = typeof okMsg === 'function' ? okMsg(res) : okMsg;
     if (ok) toast(ok, 'ok');
-    if (btn?.isConnected && motionOK()) btn.animate?.([{ scale: '1' }, { scale: '1.035' }, { scale: '1' }], 180);
+    if (btn?.isConnected && !btn.closest?.('.settings') && motionOK()) btn.animate?.([{ scale: '1' }, { scale: '1.035' }, { scale: '1' }], 180);
     return true;
   } catch (e) {
     if (e?.name !== 'AbortError') toast(e?.message || String(e), 'error');
@@ -689,10 +689,38 @@ export function linkPopover(btn, text) {
   text.id ||= `pop-${++popId}`;
   btn.setAttribute('aria-expanded', 'false');
   btn.setAttribute('aria-controls', text.id);
-  btn.addEventListener('click', (e) => {
-    e.preventDefault(); // inside a label, its click would toggle or focus the control
-    text.togglePopover();
-  });
+  // Native activation handles taps, repeated clicks and Escape, including
+  // clicks on an invoker inside a label. Only descriptive help previews.
+  btn.setAttribute('popovertarget', text.id);
+  if (text.getAttribute('role') === 'tooltip') {
+    btn.setAttribute('aria-describedby', text.id);
+    let timer;
+    const cancel = () => clearTimeout(timer);
+    const show = () => {
+      cancel();
+      if (text.isConnected && !text.matches(':popover-open')) text.showPopover();
+    };
+    const leave = () => {
+      cancel();
+      // Allow the pointer to cross the gap to the help text.
+      timer = setTimeout(() => {
+        if (text.isConnected && text.matches(':popover-open') && !btn.matches(':focus-visible')) text.hidePopover();
+      }, 200);
+    };
+    btn.addEventListener('pointerenter', e => {
+      if (e.pointerType !== 'mouse') return;
+      cancel();
+      timer = setTimeout(show, 180);
+    });
+    btn.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') leave(); });
+    text.addEventListener('pointerenter', cancel);
+    text.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') leave(); });
+    btn.addEventListener('click', cancel);
+    btn.addEventListener('focus', () => { if (btn.matches(':focus-visible')) show(); });
+    btn.addEventListener('blur', () => {
+      if (!btn.matches(':hover') && !text.matches(':hover')) leave();
+    });
+  }
   const close = () => text.hidePopover();
   text.addEventListener('toggle', (e) => {
     const open = /** @type {ToggleEvent} */ (e).newState === 'open';

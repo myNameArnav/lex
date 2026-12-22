@@ -1,5 +1,7 @@
 # Contributing
 
+For interface changes, follow the [Lex design and interaction guide](docs/design.md) and its review checklist.
+
 ## Setup
 
 Use Go 1.26.12 or newer (the `go` line in `go.mod`) and FFmpeg/FFprobe for

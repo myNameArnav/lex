@@ -295,3 +295,34 @@ test('fmtLeft shows the time left in whole seconds, adding up to the duration sh
   assert.equal(ui.fmtLeft(3000, 2700), '−0:00');
   assert.equal(ui.fmtLeft(10, 0), '−0:00');
 });
+
+test('setting help previews on mouse hover and keyboard focus, leaving taps to native activation', async () => {
+  const { ui, timers } = await loadUI();
+  const btn = ui.h('button', { type: 'button' });
+  const text = ui.h('span', { role: 'tooltip', popover: 'auto' });
+  let open = false, keyboard = false;
+  text.matches = selector => selector === ':popover-open' && open;
+  text.showPopover = () => { open = true; };
+  text.hidePopover = () => { open = false; };
+  btn.matches = selector => selector === ':focus-visible' && keyboard;
+  ui.linkPopover(btn, text);
+  assert.equal(btn.getAttribute('popovertarget'), text.id);
+  assert.equal(btn.getAttribute('aria-describedby'), text.id);
+  btn.listeners.pointerenter({ pointerType: 'touch' });
+  btn.listeners.focus();
+  assert.equal(timers.length, 0);
+  assert.equal(open, false);
+  btn.listeners.pointerenter({ pointerType: 'mouse' });
+  timers.shift().fn();
+  assert.equal(open, true);
+  btn.listeners.pointerleave({ pointerType: 'mouse' });
+  timers.shift().fn();
+  assert.equal(open, false);
+  keyboard = true;
+  btn.listeners.focus();
+  assert.equal(open, true);
+  keyboard = false;
+  btn.listeners.blur();
+  timers.shift().fn();
+  assert.equal(open, false);
+});

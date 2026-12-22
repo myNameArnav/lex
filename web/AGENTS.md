@@ -1,0 +1,1 @@
+For UI changes, read [the Lex design and interaction guide](../docs/design.md). Check defaults, scope, discovery from the feature, keyboard and touch behavior, and loading and error states. Describe what you verified in the PR.

@@ -313,13 +313,8 @@ export async function loadLibraries() {
 }
 
 // ---------- shell ----------
-// Up to tablet width the box is too narrow for the long placeholder.
-const narrow = matchMedia('(max-width: 900px)');
 // Shows q in the header's search box (the search page keeps the two in step).
 export function setSearchBox(q) { if (searchInput && searchInput.value.trim() !== q) searchInput.value = q; }
-const searchPlaceholder = () => { if (searchInput) searchInput.placeholder = narrow.matches ? 'Search' : 'Search movies & shows'; };
-narrow.addEventListener('change', searchPlaceholder);
-
 function renderShell() {
   clear(app);
   navLinks = new Map();
@@ -331,7 +326,7 @@ function renderShell() {
     if (q) goSearch(q);
     else if (onSearch()) leaveSearch();
   }, 300);
-  searchInput = h('input', { type: 'search', 'aria-label': 'Search movies & shows', 'aria-keyshortcuts': 'Control+K Meta+K /', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search', oninput: typed, onkeydown: (e) => {
+  searchInput = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search movies & shows', 'aria-keyshortcuts': 'Control+K Meta+K /', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search', oninput: typed, onkeydown: (e) => {
     if (e.key === 'Escape') {
       typed.cancel();
       e.target.value = '';
@@ -345,7 +340,6 @@ function renderShell() {
       if (matchMedia('(pointer: coarse)').matches) e.target.blur();
     }
   } });
-  searchPlaceholder();
   myListBtn = h('a', { class: 'btn icon ghost mylist-btn', href: '#/mylist', title: 'My list', 'aria-label': 'My list', html: icons.bookmark });
   const avatarBtn = h('button', { class: 'avatar', title: state.me.name, 'aria-label': `Account menu (${state.me.name})`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => userMenu(e.currentTarget) }, state.me.name.slice(0, 1).toUpperCase());
   const top = h('header', { class: 'topbar' },

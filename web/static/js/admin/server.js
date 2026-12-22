@@ -100,49 +100,55 @@ export function arrPage() {
   });
 }
 
-function restartRow() {
-  const btn = h('button', { class: 'btn sm danger', type: 'button' }, 'Restart…');
-  btn.onclick = async () => {
+// Checking, installing and restarting share one lock. Only the server can
+// tell us that an install started elsewhere is finished.
+function serverActions() {
+  const status = h('span', { class: 'help', role: 'status' }, 'Loading version…');
+  const check = h('button', { type: 'button', class: 'btn' }, 'Check for updates');
+  const install = h('button', { type: 'button', class: 'btn primary hidden' }, 'Update server…');
+  const restart = h('button', { type: 'button', class: 'btn' }, 'Restart…');
+  let target = '';
+  let running = false;
+  const lock = (busy) => {
+    check.disabled = busy;
+    install.disabled = restart.disabled = busy || running;
+  };
+  const action = async (button, busyLabel, request) => {
+    await run(button, async () => {
+      lock(true);
+      await request();
+    }, null, { busyLabel });
+    lock(false);
+  };
+  restart.onclick = async () => {
     if (!await confirmDialog('Restarting Lex stops playback for everyone and interrupts background jobs.', 'Restart', true, 'Restart server?')) return;
-    await run(btn, async () => {
+    await action(restart, 'Restarting…', async () => {
       await api('/api/admin/restart', { method: 'POST', body: {} });
       const deadline = Date.now() + 60000;
       while (Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 1000));
         try {
-          if ((await api('/api/admin/restart', { timeout: 3000 })).ready) return;
+          if ((await api('/api/admin/restart', { timeout: 3000 })).ready) { toast('Lex restarted', 'ok'); return; }
         } catch { /* The listener is offline during restart. */ }
       }
       throw new Error('Could not confirm the restart. Check the Lex server logs.');
-    }, 'Lex restarted', { busyLabel: 'Restarting…' });
+    });
   };
-  return h('div', { class: 'toggle-row' },
-    h('div', { class: 'lbl' }, h('b', null, 'Restart server'),
-      h('span', { class: 'help' }, 'Stops playback for everyone and interrupts background jobs.')),
-    btn);
-}
-
-function updateRow(restart) {
-  const status = h('span', { class: 'help', role: 'status' });
-  const check = h('button', { type: 'button', class: 'btn sm' }, 'Check for updates');
-  const install = h('button', { type: 'button', class: 'btn sm primary hidden' }, 'Update server…');
-  let target = '';
   const refresh = async () => {
     const u = await api('/api/admin/update', { timeout: 5000 });
     target = u.latest;
-    restart.disabled = check.disabled = u.running;
-    install.classList.toggle('hidden', !u.available || u.running || u.mode !== 'enabled');
-    if (u.running) status.textContent = `Installing ${target}… Lex will restart.`;
-    else if (u.failed) status.textContent = `Update failed. Running ${u.current}. Check the host’s Lex update logs.`;
-    else if (!u.available) status.textContent = u.latest ? `Up to date · ${u.current}` : `Installed ${u.current}`;
+    running = u.running;
+    install.classList.toggle('hidden', !u.available || running || u.mode !== 'enabled');
+    if (running) status.textContent = `Installing ${target}… Lex will restart.`;
+    else if (u.failed) status.textContent = `Update failed. Running ${u.current}. Check the server’s update logs.`;
+    else if (!u.available) status.textContent = u.latest ? `Lex ${u.current} is up to date.` : `Installed version ${u.current}`;
     else {
-      status.textContent = `Installed ${u.current} · ${target} available. `;
+      status.textContent = `Lex ${target} is available. You have ${u.current}. `;
       if (u.mode === 'manual') status.append('Update the container image or replace the manual installation. ',
         h('a', { href: 'https://github.com/myNameArnav/lex/releases/latest', target: '_blank', rel: 'noopener' }, 'View release'));
     }
-    if (!u.running && (u.mode === 'managed' || u.mode === 'disabled')) {
-      status.append(h('br'), u.mode === 'disabled' ? 'Web updates are disabled on this host.' : 'Web updates need one-time setup.',
-        ' Run ', h('code', null, 'sudo lex update --enable-web'), ' on the server, then check again.');
+    if (!running && (u.mode === 'managed' || u.mode === 'disabled')) {
+      status.append(h('br'), u.mode === 'disabled' ? 'Web updates are disabled. To enable them, run ' : 'To enable web updates, run ', h('code', null, 'sudo lex update --enable-web'), ' on the server.');
     }
     return u;
   };
@@ -150,46 +156,58 @@ function updateRow(restart) {
     const deadline = Date.now() + 21 * 60 * 1000;
     while (Date.now() < deadline && status.isConnected) {
       await new Promise(resolve => setTimeout(resolve, 3000));
+      if (!status.isConnected) return;
       try {
         const u = await refresh();
-        if (u.running) continue;
-        if (u.current === tag) status.textContent = `Updated to ${tag}. Reload to use the new interface.`;
-        else if (!u.failed) status.textContent = `Still running ${u.current}. Check the server logs.`;
+        if (running) continue;
+        if (u.current === tag) {
+          status.textContent = `Updated to ${tag}. `;
+          status.append(h('button', { type: 'button', class: 'plain-link', onclick: () => location.reload() }, 'Reload Lex'));
+        } else if (!u.failed) status.textContent = `Still running ${u.current}. Check the server logs.`;
         return;
       } catch { /* The listener is offline during restart. */ }
     }
-    status.textContent = 'Could not confirm the update. Reload to check the server version.';
+    status.textContent = 'Could not confirm the update. Check for updates again.';
   };
-  check.onclick = () => run(check, async () => {
-    install.classList.add('hidden');
+  const load = async () => {
+    const u = await refresh();
+    if (running) await follow(u.latest);
+  };
+  check.onclick = () => action(check, 'Checking…', async () => {
     await api('/api/admin/update/check', { method: 'POST', body: {} });
-    await refresh();
-  }, null, { busyLabel: 'Checking…' });
+    await load();
+  });
   install.onclick = async () => {
     const tag = target;
-    if (!await confirmDialog(`Install Lex ${tag}? Back up your data first. Restarting interrupts playback and background jobs.`, 'Update server', false, 'Update server?')) return;
-    await run(install, async () => {
+    if (!await confirmDialog('Back up your data first. Lex will restart and interrupt playback and background jobs.', 'Update server', false, `Install Lex ${tag}?`)) return;
+    await action(install, 'Installing…', async () => {
       await api('/api/admin/update', { method: 'POST', body: { tag } });
-      restart.disabled = check.disabled = true;
+      running = true;
       install.classList.add('hidden');
       status.textContent = `Installing ${tag}… Lex will restart.`;
       await follow(tag);
     });
   };
-  refresh().then(u => { if (u.running) return follow(u.latest); }).catch(() => { status.textContent = 'Could not load the installed version.'; });
-  return h('div', { class: 'toggle-row wrap' },
-    h('div', { class: 'lbl' }, h('b', null, 'Server updates'), status),
-    h('div', { class: 'row wrap' }, check, install));
+  lock(true);
+  load().catch(() => { status.textContent = 'Could not load the installed version.'; }).finally(() => lock(false));
+  return h('div', { class: 'form-section server-actions' }, h('h2', null, 'Server maintenance'),
+    h('div', { class: 'toggle-row' },
+      h('div', { class: 'lbl' }, h('b', null, 'Server updates'), status),
+      h('div', { class: 'row wrap' }, check, install)),
+    h('div', { class: 'toggle-row' },
+      h('div', { class: 'lbl' }, h('b', null, 'Restart server'),
+        h('span', { class: 'help' }, 'Interrupts playback for everyone.')),
+      restart));
 }
 
-export function generalSection() {
-  const restart = restartRow();
-  return configForm(({ num, text }) => [
-    h('div', { class: 'form-section' }, h('h2', null, 'General'),
-      field('Server name', text('serverName')), updateRow(restart.querySelector('button')), restart),
-    h('div', { class: 'form-section' }, h('h2', null, 'Playback history'),
-      field('Keep history for (days)', num('historyRetentionDays', { min: 0, max: 36500 }), '0 keeps it forever. Older plays are deleted hourly, and the Playback dashboard only covers what is kept.')),
+export async function generalSection() {
+  const form = await configForm(({ num, text }) => [
+    h('div', { class: 'form-section' }, h('h2', null, 'Server preferences'),
+      field('Server name', text('serverName')),
+      field('Keep history for (days)', num('historyRetentionDays', { min: 0, max: 36500 }),
+        h('span', { class: 'help' }, 'Use 0 to keep all plays. Lex deletes older plays hourly.'))),
   ]);
+  return h('div', { class: 'form general-settings' }, form, serverActions());
 }
 
 export function networkSection() {

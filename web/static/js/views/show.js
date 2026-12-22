@@ -6,7 +6,7 @@ import { api, img, backdropURL } from '../api.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { seasonMenuItems, seasonConfirm } from '../season.js';
 import { replaceHash, play, refreshSoft } from '../app.js';
-import { progressBar } from './cards.js';
+import { progressBar, scroller } from './cards.js';
 import { linesButton } from './lines.js';
 import { ink, settle } from '../motion.js';
 import { prefs } from '../prefs.js';
@@ -39,7 +39,8 @@ function heroActions(d) {
     btns.push(h('button', { class: 'btn primary lg', dataset: { focusKey: `show-play-${it.id}` }, onclick: () => play(next.id, done ? 0 : null) }, h('span', { html: icons.play }), lbl));
     if (it.childCount > 1) btns.push(h('button', { class: 'btn lg', title: 'Play episodes in random order', dataset: { focusKey: `show-shuffle-${it.id}` }, onclick: (e) => playShuffle(it, e.currentTarget) }, h('span', { html: icons.shuffle }), 'Shuffle'));
   }
-  btns.push(trailerButton(it, d.extras), watchedButton(it), favButton(it), watchlistButton(it), linesButton(it), moreButton(it, d));
+  btns.push(trailerButton(it, d.extras),
+    h('div', { class: 'title-tools' }, watchedButton(it), favButton(it), watchlistButton(it), linesButton(it), moreButton(it, d)));
   // A placeholder title ("Episode 1") would only repeat the button.
   const upNext = !done && !protectedEpisode(next) && next?.title && !/^Episode \d+$/.test(next.title);
   return h('div', { class: 'hero-cta' }, h('div', { class: 'actions' }, btns), upNext ? h('p', { class: 'muted small' }, `Up next: ${next.title}`) : null);
@@ -204,7 +205,9 @@ export async function showView(ctx, d) {
   missingP.then(() => {
     if (!ctx.isCurrent() || !missing.length) return;
     const text = missingSummary(missing, today);
-    summary.textContent = text;
+    summary.replaceChildren(text, ' ', h('a', {
+      class: 'plain-link', href: '#/settings/interface?field=Show%20missing%20episodes',
+    }, 'Episode display settings'));
     summary.hidden = !text;
     const regular = () => [.../** @type {HTMLCollectionOf<HTMLElement>} */ (tabs.children)].filter((b) => +b.dataset.season > 0);
     for (const n of absentSeasons(missing, seasons.map((s) => s.season))) {
@@ -224,9 +227,9 @@ export async function showView(ctx, d) {
     cta = updated;
     redraw();
   });
-  const page = h('div', null, hero(it, poster, info),
+  const page = h('div', { class: 'item-page' }, hero(it, poster, info),
     h('div', { class: 'page', style: { paddingTop: 0 } }, h('h2', { class: 'sr-only' }, 'Episodes'),
-      h('div', { class: 'season-bar' }, tabs, more, protection), summary, list),
+      h('div', { class: 'season-bar' }, scroller(tabs), more, protection), summary, list),
     extrasRow(it, d.extras), castRow(it));
   if (active) await showSeason(active);
   // Many seasons: bring the selected tab into view once the page is laid out.

@@ -72,7 +72,6 @@ const prefSetter = (k, conv = (x) => x) => async (v) => {
 
 function devicePage(...sections) {
   return h('div', { class: 'form' },
-    h('p', { class: 'help', style: { margin: 0 } }, 'Languages, subtitle style, autoplay and skip settings sync across devices. Other settings stay in this browser for your account.'),
     sections,
     h('div', null, h('button', { class: 'btn', dataset: { focusKey: 'prefs-reset' }, onclick: resetPrefs }, 'Reset preferences')));
 }
@@ -138,7 +137,8 @@ export function interfacePrefsSection() {
         field('Theme', select(p.theme, [['system', 'Same as the system'], ['dark', 'Dark'], ['light', 'Light']], (v) => { set('theme')(v); applyTheme(v); }), 'For this device. The player is always dark.'),
         field('Font', select(p.font, [['headings', 'Fredoka for titles'], ['all', 'Fredoka everywhere'], ['system', 'System font']], (v) => { set('font')(v); applyFont(v); }), 'For this device.'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Shows'),
-      toggleRow('Show missing episodes', 'Show pages list the episodes the show’s metadata provider knows of that aren’t in the library, and ones still to air.', p.showMissing, set('showMissing'))),
+      toggleRow('Hide spoilers', 'Hide details for unwatched episodes on all your devices.', p.hideSpoilers, set('hideSpoilers')),
+      toggleRow('Show missing episodes', 'Include upcoming and missing episodes in this browser.', p.showMissing, set('showMissing'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Keyboard'),
       toggleRow('Single-key shortcuts', 'p, /, ? and g-then-key. Ctrl/⌘ K and the player keys always work.', p.shortcuts, set('shortcuts'))));
 }

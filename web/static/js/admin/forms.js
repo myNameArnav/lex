@@ -6,11 +6,8 @@ import { h, icons, toast, toggle, $, run, linkPopover } from '../ui.js';
 import { api } from '../api.js';
 import { state, setLeaveGuard, renderNav } from '../app.js';
 
-// A setting's description sits behind an ⓘ button beside its name, so a
-// page reads as a list of settings rather than paragraphs. The button opens
-// the text as a popover floating under it, so opening it never moves the
-// page. The text stays in the DOM, so it is still the control's description
-// for screen readers.
+// Keep the description in the DOM for assistive technology. Hover, keyboard
+// focus and touch all use the same popover without moving the controls.
 let infoId = 0;
 
 export function infoPair(name, help, tag = 'div') {
