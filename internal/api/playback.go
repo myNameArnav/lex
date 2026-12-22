@@ -691,7 +691,11 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 	// committed to, so its start-up errors can be reported properly and a
 	// failed attempt repeated differently. ok is false once it answered.
 	start := func() (n int, incomplete bool, rerr error, ok bool) {
-		stop()
+		if job != nil {
+			// AttachJob stops it and waits for its transcode slot, which
+			// the retry needs: don't detach it here.
+			job.Stdout.Close()
+		}
 		j, err := s.Sess.AttachJob(sess, cfg.MaxTranscodes, !p.VideoCopy, func() (*stream.Job, error) {
 			return stream.StartJob(s.FF.Path, args, p, cfg.FFmpegNice)
 		})
