@@ -81,11 +81,33 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 	} else {
 		state("")
 	}
+	type pkt struct {
+		op   byte
+		body []byte
+	}
+	in := make(chan pkt)
+	gone := make(chan struct{})
+	defer close(gone)
+	go func() {
+		defer close(in)
+		for {
+			op, body := readPacket(c)
+			if op == 0 {
+				return
+			}
+			select {
+			case in <- pkt{op, body}:
+			case <-gone:
+				return
+			}
+		}
+	}()
 	for num := uint32(1); ; num++ {
-		op, body := readPacket(c)
-		if op == 0 {
+		x, ok := <-in
+		if !ok {
 			return
 		}
+		op, body := x.op, x.body
 		if op == 12 {
 			put(packet(13, nil))
 		}
@@ -97,16 +119,34 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 		switch p.Uint8(0) {
 		case 1: // Load
 			item := m.Table(1)
-			if tv.Ask != nil && !<-tv.Ask {
-				send(23, flat.Table{uint8(7), num})
-				return
+			load := num
+			for asking := tv.Ask != nil; asking; {
+				select {
+				case x, ok := <-in:
+					if !ok {
+						return
+					}
+					num++
+					if x.op == 20 && flat.Decode(x.body).Uint8(0) == 8 {
+						tv.mu.Lock()
+						tv.withdrawn = true
+						tv.mu.Unlock()
+						return
+					}
+				case ok := <-tv.Ask:
+					if !ok {
+						send(23, flat.Table{uint8(7), load})
+						return
+					}
+					asking = false
+				}
 			}
 			tv.mu.Lock()
-			loadNum = num
+			loadNum = load
 			tv.mu.Unlock()
 			names = nil
 			if why := tv.load(Load{URL: item.String(1), Mime: item.String(0), Title: item.String(6), Start: float64(item.Uint64(2)) / 1e6, Tracks: []int{0}}); why != "" {
-				send(23, flat.Table{uint8(5), num})
+				send(23, flat.Table{uint8(5), load})
 				continue
 			}
 			send(4, flat.Table{uint8(1)})
@@ -148,6 +188,13 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			send(13, flat.Table{list})
 		}
 	}
+}
+
+// Withdrawn reports whether a sender took back a Load the TV asked about.
+func (tv *TV) Withdrawn() bool {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.withdrawn
 }
 
 // Subtitles returns the addresses of the subtitle files the TV was sent.

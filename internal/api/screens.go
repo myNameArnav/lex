@@ -369,7 +369,10 @@ func (p *screenPlay) end(give bool) {
 		p.mu.Unlock()
 		close(p.quit)
 		if asking {
-			conn.Close() // nobody has to answer any more
+			// Nobody has to answer any more. A player may keep asking when
+			// a sender only hangs up.
+			conn.Stop()
+			conn.Close()
 		}
 	})
 	select {

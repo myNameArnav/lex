@@ -322,4 +322,14 @@ func TestScreenNotAllowed(t *testing.T) {
 		v, _ := playingNow(t, h, token)
 		return v.State == "failed" && v.Error == "Den didn't allow it"
 	})
+
+	// Stopping it takes the question off the TV, without waiting for it.
+	adminRequest(t, h, token, "POST", "/api/screens/tv1/play", playBody(itemID, ""))
+	eventually(t, "waiting again", func() bool { v, _ := playingNow(t, h, token); return v.State == "waiting" })
+	at := time.Now()
+	adminRequest(t, h, token, "POST", "/api/screens/tv1/control", `{"action":"stop"}`)
+	if d := time.Since(at); d > 2*time.Second {
+		t.Errorf("stopping took %v", d)
+	}
+	eventually(t, "the question withdrawn", tv.Withdrawn)
 }

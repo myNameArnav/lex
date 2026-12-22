@@ -41,15 +41,16 @@ type TV struct {
 	// App is what the TV shows before anything is played.
 	App string
 
-	mu     sync.Mutex
-	conns  map[net.Conn]func(op string)
-	loads  []Load
-	state  string // "", playing, paused
-	pos    float64
-	media  int
-	ours   bool // the media player is on screen
-	tracks []int
-	subs   []string
+	mu        sync.Mutex
+	conns     map[net.Conn]func(op string)
+	loads     []Load
+	state     string // "", playing, paused
+	pos       float64
+	media     int
+	ours      bool // the media player is on screen
+	tracks    []int
+	subs      []string
+	withdrawn bool
 }
 
 func start(t testing.TB, ln net.Listener, tv *TV, serve func(net.Conn)) *TV {
