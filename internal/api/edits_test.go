@@ -89,7 +89,7 @@ func TestEditDetails(t *testing.T) {
 
 	// Artwork upload: re-encoded into the image cache, huge ones scaled down.
 	var pic bytes.Buffer
-	if err := png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 2000, 4000))); err != nil {
+	if err := png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 600, 4000))); err != nil {
 		t.Fatal(err)
 	}
 	poster := fmt.Sprintf("/api/items/%d/image/poster", movie.ID)
@@ -121,7 +121,7 @@ func TestEditDetails(t *testing.T) {
 	}
 	cfg, format, err := image.DecodeConfig(f)
 	f.Close()
-	if err != nil || format != "jpeg" || cfg.Width != 1500 || cfg.Height != 3000 {
+	if err != nil || format != "jpeg" || cfg.Width != 450 || cfg.Height != 3000 {
 		t.Fatalf("stored poster: %s %dx%d %v", format, cfg.Width, cfg.Height, err)
 	}
 	if s.imageRef(it, "poster") != it.Poster {
