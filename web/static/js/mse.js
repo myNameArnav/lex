@@ -26,6 +26,8 @@ const APPEND_BATCH_BYTES = 1 << 20;
 // an IDR only at 0:00, so a seek into one never plays and would read the
 // whole file.
 const DISCARD_BYTES = 32 << 20;
+// A complete stream of at least this much carried media, not only headers.
+const TAIL_BYTES = 16 << 10;
 
 // m:ss or h:mm:ss, for log lines.
 export const clock = (t) => {
@@ -401,7 +403,25 @@ export class MseEngine {
     const end = this.bufferedEnd();
     if (this.duration && end >= this.duration - 2) this.finish(gen);
     // Otherwise the stream stopped early; tick() resumes it when needed.
-    else this.stopped(gen);
+    else if (!this.finishTail()) this.stopped(gen);
+  }
+
+  // The audio can end before the picture (under the credits). Only what
+  // both tracks have counts as buffered, so a stream from past the audio's
+  // end buffers nothing, however much video it brings. Ending the
+  // MediaSource stretches the shorter track to the end. If that doesn't
+  // cover the rest of the file, the stream did stop early: reopen.
+  finishTail() {
+    if (this.streamBuffered || this.streamBytes < TAIL_BYTES || !this.duration) return false;
+    if (this.sb.updating || this.ms.readyState !== 'open') return false;
+    try { this.ms.endOfStream(); } catch { return false; }
+    if (this.ahead() > 0 && this.bufferedEnd() >= this.duration - 2) {
+      this.eos = true;
+      return true;
+    }
+    // remove() reopens it, and past the end there's nothing to remove.
+    try { this.sb.remove(this.ms.duration, Infinity); } catch {}
+    return false;
   }
 
   // A stream stopped before the end. If it added nothing past where it

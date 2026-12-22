@@ -552,3 +552,47 @@ test('a seek invalidates pending sync samples from a resumed stream', async () =
   assert.deepEqual(f.errors, []);
   engine.destroy();
 });
+
+// One complete stream of n bytes that buffers nothing: the audio ended
+// before where it starts. ended is what the browser shows once the
+// MediaSource has ended.
+async function tail(n, ended) {
+  const f = await fixture(hanging, { remux: () => {
+    let reads = 0;
+    return { read: async () => (reads++ ? { done: true } : { value: new Uint8Array(n), done: false }), cancel: async () => {} };
+  } });
+  f.eos = 0;
+  f.engine.ms = { readyState: 'open', duration: 1200, endOfStream() { f.eos++; this.readyState = 'ended'; f.setRanges(ended); } };
+  const { remove } = f.sb;
+  f.sb.remove = (start, end) => { if (f.engine.ms.readyState === 'ended') { f.engine.ms.readyState = 'open'; f.setRanges([]); } remove(start, end); };
+  f.video.currentTime = 1100;
+  f.setRanges([]);
+  void f.engine.load(1100, false);
+  return f;
+}
+
+test('a seek past the end of the audio plays the rest of the picture at once', async () => {
+  const f = await tail(1 << 20, [[1098, 1200]]);
+  await f.advance(500);
+  assert.equal(f.engine.eos, true);
+  await f.advance(20000);
+  assert.deepEqual([f.eos, f.remuxStarts, f.errors], [1, [1100], []]);
+  f.engine.destroy();
+});
+
+test('a stream that really stopped early is reopened and retried, not taken for the end', async () => {
+  const f = await tail(1 << 20, [[1098, 1110]]);
+  await f.advance(500);
+  assert.deepEqual([f.engine.eos, f.engine.ms.readyState], [false, 'open']);
+  await f.advance(20000);
+  assert.equal(f.remuxStarts.length, 3);
+  assert.equal(f.errors.length, 1);
+  f.engine.destroy();
+});
+
+test('a stream of headers alone does not end the MediaSource', async () => {
+  const f = await tail(1000, [[1098, 1200]]);
+  await f.advance(500);
+  assert.equal(f.eos, 0);
+  f.engine.destroy();
+});
