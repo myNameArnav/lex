@@ -235,6 +235,8 @@ func (k *castConn) Resume() error { return k.command(msg{"type": "PLAY"}) }
 func (k *castConn) Seek(t float64) error {
 	return k.command(msg{"type": "SEEK", "currentTime": t})
 }
+func (k *castConn) Subtitles() bool { return true }
+
 func (k *castConn) SetTrack(id int) error {
 	return k.command(msg{"type": "EDIT_TRACKS_INFO", "activeTrackIds": activeTracks(id)})
 }

@@ -1,6 +1,9 @@
 package screens_test
 
 import (
+	"errors"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -8,10 +11,19 @@ import (
 	"lex/internal/screens/screenstest"
 )
 
+const fcast4 = "fcast4" // screens.FCast with a key
+
+func device(kind string, tv *screenstest.TV) screens.Device {
+	if kind == fcast4 {
+		kind = screens.FCast
+	}
+	return screens.Device{Kind: kind, Addr: tv.Addr, Key: tv.Key}
+}
+
 func dial(t *testing.T, kind string, tv *screenstest.TV) (screens.Conn, chan screens.Status) {
 	t.Helper()
 	ch := make(chan screens.Status, 100)
-	c, err := screens.Dial(screens.Device{Kind: kind, Addr: tv.Addr}, func(st screens.Status) { ch <- st })
+	c, err := screens.Dial(device(kind, tv), func(st screens.Status) { ch <- st })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +50,7 @@ func until(t *testing.T, ch chan screens.Status, state screens.State) screens.St
 	}
 }
 
-var kinds = map[string]func(testing.TB) *screenstest.TV{screens.Cast: screenstest.NewCast, screens.FCast: screenstest.NewFCast}
+var kinds = map[string]func(testing.TB) *screenstest.TV{screens.Cast: screenstest.NewCast, screens.FCast: screenstest.NewFCast, fcast4: screenstest.NewFCast4}
 
 func each(t *testing.T, f func(t *testing.T, kind string, tv *screenstest.TV)) {
 	for kind, start := range kinds {
@@ -155,12 +167,85 @@ func TestBusy(t *testing.T) {
 			t.Errorf("idle TV is showing %q", b)
 		}
 	})
-	for kind, want := range map[string]string{screens.Cast: "YouTube", screens.FCast: "another video"} {
+	for kind, want := range map[string]string{screens.Cast: "YouTube", screens.FCast: "another video", fcast4: "another video"} {
 		tv := kinds[kind](t)
 		tv.App = "YouTube"
 		c, _ := dial(t, kind, tv)
 		if b := c.Busy(); b != want {
 			t.Errorf("%s: %q, want %q", kind, b, want)
 		}
+	}
+}
+
+func TestFCast4Key(t *testing.T) {
+	t.Parallel()
+	tv, other := screenstest.NewFCast4(t), screenstest.NewFCast4(t)
+	d := device(fcast4, tv)
+	d.Key = other.Key
+	if c, err := screens.Dial(d, func(screens.Status) {}); err == nil {
+		c.Close()
+		t.Error("connected to a TV with another key")
+	}
+	// A TV that announced v4 isn't talked to in the clear.
+	d = device(screens.FCast, screenstest.NewFCast(t))
+	d.Key = tv.Key
+	if c, err := screens.Dial(d, func(screens.Status) {}); err == nil {
+		c.Close()
+		t.Error("went back to v3")
+	}
+}
+
+func TestFCast4Allow(t *testing.T) {
+	t.Parallel()
+	tv := screenstest.NewFCast4(t)
+	tv.Ask = make(chan bool)
+	for _, allow := range []bool{true, false} {
+		c, ch := dial(t, fcast4, tv)
+		res := make(chan error, 1)
+		go func() { res <- c.Load(screens.Media{URL: "a"}) }()
+		until(t, ch, screens.Waiting)
+		tv.Ask <- allow
+		if err := <-res; allow && err != nil || !allow && !errors.Is(err, screens.ErrNotAllowed) {
+			t.Errorf("allowed %v: %v", allow, err)
+		}
+		c.Close()
+	}
+}
+
+func TestFCast4Subtitles(t *testing.T) {
+	t.Parallel()
+	tv := screenstest.NewFCast4(t)
+	c, ch := dial(t, fcast4, tv)
+	if !c.Subtitles() {
+		t.Fatal("no subtitles")
+	}
+	shows := func(what string, files int, want ...int) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			_, _, got := tv.Now()
+			if slices.Equal(got, want) && len(tv.Subtitles()) == files {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s: shows %v with %d files, want %v with %d", what, got, len(tv.Subtitles()), want, files)
+			}
+		}
+	}
+	m := screens.Media{URL: "a", Duration: 100, Tracks: []screens.Track{{ID: 1, URL: "one", Name: "English"}, {ID: 4, URL: "two", Name: "English"}}}
+	if err := c.Load(m); err != nil {
+		t.Fatal(err)
+	}
+	until(t, ch, screens.Playing)
+	shows("the file's own is turned off", 0)
+	for _, x := range []struct{ id, files, want int }{{4, 1, 1}, {1, 2, 2}, {4, 2, 1}} {
+		if err := c.SetTrack(x.id); err != nil {
+			t.Fatal(err)
+		}
+		shows("track "+strconv.Itoa(x.id), x.files, x.want)
+		// The list of tracks comes just before.
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := c.SetTrack(9); err == nil {
+		t.Error("showed a track that isn't there")
 	}
 }

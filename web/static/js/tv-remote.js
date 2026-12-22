@@ -219,11 +219,11 @@ function bar(first, owner) {
   const paint = (v) => {
     p = v;
     at = performance.now();
-    const failed = p.state === 'failed', ready = !failed && p.state !== 'starting';
+    const failed = p.state === 'failed', ready = !failed && p.state !== 'starting' && p.state !== 'waiting';
     title.textContent = [p.title, p.subtitle].filter(Boolean).join(' · ') || 'Starting…';
     title.href = `#${location.hash.startsWith('#/pocket') ? '/pocket' : ''}/item/${p.itemId}`;
     const on = p.screen.name;
-    const say = failed ? p.error : { starting: `Starting on ${on}…`, buffering: `Buffering on ${on}`, paused: `Paused on ${on}` }[p.state] || `Playing on ${on}`;
+    const say = failed ? p.error : { starting: `Starting on ${on}…`, waiting: `Waiting for ${on}. If it asks, allow Lex.`, buffering: `Buffering on ${on}`, paused: `Paused on ${on}` }[p.state] || `Playing on ${on}`;
     if (status.textContent !== say) status.textContent = say;
     el.classList.toggle('failed', failed);
     for (const b of [toggle, back, fwd, cc, range]) b.disabled = !ready;

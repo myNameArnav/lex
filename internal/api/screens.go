@@ -107,7 +107,8 @@ type screenPlayView struct {
 	ItemID   int64          `json:"itemId"`
 	Title    string         `json:"title"`
 	Subtitle string         `json:"subtitle"`
-	// State is starting, playing, paused, buffering or failed (see Error).
+	// State is starting, waiting (the TV may be asking whether to allow
+	// this), playing, paused, buffering or failed (see Error).
 	State    string  `json:"state"`
 	Error    string  `json:"error,omitempty"`
 	Position float64 `json:"position"`
@@ -189,10 +190,14 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := screens.Dial(p.dev, p.push)
 	if err != nil {
-		// It may have a new address since the last search.
-		s.screens.mu.Lock()
-		s.screens.foundAt = time.Time{}
-		s.screens.mu.Unlock()
+		// It may have a new address or key since the last search.
+		list = s.findScreens(true)
+		if i = slices.IndexFunc(list, is); i >= 0 && list[i] != p.dev {
+			p.dev = list[i]
+			conn, err = screens.Dial(p.dev, p.push)
+		}
+	}
+	if err != nil {
 		s.Log.Warnf("tv: %s: %v", p.dev.Name, err)
 		writeErr(w, 502, "couldn't connect to "+p.dev.Name)
 		return
@@ -305,7 +310,7 @@ type screenPlay struct {
 	err     string
 	pos     float64
 	posAt   time.Time
-	stopped bool // an admin stopped it
+	stopped bool // an admin stopped it, or the TV didn't allow it
 	reload  bool // play again from here: subtitles have to be burned in
 	alone   int  // episodes since anyone used the remote
 }
@@ -313,7 +318,18 @@ type screenPlay struct {
 // push takes a report from the TV; it doesn't block.
 func (p *screenPlay) push(st screens.Status) {
 	p.mu.Lock()
-	p.reports = append(p.reports, st)
+	// Nobody reads the reports until the title plays.
+	switch {
+	case st.State == screens.Waiting:
+		if p.state == "starting" && len(p.reports) == 0 {
+			p.state = "waiting"
+		}
+	case p.state == "waiting":
+		p.state = "starting"
+		fallthrough
+	default:
+		p.reports = append(p.reports, st)
+	}
 	p.mu.Unlock()
 	p.wake()
 }
@@ -349,8 +365,12 @@ func (p *screenPlay) end(give bool) {
 	p.once.Do(func() {
 		p.mu.Lock()
 		p.give = give
+		asking, conn := p.state == "waiting", p.conn
 		p.mu.Unlock()
 		close(p.quit)
+		if asking {
+			conn.Close() // nobody has to answer any more
+		}
 	})
 	select {
 	case <-p.done:
@@ -566,13 +586,14 @@ func (p *screenPlay) playTitle() screens.Status {
 	first := screenTry{stereo: limits.Stereo > 0, h264: limits.H264 > 0}
 	// Players on the TV itself (FCast) get the original file: they decode
 	// most of what a TV can. A failure there says nothing about Cast.
-	direct := p.dev.Kind == screens.FCast
+	original := p.dev.Kind == screens.FCast
 	try := first
 	retried := false
 	for {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
 		}
+		direct := original && !p.imageSubtitle()
 		cur, err := p.open(try, direct)
 		if err != nil {
 			return screens.Status{State: screens.Failed, Reason: err.Error()}
@@ -615,7 +636,7 @@ func (p *screenPlay) playTitle() screens.Status {
 		} else if direct {
 			// Its own word for what it can't play is all there is: send
 			// what every player takes.
-			direct, try = false, screenTry{stereo: true, h264: true, server: true}
+			original, try = false, screenTry{stereo: true, h264: true, server: true}
 		} else {
 			video := ""
 			if v := cur.file.Info.Video(); v != nil {
@@ -630,6 +651,28 @@ func (p *screenPlay) playTitle() screens.Status {
 		p.setLocked("starting", p.req.Start)
 		p.mu.Unlock()
 	}
+}
+
+// imageSubtitle reports whether the subtitles chosen are pictures, which
+// can't be sent to a TV as a file: they become part of the video.
+func (p *screenPlay) imageSubtitle() bool {
+	p.mu.Lock()
+	req := p.req
+	p.mu.Unlock()
+	if req.Subtitle < 0 || !p.connection().Subtitles() {
+		return false
+	}
+	files, err := p.s.St.ItemFiles(req.ItemID)
+	if err != nil || len(files) == 0 {
+		return false
+	}
+	f := files[0]
+	for _, x := range files {
+		if x.ID == req.FileID {
+			f = x
+		}
+	}
+	return f.Info != nil && slices.ContainsFunc(p.s.subtitleStreams(f), func(t store.Stream) bool { return t.Index == req.Subtitle && !t.TextSub })
 }
 
 // open plans p.req for the TV and opens the play session.
@@ -651,7 +694,7 @@ func (p *screenPlay) open(try screenTry, direct bool) (*openedPlan, error) {
 	req.FileID, req.Start, req.Audio, req.Subtitle = r.FileID, r.Start, -1, r.Subtitle
 	req.AudioLang, req.VoiceBoost, req.Mode = r.AudioLang, r.VoiceBoost, "auto"
 	if direct {
-		// The player shows the file's own subtitles.
+		// Subtitles are sent beside the file, if the player takes any.
 		req.Mode, req.Subtitle, req.Caps = "direct", -1, stream.Caps{}
 	} else {
 		req.Cast = &castReq{Profile: "uhd", Stereo: try.stereo}
@@ -675,11 +718,12 @@ func (p *screenPlay) open(try screenTry, direct bool) (*openedPlan, error) {
 	if it := cur.item; r.HideSpoilers && it.Kind == "episode" && (it.UserData == nil || !it.UserData.Played) {
 		cur.subtitle, _, _ = strings.Cut(cur.subtitle, " · ")
 	}
+	subs := p.connection().Subtitles()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.cur = cur
 	p.tracks = nil
-	if !direct && p.dev.Kind == screens.Cast {
+	if subs {
 		p.tracks = s.subtitleStreams(cur.file)
 	}
 	p.reports = nil
@@ -745,6 +789,10 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 	if err := conn.Load(p.media(cur, conn.LocalIP())); err != nil {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
+		}
+		if errors.Is(err, screens.ErrNotAllowed) {
+			p.stopped = true // another format won't change the answer
+			err = errors.New(p.dev.Name + " didn't allow it")
 		}
 		return screens.Status{State: screens.Failed, Position: start, Reason: err.Error()}
 	}

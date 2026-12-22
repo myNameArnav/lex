@@ -211,6 +211,9 @@ func parseAnswer(b []byte, host string) []Device {
 			d.Name, d.Model = r.txt["fn"], r.txt["md"]
 			key = cmp.Or(r.txt["id"], inst)
 		}
+		if fp := r.txt["fp"]; svc.kind == FCast && parseKey(fp) != nil {
+			d.Key = fp
+		}
 		d.Name = clean(d.Name)
 		d.Model = clean(d.Model)
 		sum := sha256.Sum256([]byte(key))

@@ -72,7 +72,9 @@ Two kinds of TV are found:
   remembers what worked for that TV for two months.
 - **FCast**: an [open protocol](https://fcast.org) for player apps on Android
   TV and others. The player gets the original file, so nothing is converted
-  unless it fails. Subtitles are chosen on the TV.
+  unless it fails. Players that speak version 4 get an encrypted connection
+  and can switch subtitles from the remote. They may ask on the TV before the
+  first play. With older ones, subtitles are chosen on the TV.
 
 Settings → Network says who can use it: admins (the default), everyone or
 nobody. If the TV shows another app, Lex asks before replacing it. People see

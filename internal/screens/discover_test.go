@@ -51,6 +51,7 @@ func TestParseAnswer(t *testing.T) {
 		rr(castInst, typeTXT, txt("id=abc123", "fn=Living Room\x07 TV", "md=Chromecast")),
 		rr(encodeName("_fcast", "_tcp", "local"), typePTR, fcInst),
 		rr(fcInst, typeSRV, srv),
+		rr(fcInst, typeTXT, txt("v=4", "fp=QvrqvvBvKimMvIvJElsiQeiviSXvefqpiZYVxKXZOWc=")),
 		rr(encodeName("other", "_http", "_tcp", "local"), typeTXT, txt("fn=Printer")),
 	)
 	got := map[string]Device{}
@@ -60,7 +61,7 @@ func TestParseAnswer(t *testing.T) {
 	if d := got[Cast]; d.Name != "Living Room TV" || d.Model != "Chromecast" || d.Addr != "192.0.2.7:8009" || !strings.HasPrefix(d.ID, "cast-") {
 		t.Errorf("cast = %+v", d)
 	}
-	if d := got[FCast]; d.Name != "Den 2.0 TV" || d.Addr != "192.0.2.7:8080" || !strings.HasPrefix(d.ID, "fcast-") {
+	if d := got[FCast]; d.Name != "Den 2.0 TV" || d.Addr != "192.0.2.7:8080" || !strings.HasPrefix(d.ID, "fcast-") || d.Key != "QvrqvvBvKimMvIvJElsiQeiviSXvefqpiZYVxKXZOWc=" {
 		t.Errorf("fcast = %+v", d)
 	}
 	if len(got) != 2 {

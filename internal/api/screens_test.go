@@ -14,17 +14,22 @@ import (
 	"lex/internal/stream"
 )
 
+const fcast4 = "fcast4" // screens.FCast with a key
+
 // screenServer is castServer with a TV found on the network.
 func screenServer(t *testing.T, kind string) (s *Server, h http.Handler, token string, itemID int64, tv *screenstest.TV) {
 	t.Helper()
 	s, h, token, itemID, _, _ = castServer(t)
 	s.ListenAddr = ":8420"
-	if kind == screens.FCast {
+	switch kind {
+	case screens.FCast:
 		tv = screenstest.NewFCast(t)
-	} else {
+	case fcast4:
+		tv, kind = screenstest.NewFCast4(t), screens.FCast
+	default:
 		tv = screenstest.NewCast(t)
 	}
-	s.screens.found = []screens.Device{{ID: "tv1", Name: "Den", Kind: kind, Addr: tv.Addr}}
+	s.screens.found = []screens.Device{{ID: "tv1", Name: "Den", Kind: kind, Addr: tv.Addr, Key: tv.Key}}
 	s.screens.foundAt = time.Now()
 	t.Cleanup(s.StopScreens)
 	return
@@ -55,7 +60,7 @@ func playBody(itemID int64, extra string) string {
 }
 
 func TestPlayOnScreen(t *testing.T) {
-	for _, kind := range []string{screens.Cast, screens.FCast} {
+	for _, kind := range []string{screens.Cast, screens.FCast, fcast4} {
 		t.Run(kind, func(t *testing.T) {
 			s, h, token, itemID, tv := screenServer(t, kind)
 			if w := adminRequest(t, h, token, "GET", "/api/screens", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"Den"`) {
@@ -277,4 +282,44 @@ func TestScreenTryOrder(t *testing.T) {
 			t.Errorf("try %d = %+v", i, got[i])
 		}
 	}
+}
+
+// Text subtitles go to an FCast v4 TV beside the original file; pictures
+// have to become part of the video.
+func TestScreenFCast4Subtitles(t *testing.T) {
+	s, h, token, _, tv := screenServer(t, fcast4)
+	ep := surroundEpisodes(t, s, 1)[0]
+	files, _ := s.St.ItemFiles(ep)
+	info := *files[0].Info
+	info.Streams = append(info.Streams, store.Stream{Index: 2, Type: "subtitle", Codec: "subrip", Language: "eng", TextSub: true},
+		store.Stream{Index: 3, Type: "subtitle", Codec: "hdmv_pgs_subtitle", Language: "eng"})
+	if err := s.St.SaveProbe(files[0].ID, &info, ""); err != nil {
+		t.Fatal(err)
+	}
+	w := adminRequest(t, h, token, "POST", "/api/screens/tv1/play", `{"itemId":`+itoa(ep)+`,"subtitle":2}`)
+	if w.Code != 200 {
+		t.Fatalf("play: %d %s", w.Code, w.Body)
+	}
+	eventually(t, "the subtitles", func() bool { return len(tv.Subtitles()) == 1 })
+	if l, sub := tv.Loads()[0], tv.Subtitles()[0]; !strings.Contains(l.URL, "/direct") || !strings.Contains(sub, "/subs/2.vtt?sid=") {
+		t.Errorf("load %+v, subtitles %s", l, sub)
+	}
+	eventually(t, "playing", func() bool { v, _ := playingNow(t, h, token); return v.State == "playing" && len(v.Tracks) == 2 })
+	adminRequest(t, h, token, "POST", "/api/screens/tv1/control", `{"action":"subtitle","value":3}`)
+	eventually(t, "a converted stream", func() bool { return len(tv.Loads()) == 2 && !strings.Contains(tv.Loads()[1].URL, "/direct") })
+	eventually(t, "playing again", func() bool { v, _ := playingNow(t, h, token); return v.State == "playing" })
+	adminRequest(t, h, token, "POST", "/api/screens/tv1/control", `{"action":"subtitle","value":-1}`)
+	eventually(t, "the original again", func() bool { return len(tv.Loads()) == 3 && strings.Contains(tv.Loads()[2].URL, "/direct") })
+}
+
+func TestScreenNotAllowed(t *testing.T) {
+	_, h, token, itemID, tv := screenServer(t, fcast4)
+	tv.Ask = make(chan bool)
+	adminRequest(t, h, token, "POST", "/api/screens/tv1/play", playBody(itemID, ""))
+	eventually(t, "waiting", func() bool { v, _ := playingNow(t, h, token); return v.State == "waiting" })
+	tv.Ask <- false
+	eventually(t, "the refusal", func() bool {
+		v, _ := playingNow(t, h, token)
+		return v.State == "failed" && v.Error == "Den didn't allow it"
+	})
 }

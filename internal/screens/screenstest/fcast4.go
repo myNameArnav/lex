@@ -1,0 +1,158 @@
+package screenstest
+
+import (
+	"crypto/tls"
+	"encoding/binary"
+	"io"
+	"net"
+	"sync"
+	"testing"
+
+	"lex/internal/flat"
+)
+
+// NewFCast4 starts an FCast v4 receiver. Its file has a subtitle track of
+// its own, numbered 0; ones it is sent follow.
+func NewFCast4(t testing.TB) *TV {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, key := certificate(t)
+	tv := &TV{Key: key}
+	conf := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
+	return start(t, ln, tv, func(c net.Conn) { tv.fcast4(c, conf) })
+}
+
+func packet(op byte, body []byte) []byte {
+	return append(append(binary.LittleEndian.AppendUint32(nil, uint32(len(body)+1)), op), body...)
+}
+
+func readPacket(c net.Conn) (byte, []byte) {
+	var n uint32
+	if binary.Read(c, binary.LittleEndian, &n) != nil || n < 1 || n > 512<<10 {
+		return 0, nil
+	}
+	b := make([]byte, n)
+	if _, err := io.ReadFull(c, b); err != nil {
+		return 0, nil
+	}
+	return b[0], b[1:]
+}
+
+func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
+	raw.Write(packet(11, []byte(`{"version":4}`)))
+	if op, _ := readPacket(raw); op != 11 {
+		raw.Close()
+		return
+	}
+	c := tls.Server(raw, conf)
+	var wmu sync.Mutex
+	put := func(b []byte) {
+		wmu.Lock()
+		defer wmu.Unlock()
+		c.Write(b)
+	}
+	send := func(typ uint8, body flat.Table) { put(packet(20, flat.Encode(flat.Table{typ, body}))) }
+	seconds := func(s float64) uint64 { return uint64(s * 1e6) }
+	state := func(op string) {
+		st, pos, _ := tv.Now()
+		send(2, flat.Table{seconds(pos), seconds(100)})
+		n := map[string]uint8{"": 0, "playing": 2, "paused": 3}[st]
+		if op == "finished" {
+			n = 4
+		}
+		send(4, flat.Table{n})
+	}
+	loadNum := uint32(0)
+	defer tv.join(raw, func(op string) {
+		state(op) // FCast's own player goes idle before it says why
+		if op == "error" {
+			tv.mu.Lock()
+			n := loadNum
+			tv.mu.Unlock()
+			send(23, flat.Table{uint8(12), n})
+		}
+	})()
+	var names []string
+	send(7, flat.Table{flat.Table{"Test TV"}, flat.Table{flat.Table{nil, nil, nil, nil, nil, nil, nil, true}}})
+	if tv.App != "" {
+		send(4, flat.Table{uint8(2)})
+	} else {
+		state("")
+	}
+	for num := uint32(1); ; num++ {
+		op, body := readPacket(c)
+		if op == 0 {
+			return
+		}
+		if op == 12 {
+			put(packet(13, nil))
+		}
+		if op != 20 {
+			continue
+		}
+		p := flat.Decode(body)
+		m := p.Table(1)
+		switch p.Uint8(0) {
+		case 1: // Load
+			item := m.Table(1)
+			if tv.Ask != nil && !<-tv.Ask {
+				send(23, flat.Table{uint8(7), num})
+				return
+			}
+			tv.mu.Lock()
+			loadNum = num
+			tv.mu.Unlock()
+			names = nil
+			if why := tv.load(Load{URL: item.String(1), Mime: item.String(0), Title: item.String(6), Start: float64(item.Uint64(2)) / 1e6, Tracks: []int{0}}); why != "" {
+				send(23, flat.Table{uint8(5), num})
+				continue
+			}
+			send(4, flat.Table{uint8(1)})
+			state("")
+		case 2, 4, 8: // ProgressChanged, PlaybackStateChanged, StopPlayback
+			tv.mu.Lock()
+			switch {
+			case p.Uint8(0) == 2:
+				tv.pos = float64(m.Uint64(0)) / 1e6
+			case p.Uint8(0) == 8:
+				tv.state = ""
+			default:
+				tv.state = map[uint8]string{2: "playing", 3: "paused"}[m.Uint8(0)]
+			}
+			tv.mu.Unlock()
+			if p.Uint8(0) != 8 {
+				state("")
+			}
+		case 14: // ChangeTrack
+			tv.mu.Lock()
+			tv.tracks = nil
+			if m.Has(0) {
+				tv.tracks = []int{int(m.Uint32(0))}
+			}
+			tv.mu.Unlock()
+		case 16: // AddSubtitleSource
+			names = append(names, m.String(2))
+			tv.mu.Lock()
+			tv.subs = append(tv.subs, m.String(0))
+			tv.tracks = []int{len(names)}
+			tv.mu.Unlock()
+			sub := func(id uint32, name string) flat.Table {
+				return flat.Table{id, "und", name, uint8(3), flat.Table{}}
+			}
+			list := []flat.Table{sub(0, "")}
+			for i, n := range names {
+				list = append(list, sub(uint32(i+1), n))
+			}
+			send(13, flat.Table{list})
+		}
+	}
+}
+
+// Subtitles returns the addresses of the subtitle files the TV was sent.
+func (tv *TV) Subtitles() []string {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return append([]string(nil), tv.subs...)
+}
