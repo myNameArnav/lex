@@ -13,6 +13,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"lex/internal/fftest"
 	"lex/internal/store"
 )
 
@@ -91,12 +92,8 @@ func TestSilenceReplacesTheAudioTrack(t *testing.T) {
 // The hardware encoder's two stages, with libx264 for the first: past the
 // end of the audio the MPEG-TS between them has none to identify, for a
 // complete file too, whether the audio is copied or converted.
-func TestHardwareEncodeSilence(t *testing.T) {
-	for _, bin := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skip(bin + " not installed")
-		}
-	}
+func TestHardwareEncodeSilence_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.mkv")
 	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=20", "-f", "lavfi", "-i", "sine=d=4:sample_rate=48000",

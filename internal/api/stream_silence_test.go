@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"lex/internal/cache"
+	"lex/internal/fftest"
 	"lex/internal/store"
 	"lex/internal/stream"
 )
@@ -51,12 +52,8 @@ func streamServerQuery(t *testing.T, ffmpeg, file string, duration float64, vide
 // A cut-off MKV has no index to find an earlier audio packet with, so from
 // past the end of its (E-)AC-3 track ffmpeg writes a moov without a size
 // and exits 0 (#384). The picture is served with silence instead.
-func TestStreamPastTheEndOfDolbyAudio(t *testing.T) {
-	for _, bin := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skip(bin + " not installed")
-		}
-	}
+func TestStreamPastTheEndOfDolbyAudio_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	full, cut := filepath.Join(dir, "full.mkv"), filepath.Join(dir, "cut.mkv")
 	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=30", "-f", "lavfi", "-i", "sine=d=5:sample_rate=48000",
