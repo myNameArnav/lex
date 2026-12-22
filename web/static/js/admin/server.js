@@ -144,8 +144,10 @@ function serverActions() {
     else if (!u.available) status.textContent = u.latest ? `Lex ${u.current} is up to date.` : `Installed version ${u.current}`;
     else {
       status.textContent = `Lex ${target} is available. You have ${u.current}. `;
-      if (u.mode === 'manual') status.append('Update the container image or replace the manual installation. ',
+      if (u.mode === 'manual') status.append('Replace the installed files to update. ',
         h('a', { href: 'https://github.com/myNameArnav/lex/releases/latest', target: '_blank', rel: 'noopener' }, 'View release'));
+      else if (u.mode === 'container') status.append('Pull the new image on the server, or ',
+        h('a', { href: 'https://github.com/myNameArnav/lex/blob/main/docs/install.md#update-a-container-from-settings', target: '_blank', rel: 'noopener' }, 'set up updates from this page'), '.');
     }
     if (!running && (u.mode === 'managed' || u.mode === 'disabled')) {
       status.append(h('br'), u.mode === 'disabled' ? 'Web updates are disabled. To enable them, run ' : 'To enable web updates, run ', h('code', null, 'sudo lex update --enable-web'), ' on the server.');

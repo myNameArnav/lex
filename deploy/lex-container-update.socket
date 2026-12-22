@@ -1,0 +1,17 @@
+# Lets the Lex container ask the host to install a newer release.
+[Unit]
+Description=Lex container update requests
+
+[Socket]
+# A directory outside /run, so the container's bind mount always has a source.
+ListenStream=/var/lib/lex-update/update.sock
+DirectoryMode=0755
+# The container's user (User= in lex.container).
+SocketUser=1000
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
