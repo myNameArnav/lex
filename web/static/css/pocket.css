@@ -88,3 +88,5 @@
 .pk-protected .pk-row { border: none; padding-bottom: 0; }
 .pk-protected .reveal-details { margin: 0 0 0 116px; }
 .pk-play .reveal-details { margin-top: 12px; }
+.pk-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); font-weight: 600; cursor: pointer; }
+.pk-setting .muted { display: block; font-weight: 400; }

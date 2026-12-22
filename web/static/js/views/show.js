@@ -1,4 +1,4 @@
-import { protectedEpisode, spoilerControl, revealButton, episodeArt } from '../spoilers.js';
+import { protectedEpisode, revealButton, episodeArt } from '../spoilers.js';
 // A show's page: seasons, episodes, and the show's actions (shuffle, resume).
 
 import { h, clear, icons, fmtDuration, toast, spinner, lazyImg, popupMenu, modal, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural } from '../ui.js';
@@ -118,9 +118,7 @@ export async function showView(ctx, d) {
   };
   const wanted = +ctx.query.get('season');
   let active = seasons.find((s) => s.id === wanted) || (next && seasons.find((s) => s.id === next.parentId)) || seasons.find((s) => s.season > 0) || seasons[0];
-  let redraw = () => {};
   const renderEpisodes = (s, eps) => {
-    redraw = () => renderEpisodes(s, eps);
     clear(list).append(
       ...mergeSeason(eps, missing, s.season).map((r) => 'e' in r ? episodeRow(r.e, (played) => episodeChanged(s, played), backdrop) : missingRow(r.m, today)));
   };
@@ -135,10 +133,7 @@ export async function showView(ctx, d) {
     refetchShow(0);
     // Redraw the checks and progress bars in place (no spinner, no jump).
     if (active !== s) return;
-    if (!played && prefs.get('hideSpoilers')) {
-      redraw = () => {};
-      list.replaceChildren(spinner());
-    }
+    if (!played && prefs.get('hideSpoilers')) list.replaceChildren(spinner());
     let eps;
     try { eps = await api(`/api/items/${s.id}/children`); } catch { return; }
     if (active !== s || !ctx.isCurrent()) return;
@@ -221,15 +216,9 @@ export async function showView(ctx, d) {
     }
     if (active) ink(tabs, `seasons-${it.id}`, { shape: 'line' });
   });
-  const protection = spoilerControl(() => {
-    const updated = heroActions(d);
-    cta.replaceWith(updated);
-    cta = updated;
-    redraw();
-  });
   const page = h('div', { class: 'item-page' }, hero(it, poster, info),
     h('div', { class: 'page', style: { paddingTop: 0 } }, h('h2', { class: 'sr-only' }, 'Episodes'),
-      h('div', { class: 'season-bar' }, scroller(tabs), more, protection), summary, list),
+      h('div', { class: 'season-bar' }, scroller(tabs), more), summary, list),
     extrasRow(it, d.extras), castRow(it));
   if (active) await showSeason(active);
   // Many seasons: bring the selected tab into view once the page is laid out.

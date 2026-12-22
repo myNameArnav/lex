@@ -1,5 +1,5 @@
 import { prefs } from './prefs.js';
-import { h, fmtEpisode, fmtProgram, toggle, icons, lazyImg } from './ui.js';
+import { h, fmtEpisode, fmtProgram, icons, lazyImg } from './ui.js';
 
 // Only a positive watched flag is enough. Queue entries and guide results
 // may have no user data, and a resume position isn't a completed episode.
@@ -19,15 +19,6 @@ export function streamName(it, name) {
 
 export function programLabel(it) {
   return protectedEpisode(it) ? [it.showTitle, fmtEpisode(it)].filter(Boolean).join(' · ') : fmtProgram(it);
-}
-
-export function spoilerControl(redraw) {
-  return h('label', { class: 'spoiler-control' },
-    h('span', null, 'Hide spoilers', h('span', { class: 'small muted' }, ' · All shows on this account')),
-    toggle(prefs.get('hideSpoilers'), checked => {
-      prefs.set('hideSpoilers', checked);
-      redraw();
-    }, 'Hide spoilers for all shows on your account'));
 }
 
 // The caller replaces only its own rendering. Never change a cached item,

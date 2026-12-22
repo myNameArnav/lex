@@ -567,17 +567,24 @@ export function emptyState({ title, text, actions = [], alert = false, level = '
 
 // The open popup menu: { anchor, close(restoreFocus) }.
 let activeMenu = null;
-export function closePopupMenu() { activeMenu?.close(false); }
+// closePopupMenu closes it; with within, only if its button is in there.
+/** @param {Element | null} [within] */
+export function closePopupMenu(within) {
+  if (!within || within.contains(activeMenu?.anchor)) activeMenu?.close(false);
+}
 
 // popupMenu opens a menu for anchor (a button). items: { label, icon?,
 // onClick } | '-' (separator) | { note } (dim text). Opening it again from
 // the same anchor closes it. Arrow keys, Home/End and Escape work as in a
 // native menu; it closes on outside clicks, navigation, resize and when the
 // page scroll moves the anchor. onClick may be async: a rejection toasts.
+// A SwitchItem turns something on or off and leaves the menu open, so its
+// effect on the page behind shows.
+/** @typedef {{ label: string, icon: string, on: boolean, onToggle: (on: boolean) => void }} SwitchItem */
 /**
  * @typedef {{ label?: string, icon?: string, onClick?: () => any, note?: string } | '-'} PopupItem
  * @param {HTMLElement} anchor
- * @param {PopupItem[]} items
+ * @param {(PopupItem | SwitchItem)[]} items
  */
 export function popupMenu(anchor, items) {
   if (activeMenu) {
@@ -588,6 +595,7 @@ export function popupMenu(anchor, items) {
   const buttons = [];
   const menu = h('div', { class: 'menu popup', role: 'menu', style: { position: 'fixed' } }, items.map((it) => {
     if (it === '-') return h('hr', { role: 'separator' });
+    if ('onToggle' in it) { buttons.push(switchItem(it)); return buttons.at(-1); }
     if (it.note) return h('div', { class: 'menu-note', role: 'none' }, it.note);
     const b = h('button', { type: 'button', role: 'menuitem', tabindex: '-1', onclick: () => {
       close(true);
@@ -658,6 +666,16 @@ export function popupMenu(anchor, items) {
   anchor.setAttribute('aria-expanded', 'true');
   buttons[0]?.focus({ preventScroll: true });
   return menu;
+}
+
+/** @param {SwitchItem} it */
+function switchItem(it) {
+  const b = h('button', { type: 'button', role: 'menuitemcheckbox', tabindex: '-1', 'aria-checked': String(it.on), onclick: () => {
+    const on = b.getAttribute('aria-checked') !== 'true';
+    b.setAttribute('aria-checked', String(on));
+    it.onToggle(on);
+  } }, h('span', { html: icons[it.icon] }), it.label, h('span', { class: 'switch', 'aria-hidden': 'true' }, h('i')));
+  return b;
 }
 
 // spinner: a loading state. Its note (empty on screen at first) sits under
@@ -812,6 +830,7 @@ export const icons = {
   chevL: svg('<path d="m15 18-6-6 6-6"/>'),
   chevR: svg('<path d="m9 18 6-6-6-6"/>'),
   eye: svg('<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg('<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'),
   globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
   link: svg('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
   drive: svg('<rect x="2" y="13" width="20" height="8" rx="2"/><path d="M5 13 7.5 4h9L19 13"/><path d="M6 17h.01M10 17h.01"/>'),

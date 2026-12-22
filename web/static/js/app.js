@@ -445,12 +445,17 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); inst
 window.addEventListener('appinstalled', () => { installPrompt = null; });
 
 function userMenu(anchor) {
-  /** @type {import('./ui.js').PopupItem[]} */
+  /** @type {(import('./ui.js').PopupItem | import('./ui.js').SwitchItem)[]} */
   const items = [
     { label: 'Watchlist', icon: 'bookmark', onClick: () => { location.hash = '#/watchlist'; } },
     { label: 'Favorites', icon: 'heart', onClick: () => { location.hash = '#/favorites'; } },
     { label: 'Playlists', icon: 'listPlus', onClick: () => { location.hash = '#/playlists'; } },
     '-',
+    { label: 'Hide spoilers', icon: 'eyeOff', on: prefs.get('hideSpoilers'), onToggle: (on) => {
+      prefs.set('hideSpoilers', on);
+      // Not over a form with unsaved edits: a refresh would drop them.
+      if (!leaveGuard?.()) refreshSoft();
+    } },
     { label: 'Settings', icon: 'gear', onClick: () => { location.hash = '#/settings'; } },
   ];
   if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
@@ -533,7 +538,8 @@ export function replaceHash(hash) {
 // { y, shelves, loaded } (or null) so a view can load enough to reach it.
 export async function route({ soft = false, refreshed = null } = {}) {
   if (!state.me) return;
-  closePopupMenu();
+  // A refresh in place leaves the top bar and its menu alone.
+  closePopupMenu(soft ? mainEl : null);
   if (!soft && leaveGuard?.()) {
     if (guarding) return;
     const back = lastHash;

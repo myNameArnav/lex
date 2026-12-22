@@ -1,10 +1,11 @@
-import { episodeArt, protectedEpisode, spoilerControl, revealButton, episodeLabel, streamName } from '../spoilers.js';
+import { episodeArt, protectedEpisode, revealButton, episodeLabel, streamName } from '../spoilers.js';
 // Pocket: a phone view that only picks what to play. Playing hands a signed
 // link for the original file to a media player app (mpv, VLC, ...), which
 // decodes everything itself: no transcoding, remuxing or browser player.
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, datedEpisode, fmtAirDate, timeLeft, plural, debounce } from '../ui.js';
+import { prefs } from '../prefs.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, datedEpisode, fmtAirDate, timeLeft, toggle, plural, debounce } from '../ui.js';
 import { connectionButton } from '../connection.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
 import { transition } from '../motion.js';
@@ -176,6 +177,9 @@ async function homeView() {
     ...home.rows.filter((r) => r.id.startsWith('lib-')).map((r) => section(r.title.replace('Recently Added in ', 'New in '), r.items.filter(Boolean).slice(0, 8))),
   ].filter(Boolean));
   if (out.childElementCount === 2) out.append(emptyState({ level: 'h2', title: 'Nothing here yet', text: 'Add a library in the full app.' }));
+  else out.append(h('label', { class: 'pk-setting' },
+    h('span', null, 'Hide spoilers', h('span', { class: 'muted small' }, 'Unwatched episodes of every show')),
+    toggle(prefs.get('hideSpoilers'), (on) => { prefs.set('hideSpoilers', on); rememberPosition(); render(); }, 'Hide spoilers')));
   return out;
 }
 
@@ -274,7 +278,7 @@ async function showView(d, token) {
   return h('div', null,
     h('div', { class: 'pk-head' }, backLink('#/pocket'), h('h1', null, show.title)),
     show.overview ? h('p', { class: 'pk-overview' }, show.overview) : null,
-    list.length > 1 ? tabs : null, spoilerControl(redraw), eps);
+    list.length > 1 ? tabs : null, eps);
 }
 
 // ---------- play ----------
