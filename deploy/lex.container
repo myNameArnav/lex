@@ -46,6 +46,9 @@ AddDevice=-/dev/media3
 Volume=/run/udev:/run/udev:ro
 Volume=/srv/media:/media:ro
 Volume=/var/lib/lex:/data
+# Optional: updates from Settings. Set up lex-container-update.socket first
+# (docs/install.md), then uncomment.
+# Volume=/var/lib/lex-update:/run/lex-update:ro
 Environment=LEX_DATA=/data
 Environment=LEX_ADDR=127.0.0.1:8420
 Environment=TZ=Etc/UTC

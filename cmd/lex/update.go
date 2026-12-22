@@ -142,7 +142,32 @@ func downloadUpdate(dir, target, current, tag string, get fetchFunc, key []byte)
 
 const updateSocket = "/run/lex-update.sock"
 
+// The host's update socket, bind-mounted into a container by lex.container.
+const containerUpdateSocket = "/run/lex-update/update.sock"
+
+func isSocket(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode()&os.ModeSocket != 0
+}
+
+// containerMode reports how a container updates, or "" outside one. Podman
+// and Docker each leave a marker file.
+func containerMode(root string) string {
+	for _, marker := range []string{"/run/.containerenv", "/.dockerenv"} {
+		if _, err := os.Stat(root + marker); err == nil {
+			if isSocket(root + containerUpdateSocket) {
+				return "enabled"
+			}
+			return "container"
+		}
+	}
+	return ""
+}
+
 func updateMode() string {
+	if mode := containerMode(""); mode != "" {
+		return mode
+	}
 	exe, err := os.Executable()
 	current, resolveErr := filepath.EvalSymlinks("/opt/lex/current/lex")
 	if err != nil || resolveErr != nil || exe != current {
@@ -154,13 +179,16 @@ func updateMode() string {
 	if _, err := os.Stat("/opt/lex/web-updates-disabled"); err == nil {
 		return "disabled"
 	}
-	if info, err := os.Stat(updateSocket); err == nil && info.Mode()&os.ModeSocket != 0 {
+	if isSocket(updateSocket) {
 		return "enabled"
 	}
 	return "managed"
 }
 
 func requestUpdate(tag string) error {
+	if containerMode("") != "" {
+		return sendUpdate(containerUpdateSocket, tag)
+	}
 	return sendUpdate(updateSocket, tag)
 }
 

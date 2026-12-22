@@ -1,0 +1,9 @@
+[Unit]
+Description=Install a Lex container release
+
+[Service]
+ExecStart=/usr/local/libexec/lex-container-update
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=20min

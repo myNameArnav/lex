@@ -1,0 +1,45 @@
+#!/bin/bash
+# Install the Lex release requested on stdin, for rootful Podman with Quadlet.
+# lex-container-update.socket runs this as root when an administrator chooses
+# Update server. The request is only a version: the image, the container and
+# the service are fixed here, and older versions are refused.
+set -euo pipefail
+image=ghcr.io/mynamearnav/lex
+die() { echo "$*" >&2; exit 1; }
+
+tag=$(head -c 65)
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Invalid update request"
+want=${tag#v}
+
+[[ $(podman container inspect --format '{{.ImageName}}' lex) == "$image:latest" ]] ||
+    die "The lex container does not run $image:latest. Leaving it untouched."
+old=$(podman container inspect --format '{{.Image}}' lex)
+label='{{index .Config.Labels "org.opencontainers.image.version"}}'
+have=$(podman image inspect --format "$label" "$old")
+[[ $have != "$want" && $(printf '%s\n' "$have" "$want" | sort -V | tail -n 1) == "$want" ]] ||
+    die "Lex $want is not newer than $have"
+
+wait_ready() {
+    for _ in {1..45}; do
+        if podman exec lex lex -healthcheck >/dev/null 2>&1; then return 0; fi
+        sleep "${LEX_UPDATE_POLL:-2}"
+    done
+    return 1
+}
+
+echo "Downloading Lex $want"
+podman pull -q "$image:$want"
+[[ $(podman image inspect --format "$label" "$image:$want") == "$want" ]] ||
+    die "The downloaded image is not Lex $want"
+
+echo "Restarting Lex $have as $want"
+podman tag "$image:$want" "$image:latest"
+if systemctl restart lex.service && wait_ready; then
+    echo "Lex $want is running"
+    exit 0
+fi
+echo "Lex $want did not start. Restoring $have." >&2
+podman tag "$old" "$image:latest"
+systemctl reset-failed lex.service || true
+if systemctl restart lex.service && wait_ready; then die "Lex $have is running again"; fi
+die "Lex $have is unhealthy too. Check journalctl -u lex.service"

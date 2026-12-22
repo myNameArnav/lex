@@ -105,7 +105,8 @@ Unsigned releases, downgrades and mismatched signatures are refused.
 An active service restarts, interrupting streams. A stopped service stays
 stopped. If startup fails, Lex restores the previous program files and
 tries to restart them. Database migrations are not rolled back. The unit and
-data directory stay in place. Docker and Podman users should update the image.
+data directory stay in place. Docker and Podman users should update the image,
+or [set up container updates](#update-a-container-from-settings).
 
 #### Update from Settings
 
@@ -125,6 +126,30 @@ The systemd socket lets the local lex account request a signed
 upgrade through the existing installer. It accepts only a newer stable version
 number. Use `sudo lex update --disable-web` to remove this permission. Later CLI updates preserve that choice.
 For failures, see `sudo journalctl -u 'lex-update@*'`.
+
+#### Update a container from Settings
+
+This needs rootful Podman and a Quadlet unit named `lex.container` that uses
+`ghcr.io/mynamearnav/lex:latest`. From a copy of this repository on the server:
+
+```sh
+sudo install -D -m 755 deploy/lex-container-update /usr/local/libexec/lex-container-update
+sudo install -m 644 deploy/lex-container-update.socket deploy/lex-container-update@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now lex-container-update.socket
+```
+
+Uncomment the `/var/lib/lex-update` volume in `lex.container`, then run
+`sudo systemctl daemon-reload` and `sudo systemctl restart lex`.
+
+Nothing updates until an administrator chooses **Update server**. The
+container can only ask for a version number. The host script pulls that release
+of the official image, refuses older versions and leaves other containers alone.
+If Lex doesn't come back healthy, it restores the previous image. Database
+migrations are not rolled back. To turn this off, comment the volume out again,
+reload and restart Lex, then run
+`sudo systemctl disable --now lex-container-update.socket`.
+For failures, see `sudo journalctl -u 'lex-container-update@*'`.
 
 ### Uninstall or reinstall
 
