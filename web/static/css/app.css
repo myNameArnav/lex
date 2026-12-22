@@ -589,11 +589,16 @@ a.az:focus-visible { outline-offset: 0; }
 }
 
 /* ---------- detail ---------- */
-/* Shared edges for the poster, season list, extras and cast. Keep the
-   backdrop full bleed and give long synopses a separate reading measure. */
-.item-page > :is(.page, .shelf), .item-page .hero-inner { max-width: 1160px; margin-inline: auto; }
+/* Title pages share the outer edge and width of every other page. Only the
+   text has a maximum width. */
 .hero { position: relative; margin-top: calc(-1 * var(--top)); padding-top: var(--top); }
-.hero-bg { position: absolute; inset: 0; overflow: hidden; }
+.hero-bg {
+  /* From below the top bar, which is opaque. The art fades in from there,
+     so the bar doesn't cut it off in a straight line. */
+  position: absolute; inset: var(--top) 0 0; overflow: hidden;
+  --fade-y: linear-gradient(to bottom, transparent, #000 30%, #000 55%, transparent);
+  -webkit-mask-image: var(--fade-y); mask-image: var(--fade-y);
+}
 .hero-bg img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; opacity: 0; transition: opacity var(--dur-quick) var(--ease-out); }
 .hero-bg img.loaded { opacity: .55; }
 .hero-bg img.blur { filter: blur(40px) saturate(1.3); transform: scale(1.2); }
@@ -666,7 +671,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .tabs button:hover, .tabs a:hover { color: var(--text); }
 /* Season tabs and the selected season's ⋯ menu: the button keeps its size
    whichever season is picked, so the row never shifts. */
-.season-bar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); margin: 0 0 18px; max-width: 1200px; }
+.season-bar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); margin: 0 0 18px; }
 .season-bar .shelf-scroll { flex: 1 1 0; min-width: 0; }
 .season-bar .tabs { border-bottom: none; margin: 0; scroll-padding-inline: 36px; }
 .season-bar .season-more { flex: none; }
@@ -703,7 +708,7 @@ a.person:focus-visible { outline-offset: 2px; }
 }
 
 /* Rows pad 10px for their hover; the art lines up with the tabs above. */
-.episodes { display: grid; gap: 6px; max-width: 1220px; margin-inline: -10px; }
+.episodes { display: grid; gap: 6px; margin-inline: -10px; }
 .episode { display: grid; grid-template-columns: 240px minmax(0, 1fr) auto; gap: 18px; padding: 10px; border-radius: 12px; align-items: center; }
 .episode:hover, .episode:focus-within { background: var(--hover); }
 .episode .art { position: relative; aspect-ratio: 16/9; border: 0; padding: 0; border-radius: 8px; overflow: hidden; background: var(--bg3); cursor: pointer; }
@@ -717,6 +722,14 @@ a.person:focus-visible { outline-offset: 2px; }
 .episode .num { color: var(--text3); font-weight: 700; margin-right: 2px; }
 .episode p { margin: 6px 0 0; color: var(--text2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .episode .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; color: var(--text3); font-size: 12.5px; }
+/* As many columns as fit: a row across a wide screen would leave its watched
+   button far from the text. */
+@media (min-width: 901px) {
+  .episodes { grid-template-columns: repeat(auto-fill, minmax(min(620px, 100%), 1fr)); gap: 10px 24px; }
+  .episode { align-items: start; }
+  .episode p { -webkit-line-clamp: 3; line-clamp: 3; }
+  .episode .side { align-self: center; }
+}
 .season-eps .section-title { margin: 0 0 10px 10px; }
 .episode.current { background: var(--bg3); }
 /* Missing and upcoming episodes (missing.js): placeholders, not playable. */
@@ -769,12 +782,21 @@ a.person:focus-visible { outline-offset: 2px; }
 .lines-play svg { width: 16px; height: 16px; }
 .lines-hit:hover .lines-play, .lines-hit:focus-visible .lines-play { opacity: 1; }
 
-/* Wide screens: a dimmer backdrop keeps title art in it from echoing the h1. */
+/* Wide screens: the whole picture beside the text, not a strip of it across
+   the page. It fades out under the text column, where title art would echo the
+   h1 and light art would wash out the small print. */
 @media (min-width: 901px) {
-  .hero-bg img.loaded { opacity: .45; }
-  /* Dimming leaves dark title art on a light backdrop readable behind the
-     h1: fade the image out under the text column instead. */
-  .hero-bg img { -webkit-mask-image: linear-gradient(to right, transparent 30%, rgba(0,0,0,.12) 55%, #000 85%); mask-image: linear-gradient(to right, transparent 30%, rgba(0,0,0,.12) 55%, #000 85%); }
+  .hero-bg img {
+    position: absolute; top: 0; right: 0; width: auto; min-width: 50%; max-width: 100%; aspect-ratio: 16/9;
+    --fade-x: linear-gradient(to right, transparent, rgba(0,0,0,.2) 40%, rgba(0,0,0,.45) 65%, #000 95%);
+    -webkit-mask-image: var(--fade-x); mask-image: var(--fade-x);
+  }
+  .hero-bg img.loaded { opacity: .25; }
+  .hero-bg::after { content: none; }
+}
+/* Room beside the centred text: the art there can be brighter. */
+@media (min-width: 1400px) {
+  .hero-bg img.loaded { opacity: .5; }
 }
 @media (max-width: 900px) {
   .hero-inner { flex-direction: column; padding: 24px 16px; gap: 20px; }
@@ -795,7 +817,7 @@ a.person:focus-visible { outline-offset: 2px; }
 @media (max-width: 699px) {
   .hero-inner { display: flow-root; padding: 20px 16px 24px; }
   .hero-bg img.loaded { opacity: .24; }
-  .hero-bg { bottom: auto; height: calc(var(--top) + 280px); }
+  .hero-bg { bottom: auto; height: 280px; }
   .hero-poster { float: left; width: clamp(92px, 28vw, 144px); margin: 0 16px 16px 0; border-radius: 8px; }
   .hero-poster.land { float: none; width: 100%; max-width: none; margin-right: 0; }
   .hero-info h1 { font-size: clamp(22px, 6vw, 28px); margin-bottom: 8px; text-wrap: pretty; }
