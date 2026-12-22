@@ -589,9 +589,8 @@ a.az:focus-visible { outline-offset: 0; }
 }
 
 /* ---------- detail ---------- */
-/* Shared edges for the poster, season list, extras and cast. Keep the
-   backdrop full bleed and give long synopses a separate reading measure. */
-.item-page > :is(.page, .shelf), .item-page .hero-inner { max-width: 1160px; margin-inline: auto; }
+/* Title pages share the outer edge and width of every other page. Only the
+   text has a maximum width. */
 .hero { position: relative; margin-top: calc(-1 * var(--top)); padding-top: var(--top); }
 .hero-bg {
   /* From below the top bar, which is opaque. The art fades in from there,
@@ -672,7 +671,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .tabs button:hover, .tabs a:hover { color: var(--text); }
 /* Season tabs and the selected season's ⋯ menu: the button keeps its size
    whichever season is picked, so the row never shifts. */
-.season-bar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); margin: 0 0 18px; max-width: 1200px; }
+.season-bar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); margin: 0 0 18px; }
 .season-bar .shelf-scroll { flex: 1 1 0; min-width: 0; }
 .season-bar .tabs { border-bottom: none; margin: 0; scroll-padding-inline: 36px; }
 .season-bar .season-more { flex: none; }
@@ -709,7 +708,7 @@ a.person:focus-visible { outline-offset: 2px; }
 }
 
 /* Rows pad 10px for their hover; the art lines up with the tabs above. */
-.episodes { display: grid; gap: 6px; max-width: 1220px; margin-inline: -10px; }
+.episodes { display: grid; gap: 6px; margin-inline: -10px; }
 .episode { display: grid; grid-template-columns: 240px minmax(0, 1fr) auto; gap: 18px; padding: 10px; border-radius: 12px; align-items: center; }
 .episode:hover, .episode:focus-within { background: var(--hover); }
 .episode .art { position: relative; aspect-ratio: 16/9; border: 0; padding: 0; border-radius: 8px; overflow: hidden; background: var(--bg3); cursor: pointer; }
@@ -721,7 +720,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .episode .ep-play svg { width: 40px; height: 40px; }
 .episode h3 { margin: 0 0 4px; font-size: 15.5px; }
 .episode .num { color: var(--text3); font-weight: 700; margin-right: 2px; }
-.episode p { margin: 6px 0 0; color: var(--text2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.episode p { max-width: 90ch; margin: 6px 0 0; color: var(--text2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .episode .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; color: var(--text3); font-size: 12.5px; }
 .season-eps .section-title { margin: 0 0 10px 10px; }
 .episode.current { background: var(--bg3); }
