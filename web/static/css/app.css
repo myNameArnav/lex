@@ -455,15 +455,17 @@ main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
 .card.land .art { aspect-ratio: 16 / 9; }
 .card .art img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 /* A delayed, finite sweep keeps cached art quiet and leaves failed titles readable.
-   lazyImg removes failed images, so the placeholder returns to its plain state. */
+   lazyImg removes failed images, so the placeholder returns to its plain state.
+   It moves by transform: a moving background repaints every card each frame,
+   which slows the whole page down while a screenful of posters loads. */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.card .art, .hero-poster) > .ph:has(+ img:not(.loaded)) {
-    background-image: linear-gradient(105deg, transparent 35%, var(--hover-strong) 50%, transparent 65%);
-    background-size: 300% 100%;
+  :is(.card .art, .hero-poster) > .ph:has(+ img:not(.loaded))::after {
+    content: ""; position: absolute; inset: 0 -50%; transform: translateX(-75%);
+    background: linear-gradient(105deg, transparent 28%, var(--hover-strong) 50%, transparent 72%);
     animation: art-loading 1.2s ease-in-out var(--dur-base) 3;
   }
 }
-@keyframes art-loading { from { background-position: 100% 0 } to { background-position: 0 0 } }
+@keyframes art-loading { to { transform: translateX(75%) } }
 .card .art img.loaded, .hero-poster img.loaded { opacity: 1; }
 .card .art .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--text3); font-weight: 700; font-size: 15px; background: var(--ph); }
 .card .play-hover { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(0,0,0,.35); opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
