@@ -603,6 +603,9 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		// A keyframe on every boundary (t counts from this run's start,
 		// which is itself a boundary).
 		args = append(args, "-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", HLSSegment))
+		// B-frames make the first DTS negative, which MPEG-TS can't hold:
+		// ffmpeg would shift all of segment 0 later, over segment 1's start.
+		args = append(args, "-bf", "0")
 	}
 	// Cut times are relative to the first packet: this run's boundary.
 	var times []string

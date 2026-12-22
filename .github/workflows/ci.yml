@@ -29,6 +29,11 @@ env:
     -gcflags=golang.org/x/image/...=-race=false
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.8.0
   GITLEAKS: github.com/zricethezav/gitleaks/v8@v8.30.1
+  # The Lex release whose own FFmpeg build the ffmpeg job tests with. It comes
+  # from GitHub; apt's mirror has taken over ten minutes. The checksum is the
+  # release's lex-linux-amd64.tar.gz in checksums.txt.
+  FFMPEG_RELEASE: v0.0.61
+  FFMPEG_RELEASE_SHA256: 3e2b1b759fa9daa8f2440b5c23777d253a54bc58c0ac9579340f1cb5bcb4c420
 # The checks run as parallel jobs; "check" passes only when all of them do.
 jobs:
   test:
@@ -51,6 +56,48 @@ jobs:
           restore-keys: go-race-
       - name: Tests with the race detector
         run: go test $RACE $(go list ./... | grep -v '^lex/internal/apitypes$')
+  # The tests that run the real FFmpeg, which the test job skips: the runner
+  # has none. internal/fftest makes their names end in _FFmpeg.
+  ffmpeg:
+    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/ci.yml') }}
+          restore-keys: go-race-
+      - name: Install the FFmpeg from a Lex release
+        timeout-minutes: 2
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 30 -o "$RUNNER_TEMP/lex.tar.gz" \
+            "https://github.com/myNameArnav/lex/releases/download/$FFMPEG_RELEASE/lex-linux-amd64.tar.gz"
+          echo "$FFMPEG_RELEASE_SHA256  $RUNNER_TEMP/lex.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/lex.tar.gz" -C "$RUNNER_TEMP" lex/bin lex/lib
+          echo "$RUNNER_TEMP/lex/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/lex/bin/ffmpeg" -version
+          want=$(sed -n 's/^ARG FFMPEG_VERSION=//p' Dockerfile)
+          "$RUNNER_TEMP/lex/bin/ffmpeg" -version | grep -q "^ffmpeg version n\?$want " ||
+            echo "::warning::The Dockerfile builds FFmpeg $want. Point FFMPEG_RELEASE at a release that has it."
+      - name: FFmpeg tests with the race detector
+        shell: bash # with pipefail
+        env:
+          LEX_REQUIRE_FFMPEG: 1 # fail, don't skip
+        run: |
+          go test $RACE -v -run '_FFmpeg$' ./... | tee "$RUNNER_TEMP/ffmpeg-tests.log"
+          # A pattern that matches nothing would pass too.
+          passed=$(grep -c '^--- PASS: ' "$RUNNER_TEMP/ffmpeg-tests.log")
+          echo "$passed FFmpeg tests passed"
   lint:
     if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -135,7 +182,7 @@ jobs:
           go run $GITLEAKS dir --redact --no-banner .
   check:
     if: ${{ always() && github.event_name != 'push' && !github.event.pull_request.draft }}
-    needs: [test, lint, types, security]
+    needs: [test, ffmpeg, lint, types, security]
     runs-on: ubuntu-latest
     steps:
       - name: All checks passed

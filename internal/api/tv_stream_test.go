@@ -11,17 +11,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lex/internal/fftest"
 )
 
 // A live channel plays through the server: it fetches the stream with the
 // channel's User-Agent (the provider refuses others) and sends fragmented
 // MP4, converting video that isn't H.264.
-func TestLiveStreamChannel(t *testing.T) {
-	for _, bin := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skip(bin + " not installed")
-		}
-	}
+func TestLiveStreamChannel_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
@@ -30,7 +28,7 @@ func TestLiveStreamChannel(t *testing.T) {
 		}
 	}
 	src := []string{"-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=6", "-f", "lavfi", "-i", "sine=d=6"}
-	run(append(src, "-c:v", "libx264", "-color_trc", "arib-std-b67", "-g", "25", "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", filepath.Join(dir, "h264.m3u8"))...)
+	run(append(src, "-c:v", "libx264", "-x264-params", "transfer=arib-std-b67", "-g", "25", "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", filepath.Join(dir, "h264.m3u8"))...)
 	run(append(src, "-c:v", "mpeg2video", "-c:a", "mp2", "-f", "mpegts", filepath.Join(dir, "mpeg2.ts"))...)
 	var hits, refused int
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -140,12 +138,8 @@ func writeFile(path string, b []byte) error { return os.WriteFile(path, b, 0o600
 // Tuning in mid-stream to open-GOP video starts at a keyframe whose
 // B-frames show before it and need the GOP before; macOS's decoder fails
 // on them, so they're dropped.
-func TestLiveStreamOpenGOP(t *testing.T) {
-	for _, bin := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skip(bin + " not installed")
-		}
-	}
+func TestLiveStreamOpenGOP_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=8", "-f", "lavfi", "-i", "sine=d=8",
 		"-c:v", "libx264", "-x264-params", "open-gop=1:keyint=25:min-keyint=25:scenecut=0:bframes=3:repeat-headers=1", "-c:a", "aac",
@@ -213,12 +207,8 @@ func TestLiveStreamOpenGOP(t *testing.T) {
 // Probes are kept for hours; when the channel changed since (here: a
 // program that no longer exists), the tune fails on the cached probe and is
 // retried once with a fresh one instead of failing.
-func TestLiveStreamStaleProbeRetries(t *testing.T) {
-	for _, bin := range []string{"ffmpeg", "ffprobe"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Skip(bin + " not installed")
-		}
-	}
+func TestLiveStreamStaleProbeRetries_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	dir := t.TempDir()
 	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=4", "-f", "lavfi", "-i", "sine=d=4",
 		"-c:v", "libx264", "-g", "25", "-c:a", "aac", "-f", "mpegts", filepath.Join(dir, "a.ts")).CombinedOutput(); err != nil {

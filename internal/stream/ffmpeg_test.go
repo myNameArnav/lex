@@ -11,18 +11,14 @@ import (
 	"strings"
 	"testing"
 
+	"lex/internal/fftest"
 	"lex/internal/store"
 )
 
 // Firefox can discard dependent frames when a new MP4 fragment begins in
 // the middle of a GOP. Inspect real muxer output, not just the argument list.
-func TestMP4FragmentsStartWithVideoKeyframes(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed")
-	}
-	if _, err := exec.LookPath("ffprobe"); err != nil {
-		t.Skip("ffprobe not installed")
-	}
+func TestMP4FragmentsStartWithVideoKeyframes_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	// The same video with audio in each codec. DTS and TrueHD only have
 	// experimental encoders.
 	dir := t.TempDir()
