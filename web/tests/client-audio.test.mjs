@@ -31,10 +31,10 @@ function serverStream(dir, codec, start, rate = 48000, gop = 48) {
   { maxBuffer: 1 << 28 });
 }
 
-async function convert(stream, channels = 2) {
+async function convert(stream, channels = 2, onWork = null) {
   const handle = await loadCodec();
-  const worker = { request: async (m) => handle(m) };
-  const conv = new AudioConverter(worker, { channels, bitrate: 192 });
+  const worker = { request: async (m) => ({ ms: 10, ...handle(m) }) };
+  const conv = new AudioConverter(worker, { channels, bitrate: 192 }, onWork);
   const out = [];
   // Network-sized reads that split boxes anywhere.
   for (let at = 0, n = 1; at < stream.byteLength; at += n, n = (n * 7919) % 65521 + 1) {
@@ -89,3 +89,11 @@ for (const { codec, start, channels, rate, gop } of cases) {
     assert.ok(Math.abs(seconds - (12 - a.start_time)) < 0.5, `${seconds}s of audio from ${a.start_time}s`);
   });
 }
+
+test('long fragments are converted a second at a time, and the work is reported', { skip }, async () => {
+  const work = [];
+  await convert(serverStream(dir, 'eac3', 0, 48000, 240), 2, (seconds, ms) => work.push([seconds, ms]));
+  assert.ok(work.length >= 12, `${work.length} pieces`);
+  assert.ok(work.every(([seconds, ms]) => seconds > 0 && seconds < 1.1 && ms === 10));
+  assert.ok(Math.abs(work.reduce((n, [s]) => n + s, 0) - 12) < 0.1);
+});

@@ -85,3 +85,15 @@ test('disk wait is only a problem while playback runs short and reads lag', () =
   // Faster playback needs more.
   assert.equal(diskLevel({ diskWait: 0.7, needKbps: 8000, bandwidth: 12e6, rate: 2, struggling: true }), 'bad');
 });
+
+test('a device converting audio too slowly is named, only when it is what holds playback up', () => {
+  const at = (speed, share, rate = 1) => bufferingCause({ needKbps: 8000, bandwidth: 5e6, rate, convert: { speed, share } })?.kind;
+  assert.equal(at(0.8, 0.9), 'device');
+  // Barely fast enough isn't: the video needs time too.
+  assert.equal(at(1.1, 0.9), 'device');
+  assert.equal(at(1.6, 0.9), 'network');
+  assert.equal(at(1.6, 0.9, 2), 'device');
+  // Mostly waiting for data, or nothing measured yet.
+  assert.equal(at(0.8, 0.3), 'network');
+  assert.equal(at(0, 0), 'network');
+});

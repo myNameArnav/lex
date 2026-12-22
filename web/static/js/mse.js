@@ -9,7 +9,7 @@
 // ffmpeg on the server, and it costs nothing until playback catches up.
 
 import { mediaSourceClass } from './caps.js';
-import { AudioWorker, AudioConverter } from './client-audio.js';
+import { AudioWorker, AudioConverter, SpeedMeter } from './client-audio.js';
 import { RemuxWorker, RemuxStream } from './client-remux.js';
 import { streamError } from './stream-error.js';
 
@@ -43,6 +43,7 @@ export class MseEngine {
     this.offset = -(plan.startTime || 0);
     // The server copied audio the browser can't play; convert it here.
     this.clientAudio = plan.clientAudio || null;
+    this.meter = this.clientAudio ? new SpeedMeter() : null;
     // The browser remuxes the original file itself (client-remux.js).
     this.clientRemux = plan.clientRemux ? { url: plan.url, audio: plan.audio, fragMs: plan.fragmentMs } : null;
     // onEvent(event, detail) reports what the engine does for the server log.
@@ -62,6 +63,7 @@ export class MseEngine {
     this.destroyed = false;
     this.throttled = false;
     this.onSeeking = this.onSeeking.bind(this);
+    this.onIdle = this.onIdle.bind(this);
     this.seekTimer = null;
   }
 
@@ -81,6 +83,10 @@ export class MseEngine {
     try { this.ms.duration = this.duration; } catch {}
     this.sb.timestampOffset = this.offset;
     this.video.addEventListener('seeking', this.onSeeking);
+    if (this.meter) {
+      this.video.addEventListener('pause', this.onIdle);
+      document.addEventListener('visibilitychange', this.onIdle);
+    }
     this.timer = setInterval(() => this.tick(), 500);
     this.load(start, false);
     if (start > 0) this.video.currentTime = start;
@@ -97,8 +103,24 @@ export class MseEngine {
     this.remuxStream?.cancel();
     this.remuxWorker?.terminate();
     this.video.removeEventListener('seeking', this.onSeeking);
+    if (this.meter) {
+      this.video.removeEventListener('pause', this.onIdle);
+      document.removeEventListener('visibilitychange', this.onIdle);
+    }
     try { if (this.ms && this.ms.readyState === 'open') this.ms.endOfStream(); } catch {}
     if (this.objUrl) URL.revokeObjectURL(this.objUrl);
+  }
+
+  // Browsers slow a background tab's work down and phones a paused one's:
+  // what's being converted then says nothing about the device.
+  onIdle() { this.meter.skip(); }
+
+  // A piece of audio was converted. That's progress too: a slow device
+  // isn't a connection that went silent.
+  converted(seconds, ms) {
+    if (this.video.paused || document.hidden) this.meter.skip();
+    this.meter.add(seconds, ms);
+    this.lastData = performance.now();
   }
 
   // ---------- buffer helpers ----------
@@ -246,7 +268,9 @@ export class MseEngine {
     this.streamBytes = 0;
     this.streamBuffered = false;
     this.conv?.cancel();
-    const conv = this.conv = this.clientAudio ? new AudioConverter(this.audioWorker, this.clientAudio) : null;
+    const conv = this.conv = this.clientAudio ? new AudioConverter(this.audioWorker, this.clientAudio, (seconds, ms) => {
+      if (gen === this.gen) this.converted(seconds, ms);
+    }) : null;
     if (!keep) { this.stalls = 0; this.resumeAfter = 0; }
     await this.whenIdle();
     if (gen !== this.gen) return;
@@ -590,6 +614,8 @@ export class MseEngine {
       fileBytes: this.remuxWorker ? this.remuxWorker.fetched : null,
       fileRate: this.remuxWorker?.rate || 0,
       remuxHeap: this.remuxWorker?.heap || 0,
+      // How fast this device converts the audio (SpeedMeter), if it does.
+      convert: this.meter?.read() || null,
     };
   }
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { SpeedMeter } from '../static/js/client-audio.js';
 
 async function fixture(response, { quota = false, keyframeInterval = 0, remux = null } = {}) {
   let now = 1000, timerID = 0;
@@ -41,7 +42,8 @@ async function fixture(response, { quota = false, keyframeInterval = 0, remux = 
   await module.link((specifier) => specifier === './stream-error.js'
     ? new vm.SourceTextModule(streamError, { context })
     : specifier === './client-audio.js'
-    ? new vm.SyntheticModule(['AudioWorker', 'AudioConverter'], function () {
+    ? new vm.SyntheticModule(['AudioWorker', 'AudioConverter', 'SpeedMeter'], function () {
+      this.setExport('SpeedMeter', SpeedMeter);
       this.setExport('AudioWorker', class {});
       this.setExport('AudioConverter', class {});
     }, { context })
@@ -505,6 +507,35 @@ test('a healthy stream that buffers what it appends is not mistaken for a discar
   assert.ok(f.engine.ranges()[0][0] > 6005);
   assert.deepEqual(f.errors, []);
   f.engine.destroy();
+});
+
+test('a device converting audio slowly is not a connection that went silent', async () => {
+  const f = await fixture(() => fragmentThenError());
+  f.engine.meter = new SpeedMeter(() => 0);
+  f.engine.fetching = true;
+  f.engine.throttled = false;
+  f.engine.lastData = 1000;
+  // A second of audio every 2 s, for longer than the 15 s watchdog.
+  for (let i = 0; i < 12; i++) { await f.advance(2000); f.engine.converted(1, 1900); }
+  assert.equal(f.engine.retries, 0);
+  assert.ok(Math.abs(f.engine.stats().convert.speed - 1 / 1.9) < 0.01);
+});
+
+test('conversion speed leaves out a paused or background tab', async () => {
+  const f = await fixture(() => fragmentThenError());
+  let now = 0;
+  f.engine.meter = new SpeedMeter(() => now);
+  const convert = (ms) => { now += ms; f.engine.converted(1, ms); };
+  for (let i = 0; i < 4; i++) convert(200);
+  assert.deepEqual(f.engine.stats().convert, { speed: 5, share: 1 });
+  f.video.paused = true;
+  convert(5000);
+  f.video.paused = false;
+  // Paused and played again while a piece was being converted.
+  f.engine.onIdle();
+  convert(60000);
+  convert(200);
+  assert.deepEqual(f.engine.stats().convert, { speed: 5, share: 1 });
 });
 
 test('persistent frame drift after a resume requests a fresh pipeline once', async () => {
