@@ -312,6 +312,14 @@ func (c *Cache) request(f *store.File, reason string, ended <-chan struct{}) {
 	if f.Size > int64(cfg.CacheMaxFileGB)<<30 || f.Size > int64(cfg.CacheMaxGB)<<30 {
 		return
 	}
+	// Before looking at the original: a file already copied needs nothing
+	// from its drive, which may be asleep.
+	c.mu.Lock()
+	ci, ok := c.ready[f.ID]
+	c.mu.Unlock()
+	if ok && ci.matches(f) {
+		return
+	}
 	if c.RequireSeparateDisk && sameDisk(f.Path, c.Dir()) {
 		c.mu.Lock()
 		c.lastErr = fmt.Sprintf("%s: on the same disk as the cache folder, not copied", filepath.Base(f.Path))

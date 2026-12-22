@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"net/url"
 	"os"
@@ -51,13 +52,17 @@ type HLS struct {
 	log    *logx.Logger
 	// Slots enforces the transcode limit together with MSE sessions.
 	Slots *Transcodes
+	// Resolve maps a file to the path to read its keyframe index from: the
+	// SSD copy when there is one, so planning doesn't wake the hard drive.
+	Resolve func(*store.File) string
 
 	mu   sync.Mutex
 	jobs map[string]*hlsJob
 	runs int // numbers ffmpeg runs, for transcode slot owners
 
 	kfMu sync.Mutex
-	kf   map[string][]float64 // keyframe index per file version; nil = none
+	kf   map[string][]float64 // recent keyframe indexes, per file version
+	hasK map[string]bool      // whether a file version has a usable index
 }
 
 type hlsJob struct {
@@ -97,35 +102,75 @@ func SegmentExt(f *store.File, p Params) string {
 	return "ts"
 }
 
+const (
+	// kfKeep bounds the keyframe indexes kept: a film's is tens of KB, and
+	// only HLS playback needs the times again.
+	kfKeep = 16
+	// kfKnown bounds what's remembered about having one, which every plan
+	// and title page asks.
+	kfKnown = 4096
+)
+
+func kfKey(f *store.File) string { return fmt.Sprintf("%s|%d", f.Path, f.Mtime) }
+
 // keyframes returns f's video keyframe times, or nil when the file has no
 // usable index. Cached per file version.
 func (h *HLS) keyframes(f *store.File) []float64 {
-	key := fmt.Sprintf("%s|%d", f.Path, f.Mtime)
+	key := kfKey(f)
 	h.kfMu.Lock()
-	if t, ok := h.kf[key]; ok {
-		h.kfMu.Unlock()
+	t, ok := h.kf[key]
+	has, known := h.hasK[key]
+	h.kfMu.Unlock()
+	if ok {
 		return t
 	}
-	h.kfMu.Unlock()
+	if known && !has {
+		return nil
+	}
 	var times []float64
 	switch strings.ToLower(filepath.Ext(f.Path)) {
 	case ".mkv", ".mk3d", ".webm":
-		if t, err := MatroskaKeyframes(f.Path); err == nil && len(t) >= 2 {
+		path := f.Path
+		if h.Resolve != nil {
+			path = h.Resolve(f)
+		}
+		t, err := MatroskaKeyframes(path)
+		// A file that can't be opened or read right now (a drive that went
+		// away) may well have an index: ask again next time.
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			return nil
+		}
+		if err == nil && len(t) >= 2 {
 			times = t
 		}
 	}
 	h.kfMu.Lock()
-	if h.kf == nil || len(h.kf) > 512 {
-		h.kf = map[string][]float64{}
+	defer h.kfMu.Unlock()
+	if h.hasK == nil || len(h.hasK) >= kfKnown {
+		h.hasK = map[string]bool{}
 	}
-	h.kf[key] = times
-	h.kfMu.Unlock()
+	h.hasK[key] = times != nil
+	if times != nil {
+		if h.kf == nil || len(h.kf) >= kfKeep {
+			h.kf = map[string][]float64{}
+		}
+		h.kf[key] = times
+	}
 	return times
 }
 
 // CanCopy reports whether HLS can remux f's video: it needs keyframe times
 // to cut at, which only Matroska files index.
-func (h *HLS) CanCopy(f *store.File) bool { return h.keyframes(f) != nil }
+func (h *HLS) CanCopy(f *store.File) bool {
+	h.kfMu.Lock()
+	has, known := h.hasK[kfKey(f)]
+	h.kfMu.Unlock()
+	if known {
+		return has
+	}
+	return h.keyframes(f) != nil
+}
 
 // bounds returns the segment start times followed by the end of the file.
 func (h *HLS) bounds(f *store.File, p Params) []float64 {

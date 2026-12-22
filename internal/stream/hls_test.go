@@ -198,3 +198,26 @@ func (t *Transcodes) Count() int {
 	defer t.mu.Unlock()
 	return len(t.held)
 }
+
+// A file with an SSD copy is planned from the copy alone: the original's
+// drive may be asleep. A drive that can't be read isn't remembered as a file
+// without an index.
+func TestCanCopyReadsCachedCopy(t *testing.T) {
+	clip := hlsTestFile(t)
+	h := newTestHLS(t)
+	f := *clip
+	f.Path = filepath.Join(t.TempDir(), "unreachable", "film.mkv")
+	if h.CanCopy(&f) {
+		t.Fatal("an unreadable file has an index")
+	}
+	h.Resolve = func(*store.File) string { return clip.Path }
+	if !h.CanCopy(&f) {
+		t.Fatal("the copy's index wasn't used")
+	}
+	// Remembered, without keeping every film's times.
+	h.kf = nil
+	h.Resolve = func(*store.File) string { t.Error("file read again"); return clip.Path }
+	if !h.CanCopy(&f) {
+		t.Fatal("forgot that the file has an index")
+	}
+}

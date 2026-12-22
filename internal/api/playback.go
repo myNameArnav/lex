@@ -884,6 +884,13 @@ func (s *Server) cacheAround(it *store.Item, f *store.File, uid int64, ended <-c
 	if it.Kind != "episode" || cfg.CachePrefetch <= 0 {
 		return
 	}
+	// Not while Play waits: queuing an episode looks at it on its hard
+	// drive, which may be asleep while this one plays from the SSD.
+	go s.cacheNext(it, uid, cfg.CachePrefetch)
+}
+
+// cacheNext queues the n episodes after it for the SSD cache.
+func (s *Server) cacheNext(it *store.Item, uid int64, n int) {
 	eps, err := s.St.ShowEpisodes(it.ShowID, uid)
 	if err != nil {
 		return
@@ -892,7 +899,7 @@ func (s *Server) cacheAround(it *store.Item, f *store.File, uid int64, ended <-c
 		if e.ID != it.ID {
 			continue
 		}
-		for j := i + 1; j < len(eps) && j <= i+cfg.CachePrefetch; j++ {
+		for j := i + 1; j < len(eps) && j <= i+n; j++ {
 			if files, err := s.St.ItemFiles(eps[j].ID); err == nil && len(files) > 0 {
 				s.Cache.Request(files[0], "next episode")
 			}

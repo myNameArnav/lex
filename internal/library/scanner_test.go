@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"lex/internal/logx"
 	"lex/internal/store"
@@ -375,5 +376,38 @@ func TestFolderScanReconcilesUnexpectedMove(t *testing.T) {
 	}
 	if f, err := st.File(id); err != nil || f.Path != newPath {
 		t.Fatalf("lost moved file %d: %v %v", id, f, err)
+	}
+}
+
+// A scan leaves every video folder's listing in memory, its Subs folder's
+// too, so the first title page after a restart needn't wait for the drive.
+func TestScanWarmsListings(t *testing.T) {
+	root := t.TempDir()
+	movie := filepath.Join(root, "Dune (2021)")
+	subs := filepath.Join(movie, "Subs")
+	os.MkdirAll(subs, 0o755)
+	mkvideo(t, filepath.Join(movie, "Dune.2021.mkv"))
+	os.WriteFile(filepath.Join(subs, "English.srt"), []byte("1"), 0o644)
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(subs, old, old)
+	os.Chtimes(movie, old, old)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	lib, err := st.CreateLibrary("Movies", "movies", []string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewScanner(st, "ffprobe", logx.New(50, false)).scanLibrary(context.Background(), *lib); err != nil {
+		t.Fatal(err)
+	}
+	dirCache.Lock()
+	defer dirCache.Unlock()
+	for _, dir := range []string{movie, subs} {
+		if _, ok := dirCache.m[dir]; !ok {
+			t.Errorf("%s not listed", filepath.Base(dir))
+		}
 	}
 }

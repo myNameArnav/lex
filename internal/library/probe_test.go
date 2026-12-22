@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,5 +152,51 @@ func TestExternalSubsReuseListing(t *testing.T) {
 	os.Chtimes(dir, time.Now(), time.Now())
 	if n := len(ExternalSubs(video)); n != 1 {
 		t.Fatalf("%d sidecars after removing one, want 1", n)
+	}
+}
+
+// A sleeping drive doesn't hold up a folder already listed: the kept listing
+// answers, one check waits for the drive, and its result is used from then on.
+func TestReadDirKeepsListingWhileDriveSleeps(t *testing.T) {
+	dir := t.TempDir()
+	awake := make(chan struct{})
+	var reads atomic.Int32
+	list := func(names ...string) []dirEnt {
+		var out []dirEnt
+		for _, n := range names {
+			out = append(out, dirEnt{name: n})
+		}
+		return out
+	}
+	dirCache.Lock()
+	dirCache.m[dir] = dirListing{ents: list("old")}
+	dirCache.Unlock()
+	asleep := func(string) ([]dirEnt, error) {
+		reads.Add(1)
+		<-awake
+		return list("new"), nil
+	}
+	for range 3 {
+		ents, err := readDirWithin(dir, time.Millisecond, asleep)
+		if err != nil || len(ents) != 1 || ents[0].name != "old" {
+			t.Fatalf("while asleep: %v, %v; want the kept listing", ents, err)
+		}
+	}
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("%d reads of the sleeping drive, want 1 shared", n)
+	}
+	close(awake)
+	ents, err := readDirWithin(dir, time.Minute, asleep)
+	if err != nil || len(ents) != 1 || ents[0].name != "new" {
+		t.Fatalf("awake: %v, %v; want the new listing", ents, err)
+	}
+	// Nothing kept: the listing has to be waited for.
+	other := t.TempDir()
+	ents, err = readDirWithin(other, 0, func(string) ([]dirEnt, error) {
+		time.Sleep(20 * time.Millisecond)
+		return list("first"), nil
+	})
+	if err != nil || len(ents) != 1 {
+		t.Fatalf("first listing: %v, %v", ents, err)
 	}
 }
