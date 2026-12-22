@@ -34,6 +34,7 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --radius: 10px;
+  --remote-h: 0px; /* height of the Play on TV remote, while one is shown (tv-remote.js) */
   --top: calc(60px + var(--sat)); /* fixed top bar, including the status-bar inset */
   --poster-w: 160px;
   --land-w: 300px;
@@ -180,7 +181,8 @@ body { overflow-x: clip; }
 /* Keep focused controls and scroll targets clear of the fixed top bar and
    the sticky settings save bar. */
 html { scroll-padding-top: calc(var(--top) + 12px); }
-html:has(.save-bar) { scroll-padding-bottom: 76px; }
+html { scroll-padding-bottom: var(--remote-h); }
+html:has(.save-bar) { scroll-padding-bottom: calc(76px + var(--remote-h)); }
 @supports not selector(:has(*)) { .form :focus { scroll-margin-bottom: 84px; } }
 body {
   background: var(--bg);
@@ -421,7 +423,7 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
   .search-box { min-width: 0; }
 }
 
-main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
+main { padding: var(--top) var(--sar) var(--remote-h) var(--sal); min-height: 100vh; }
 .page { padding: 26px 34px 60px; }
 .page-title { font-size: 28px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 4px; }
 .section-title { font-size: 19px; font-weight: 700; margin: 0; letter-spacing: -.01em; }
@@ -535,7 +537,7 @@ main { padding: var(--top) var(--sar) 0 var(--sal); min-height: 100vh; }
 /* A–Z rail. Wide screens: a fixed column in the page's right padding, so it
    takes no room from the grid. Narrower: a strip of fixed height between the
    toolbar and the grid. Letters with no titles are dimmed. */
-.az-rail { position: fixed; z-index: 3; right: calc(var(--sar) + 4px); top: calc(var(--top) + 8px); bottom: 8px; width: 26px; display: flex; flex-direction: column; justify-content: center; }
+.az-rail { position: fixed; z-index: 3; right: calc(var(--sar) + 4px); top: calc(var(--top) + 8px); bottom: calc(8px + var(--remote-h)); width: 26px; display: flex; flex-direction: column; justify-content: center; }
 .az { display: flex; align-items: center; justify-content: center; flex: 0 1 22px; min-height: 0; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1; color: var(--text2); }
 .az.off { color: var(--text3); opacity: .45; }
 a.az[aria-current] { background: var(--accent-fill); color: var(--accent-ink); }
@@ -852,7 +854,7 @@ a.person:focus-visible { outline-offset: 2px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); }
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
 /* Toasts never take taps: only an error toast's close button does. */
-.toasts { position: fixed; bottom: calc(20px + var(--sab)); left: 50%; transform: translateX(-50%); z-index: 1000; display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 24px); pointer-events: none; }
+.toasts { position: fixed; bottom: calc(20px + max(var(--sab), var(--remote-h))); left: 50%; transform: translateX(-50%); z-index: 1000; display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 24px); pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 9px; max-width: min(100%, 520px); padding: 8px 16px; border-radius: 18px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, .28); animation: toast-in var(--dur-base) var(--ease-out); pointer-events: none; }
 /* An icon carries the kind: a check for done, a circled ! for a problem. */
 .toast:is(.ok, .error) { padding-left: 12px; }
@@ -865,7 +867,7 @@ a.person:focus-visible { outline-offset: 2px; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: fade var(--dur-base) var(--ease-out); } }
 /* Only the page's own stack: in a phone dialog it is pinned to the top. */
-body:has(.save-bar) > .toasts { bottom: calc(80px + var(--sab)); }
+body:has(.save-bar) > .toasts { bottom: calc(80px + max(var(--sab), var(--remote-h))); }
 /* In the player: under the title bar, clear of the seek bar and toolbar. */
 .player .toasts { position: absolute; top: calc(76px + var(--sat)); bottom: auto; }
 @media (max-width: 520px) {
@@ -1218,9 +1220,61 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .edit-art-tile.backdrop .edit-art-pic { width: 192px; aspect-ratio: 16/9; }
 @media (max-width: 480px) { .edit-pair { grid-template-columns: minmax(0, 1fr); } }
 
+/* ---------- Play on TV (tv-remote.js): the picker and the remote ---------- */
+.tvr-pick { display: grid; gap: 14px; min-height: 132px; align-content: start; }
+.tvr-start { height: 44px; }
+.tvr-start .seg-btn { flex: 1; }
+.tvr-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 10px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }
+.tvr-row:first-child { border-top: 0; }
+.tvr-row:hover { background: var(--hover); }
+.tvr-row:focus-visible { outline-offset: -2px; }
+.tvr-row[aria-busy=true] { cursor: progress; opacity: .6; }
+.tvr-row svg { width: 22px; height: 22px; display: block; color: var(--text2); }
+.tvr-row-text { display: grid; min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.tvr-row-sub { font-size: 13px; font-weight: 400; color: var(--text2); }
+.tvr-wait { display: flex; align-items: center; gap: 12px; min-height: 60px; color: var(--text2); }
+.tvr-wait .spinner { margin: 0; }
+.tvr-none { margin: 0; color: var(--text2); }
+
+.tvr-remotes { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg2); }
+.tvr-remotes:not(:empty) { border-top: 1px solid var(--line); padding-bottom: var(--sab); }
+.tvr-remote { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: center; gap: 4px 24px; padding: 10px calc(34px + var(--sar)) 10px calc(34px + var(--sal)); }
+.tvr-remote + .tvr-remote { border-top: 1px solid var(--line); }
+.tvr-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvr-title:hover { text-decoration: underline; }
+.tvr-title:focus-visible { outline-offset: -2px; }
+.tvr-status { font-size: 13px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvr-remote.failed .tvr-status { color: var(--bad); white-space: normal; }
+.tvr-buttons { display: flex; align-items: center; gap: 4px; }
+.tvr-buttons .btn { width: 44px; height: 44px; }
+.tvr-buttons .btn svg { width: 22px; height: 22px; }
+.tvr-buttons .btn[hidden], .tvr-remote.failed :is(.tvr-line, .btn:not(:last-child)) { display: none; }
+.tvr-line { display: flex; align-items: center; gap: 10px; }
+.tvr-time { flex: none; min-width: 48px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text2); }
+.tvr-time:first-child { text-align: right; }
+.tvr-range { --track: linear-gradient(to right, var(--accent) var(--at, 0%), var(--line-strong) var(--at, 0%)); flex: 1; min-width: 0; height: 44px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.tvr-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--track); }
+.tvr-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--track); }
+.tvr-range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--accent); }
+.tvr-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+/* The ring goes on the knob: the control itself is as tall as a finger. */
+.tvr-range:focus-visible { outline: none; }
+.tvr-range:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tvr-range:focus-visible::-moz-range-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tvr-range:disabled { cursor: default; opacity: .5; }
+@media (max-width: 760px) {
+  .tvr-remote { grid-template-columns: minmax(0, 1fr) auto; padding: 8px calc(16px + var(--sar)) 6px calc(16px + var(--sal)); gap: 0 8px; }
+  .tvr-buttons { grid-row: 3; grid-column: 1 / -1; justify-content: space-evenly; }
+  .tvr-line { grid-column: 1 / -1; }
+  .tvr-info { grid-column: 1 / -1; }
+  .tvr-remote.failed .tvr-info { grid-column: 1; }
+  .tvr-remote.failed .tvr-buttons { grid-row: 1; grid-column: 2; }
+  .tvr-time { min-width: 0; }
+}
+
 /* Connection and update notices sit below the player and modal overlays. */
 .connection-notice {
-  position: fixed; bottom: calc(18px + var(--sab)); left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: calc(18px + max(var(--sab), var(--remote-h))); left: 50%; transform: translateX(-50%);
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
   width: max-content; max-width: calc(100vw - 24px); padding: 10px 14px;
   background: var(--bg2); color: var(--text); border: 1px solid var(--line);

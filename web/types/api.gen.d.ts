@@ -134,6 +134,7 @@ export interface Config {
   openSubtitlesUser: string;
   openSubtitlesPass: string;
   subtitleDownloads: string;
+  playOnTv: string;
   trickplayEnabled: boolean;
   trickplayInterval: number;
   trickplayWidth: number;
@@ -209,6 +210,14 @@ export interface DayStat {
   plays: number;
   hours: number;
   bytes: number;
+}
+
+// screens.Device
+export interface Device {
+  id: string;
+  name: string;
+  model?: string;
+  kind: string;
 }
 
 // sysstats.Disk
@@ -1079,6 +1088,33 @@ export interface programView {
   end: number;
 }
 
+// api.screenPlayView
+export interface screenPlayView {
+  screen: Device;
+  itemId: number;
+  title: string;
+  subtitle: string;
+  state: string;
+  error?: string;
+  position: number;
+  duration: number;
+  tracks: Stream[];
+  track: number;
+}
+
+// api.screenReq
+export interface screenReq {
+  itemId: number;
+  fileId: number;
+  start: number;
+  subtitle: number;
+  audioLang: string;
+  voiceBoost: boolean;
+  autoplay: boolean;
+  hideSpoilers: boolean;
+  replace: boolean;
+}
+
 // api.searchPerson
 export interface searchPerson {
   name: string;
@@ -1110,6 +1146,7 @@ export interface serverCaps {
   maxTranscodeHeight: number;
   transcode: boolean;
   castProfiles: castProfileView[];
+  playOnTv: boolean;
 }
 
 // api.slotHolder
@@ -1247,6 +1284,8 @@ export type ApiRoutes = [
   ["POST", `/api/items/${string}/watchlist`, { ok: boolean; }, { Watchlist: boolean; }],
   ["DELETE", `/api/me/devices/${string}`, { ok: boolean; }, any],
   ["POST", `/api/playlists/${string}/items`, { playlist: Playlist | null; added: number; }, { itemId: number; }],
+  ["POST", `/api/screens/${string}/control`, screenPlayView, { action: string; value: number; }],
+  ["POST", `/api/screens/${string}/play`, screenPlayView, screenReq],
   ["GET", `/api/tv/${string}/stream`, any, any],
   ["GET", `/api/admin/backups`, { dir: string; backups: BackupInfo[]; lastError: string; }, any],
   ["POST", `/api/admin/backups`, BackupInfo, any],
@@ -1287,6 +1326,7 @@ export type ApiRoutes = [
   ["GET", `/api/playback/slots`, slotsView, any],
   ["POST", `/api/playback/stop`, { ok: boolean; }, { sessionId: string; position: number; }],
   ["GET", `/api/public/info`, { serverName: string; version: string; setupRequired: boolean; }, any],
+  ["GET", `/api/screens/playing`, { playing: screenPlayView[]; }, any],
   ["GET", `/api/tv/logo`, any, any],
   ["POST", `/api/webhook/scan`, { ok: boolean; }, any],
   ["PUT", `/api/webhook/scan`, { ok: boolean; }, any],
@@ -1306,6 +1346,7 @@ export type ApiRoutes = [
   ["GET", `/api/person`, { name: string; image: personImage | null; roles: Record<string, string>; items: (Item | null)[]; }, any],
   ["GET", `/api/playlists`, { playlists: (Playlist | null)[]; }, any],
   ["POST", `/api/playlists`, { playlist: Playlist | null; added: number; }, { name: string; itemId?: number; }],
+  ["GET", `/api/screens`, { screens: Device[]; }, any],
   ["GET", `/api/search`, searchResult, any],
   ["POST", `/api/setup`, { user: User | null; token: string; caps: serverCaps; prefs: any; }, { Name: string; Password: string; }],
   ["GET", `/api/tv`, { channels: channelView[]; serverTime: number; from: number; to: number; }, any],

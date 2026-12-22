@@ -54,6 +54,35 @@ for it: Lex must be opened over HTTPS (or on `localhost`), as Chrome only
 casts from secure pages, and the address in the browser must be one the TV
 can reach too (not, for example, a Tailscale name the TV can't resolve).
 
+### Playing on a TV
+
+Play on TV, on a movie's or episode's page and in the phone view, plays the
+title on a TV without the browser taking part. The server finds the TVs on
+its own network, starts the title, saves the progress and goes on to the next
+episode (if Autoplay next episode is on, up to four in a row before someone
+has to use the remote). The page becomes a remote with pause, seek,
+subtitles and stop, and can be closed. It works from any browser, including
+Firefox and iPhones, and from outside the home.
+
+Two kinds of TV are found:
+
+- **Google Cast**: Chromecasts and TVs with Google Cast built in. Lex sends
+  the best format first and falls back if the TV reports an error: stereo
+  instead of 5.1, then H.264 instead of HEVC, then a full transcode. It
+  remembers what worked for that TV for two months.
+- **FCast**: an [open protocol](https://fcast.org) for player apps on Android
+  TV and others. The player gets the original file, so nothing is converted
+  unless it fails. Subtitles are chosen on the TV.
+
+Settings → Network says who can use it: admins (the default), everyone or
+nobody. If the TV shows another app, Lex asks before replacing it. People see
+and control only what they started; admins can stop any play from the
+dashboard. Restarting Lex stops what it plays on TVs.
+
+The server and the TV have to be on the same network. In a container that
+means host networking, as in [the Podman example](../deploy/lex.container). A Lex that
+only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
+
 ## Libraries
 
 - Movies, TV Shows or Mixed libraries.

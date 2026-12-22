@@ -175,6 +175,13 @@ export const favButton = (it) => flagButton(it, 'favorite');
 /** @param {Item} it */
 export const watchlistButton = (it) => flagButton(it, 'watchlist');
 
+// tvButton picks a TV on the server's network to play the title on.
+/** @param {Item} it @param {fileView} file */
+function tvButton(it, file) {
+  return h('button', { class: 'btn lg icon', title: 'Play on TV', 'aria-label': 'Play on TV', 'aria-haspopup': 'dialog', dataset: { focusKey: `tv-${it.id}` }, html: icons.tv,
+    onclick: async () => (await import('../tv-remote.js')).playOnTV(it, file) });
+}
+
 // Genre chips open the title's library filtered by that genre.
 /** @param {Item} it */
 export function genreLinks(it) {
@@ -338,6 +345,7 @@ function mediaView(ctx, d, compatReq, revealed = false) {
       watchedButton(it, onChange),
       it.kind === 'movie' ? favButton(it) : null,
       it.kind === 'movie' ? watchlistButton(it) : null,
+      state.caps?.playOnTv && file && !file.unreadable ? tvButton(it, file) : null,
       linesButton(it, file),
       moreButton(it, d))));
   if (files.length > 1) info.push(versionPicker(it, files, file));

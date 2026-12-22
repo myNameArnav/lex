@@ -76,6 +76,7 @@ type Server struct {
 	thumbSem  chan struct{}
 	resizeSem chan struct{}
 	live      restreams // live channels being fetched
+	screens   screenPlays
 	// Files whose subtitle prefetch waits for their SSD cache copy
 	// (prefetchSubs).
 	subsAfterCacheMu sync.Mutex
@@ -182,6 +183,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("GET /api/tv/{id}/stream", u(s.liveTV(s.tvStream)))
 	mux.Handle("GET /api/tv/{id}/stream/info", u(s.liveTV(s.tvStreamInfo)))
 	mux.Handle("POST /api/playback/plan", u(s.plan))
+	mux.Handle("GET /api/screens", u(s.listScreens))
+	mux.Handle("GET /api/screens/playing", u(s.playingScreens))
+	mux.Handle("POST /api/screens/{id}/play", u(s.playOnScreen))
+	mux.Handle("POST /api/screens/{id}/control", u(s.controlScreen))
 	mux.Handle("POST /api/items/{id}/compat", u(s.itemCompat))
 	mux.Handle("GET /api/playback/slots", u(s.slots))
 	mux.Handle("POST /api/playback/progress", u(s.progress))
@@ -370,7 +375,7 @@ func compressibleFileRoute(p string) bool {
 const slowRequest = time.Second
 
 // slowExempt lists the routes that are long by design: media and Live TV
-// streams, subtitle extraction and search, uploads and downloads.
+// streams, subtitle extraction and search, uploads and downloads, and TVs.
 func slowExempt(p string) bool {
 	if rest, ok := strings.CutPrefix(p, "/api/files/"); ok {
 		_, sub, _ := strings.Cut(rest, "/")
@@ -380,6 +385,7 @@ func slowExempt(p string) bool {
 		return strings.Contains(rest, "/stream")
 	}
 	switch {
+	case p == "/api/screens", strings.HasPrefix(p, "/api/screens/"): // waits for TVs to answer
 	case strings.HasPrefix(p, "/api/admin/backups/"), p == "/api/admin/backups", p == "/api/admin/tv/files",
 		p == "/api/admin/tv/preview", p == "/api/admin/tv/streams/probe", p == "/api/admin/tv/sources",
 		strings.HasPrefix(p, "/api/admin/files/"), strings.HasPrefix(p, "/api/admin/compat"),

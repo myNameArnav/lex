@@ -1,0 +1,380 @@
+// Package screenstest has stand-in TVs for tests: they speak the protocols
+// but decode nothing, so what they "play" is up to the test.
+package screenstest
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"math/big"
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+type msg = map[string]any
+
+// Load is something a TV was asked to play.
+type Load struct {
+	URL, Mime string
+	Title     string
+	Start     float64
+	Tracks    []int // active subtitle track ids
+}
+
+// TV is a stand-in TV.
+type TV struct {
+	Addr string
+	// Refuse says why the TV can't play a load, or "".
+	Refuse func(Load) string
+	// App is what the TV shows before anything is played.
+	App string
+
+	mu     sync.Mutex
+	conns  map[net.Conn]func(op string)
+	loads  []Load
+	state  string // "", playing, paused
+	pos    float64
+	media  int
+	ours   bool // the media player is on screen
+	tracks []int
+}
+
+func start(t testing.TB, ln net.Listener, tv *TV, serve func(net.Conn)) *TV {
+	tv.Addr = ln.Addr().String()
+	tv.conns = map[net.Conn]func(string){}
+	t.Cleanup(func() { ln.Close(); tv.Drop() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go serve(c)
+		}
+	}()
+	return tv
+}
+
+// Loads returns what the TV was asked to play so far.
+func (tv *TV) Loads() []Load {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return append([]Load(nil), tv.loads...)
+}
+
+// Now returns the player's state ("" when nothing plays), position and
+// active subtitle tracks.
+func (tv *TV) Now() (state string, pos float64, tracks []int) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.state, tv.pos, tv.tracks
+}
+
+// At moves playback to pos and reports it.
+func (tv *TV) At(pos float64) {
+	tv.mu.Lock()
+	tv.pos = pos
+	tv.mu.Unlock()
+	tv.tell("status")
+}
+
+// Finish plays to the end; Fail stops with an error; Close closes the player
+// as its own remote control would; Drop cuts the connections.
+func (tv *TV) Finish() { tv.idle("finished") }
+func (tv *TV) Fail()   { tv.idle("error") }
+func (tv *TV) Close() {
+	tv.mu.Lock()
+	tv.ours = false
+	tv.mu.Unlock()
+	tv.idle("closed")
+}
+func (tv *TV) Drop() {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	for c := range tv.conns {
+		c.Close()
+	}
+}
+
+func (tv *TV) idle(op string) {
+	tv.mu.Lock()
+	tv.state = ""
+	tv.mu.Unlock()
+	tv.tell(op)
+}
+
+func (tv *TV) tell(op string) {
+	tv.mu.Lock()
+	var fns []func(string)
+	for _, f := range tv.conns {
+		fns = append(fns, f)
+	}
+	tv.mu.Unlock()
+	for _, f := range fns {
+		f(op)
+	}
+}
+
+func (tv *TV) join(c net.Conn, f func(string)) func() {
+	tv.mu.Lock()
+	tv.conns[c] = f
+	tv.mu.Unlock()
+	return func() {
+		tv.mu.Lock()
+		delete(tv.conns, c)
+		tv.mu.Unlock()
+		c.Close()
+	}
+}
+
+// load records l and starts it, or returns why not.
+func (tv *TV) load(l Load) string {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	tv.loads = append(tv.loads, l)
+	tv.media++
+	if tv.Refuse != nil {
+		if why := tv.Refuse(l); why != "" {
+			tv.state = ""
+			return why
+		}
+	}
+	tv.state, tv.pos, tv.tracks = "playing", l.Start, l.Tracks
+	return ""
+}
+
+// NewFCast starts an FCast v3 receiver.
+func NewFCast(t testing.TB) *TV {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv := &TV{}
+	return start(t, ln, tv, tv.fcast)
+}
+
+func (tv *TV) fcast(c net.Conn) {
+	var wmu sync.Mutex
+	send := func(op byte, body any) {
+		var j []byte
+		if body != nil {
+			j, _ = json.Marshal(body)
+		}
+		wmu.Lock()
+		defer wmu.Unlock()
+		c.Write(append(append(binary.LittleEndian.AppendUint32(nil, uint32(len(j)+1)), op), j...))
+	}
+	update := func(string) {
+		state, pos, _ := tv.Now()
+		send(6, msg{"state": map[string]int{"": 0, "playing": 1, "paused": 2}[state], "time": pos})
+	}
+	defer tv.join(c, func(op string) {
+		if op == "error" {
+			send(9, msg{"message": "decoder failed"})
+		}
+		update(op)
+	})()
+	send(11, msg{"version": 3})
+	for {
+		var n uint32
+		if binary.Read(c, binary.LittleEndian, &n) != nil || n < 1 || n > 32000 {
+			return
+		}
+		b := make([]byte, n)
+		if _, err := io.ReadFull(c, b); err != nil {
+			return
+		}
+		var m struct {
+			URL       string
+			Container string
+			Time      float64
+			Metadata  struct{ Title string }
+		}
+		json.Unmarshal(b[1:], &m)
+		switch b[0] {
+		case 1:
+			// What was there before is still reported at first.
+			update("")
+			if why := tv.load(Load{URL: m.URL, Mime: m.Container, Title: m.Metadata.Title, Start: m.Time}); why != "" {
+				send(9, msg{"message": why})
+			}
+		case 2, 3, 4, 5:
+			tv.mu.Lock()
+			switch b[0] {
+			case 2:
+				tv.state = "paused"
+			case 3:
+				tv.state = "playing"
+			case 4:
+				tv.state = ""
+			case 5:
+				tv.pos = m.Time
+			}
+			tv.mu.Unlock()
+		case 12:
+			send(13, nil)
+			continue
+		case 14:
+			body := msg{"displayName": "Test TV"}
+			if tv.App != "" {
+				body["playData"] = msg{"url": "http://example.test/x"}
+			}
+			send(14, body)
+			continue
+		default:
+			continue
+		}
+		update("")
+	}
+}
+
+// NewCast starts a Google Cast receiver.
+func NewCast(t testing.TB) *TV {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv := &TV{}
+	return start(t, ln, tv, tv.cast)
+}
+
+const (
+	nsReceiver = "urn:x-cast:com.google.cast.receiver"
+	nsMedia    = "urn:x-cast:com.google.cast.media"
+)
+
+func (tv *TV) cast(c net.Conn) {
+	var wmu sync.Mutex
+	send := func(ns string, m msg) {
+		j, _ := json.Marshal(m)
+		b := []byte{8, 0}
+		for _, f := range []struct {
+			n byte
+			s string
+		}{{2, "receiver-0"}, {3, "*"}, {4, ns}, {6, string(j)}} {
+			b = append(binary.AppendUvarint(append(b, f.n<<3|2), uint64(len(f.s))), f.s...)
+		}
+		wmu.Lock()
+		defer wmu.Unlock()
+		c.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...))
+	}
+	receiver := func(id any) {
+		tv.mu.Lock()
+		apps := []msg{}
+		if tv.ours {
+			apps = append(apps, msg{"appId": "CC1AD845", "displayName": "Default Media Receiver", "sessionId": "s1", "transportId": "t1"})
+		} else if tv.App != "" {
+			apps = append(apps, msg{"appId": "X", "displayName": tv.App, "sessionId": "x", "transportId": "x"})
+		}
+		tv.mu.Unlock()
+		send(nsReceiver, msg{"type": "RECEIVER_STATUS", "requestId": id, "status": msg{"applications": apps}})
+	}
+	media := func(id any, idle string) {
+		tv.mu.Lock()
+		st := msg{"mediaSessionId": tv.media, "playerState": map[string]string{"": "IDLE", "playing": "PLAYING", "paused": "PAUSED"}[tv.state], "currentTime": tv.pos}
+		if idle != "" {
+			st["idleReason"] = idle
+		}
+		tv.mu.Unlock()
+		send(nsMedia, msg{"type": "MEDIA_STATUS", "requestId": id, "status": []msg{st}})
+	}
+	defer tv.join(c, func(op string) {
+		switch op {
+		case "status":
+			media(0, "")
+		case "finished":
+			media(0, "FINISHED")
+		case "error":
+			send(nsMedia, msg{"type": "ERROR", "requestId": 0, "detailedErrorCode": 100})
+			media(0, "ERROR")
+		case "closed":
+			receiver(0)
+		}
+	})()
+	for {
+		var n uint32
+		if binary.Read(c, binary.BigEndian, &n) != nil || n > 1<<20 {
+			return
+		}
+		b := make([]byte, n)
+		if _, err := io.ReadFull(c, b); err != nil {
+			return
+		}
+		var ns string
+		var m struct {
+			Type           string
+			RequestID      int
+			CurrentTime    *float64
+			ActiveTrackIDs []int
+			Media          struct {
+				ContentURL, ContentType string
+				Metadata                struct{ Title string }
+			}
+		}
+		for len(b) > 0 {
+			tag := b[0]
+			v, w := binary.Uvarint(b[1:])
+			b = b[1+w:]
+			if tag&7 != 2 {
+				continue
+			}
+			switch tag >> 3 {
+			case 4:
+				ns = string(b[:v])
+			case 6:
+				json.Unmarshal(b[:v], &m)
+			}
+			b = b[v:]
+		}
+		at := 0.0
+		if m.CurrentTime != nil {
+			at = *m.CurrentTime
+		}
+		if m.Type == "LOAD" {
+			if why := tv.load(Load{URL: m.Media.ContentURL, Mime: m.Media.ContentType, Title: m.Media.Metadata.Title, Start: at, Tracks: m.ActiveTrackIDs}); why != "" {
+				send(nsMedia, msg{"type": "LOAD_FAILED", "requestId": m.RequestID, "reason": why})
+				continue
+			}
+		}
+		tv.mu.Lock()
+		switch m.Type {
+		case "LAUNCH":
+			tv.ours = true
+		case "STOP":
+			tv.ours, tv.state = false, ""
+		case "PAUSE":
+			tv.state = "paused"
+		case "PLAY":
+			tv.state = "playing"
+		case "SEEK":
+			tv.pos = at
+		case "EDIT_TRACKS_INFO":
+			tv.tracks = m.ActiveTrackIDs
+		}
+		tv.mu.Unlock()
+		switch {
+		case m.Type == "PING":
+			send("urn:x-cast:com.google.cast.tp.heartbeat", msg{"type": "PONG"})
+		case ns == nsReceiver:
+			receiver(m.RequestID)
+		case ns == nsMedia:
+			media(m.RequestID, "")
+		}
+	}
+}

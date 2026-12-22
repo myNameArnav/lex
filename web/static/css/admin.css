@@ -134,7 +134,7 @@ h2.with-info { display: flex; align-items: center; }
 .form-section details.caps summary { cursor: pointer; width: max-content; max-width: 100%; }
 .form-section details.caps summary h2 { display: inline; }
 .form-section details.caps[open] summary { margin-bottom: 14px; }
-.save-bar { position: sticky; bottom: 0; z-index: 5; padding: 12px 0 calc(12px + var(--sab)); margin-top: -4px; background: rgba(var(--bg-rgb),.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.save-bar { position: sticky; bottom: var(--remote-h); z-index: 5; padding: 12px 0 calc(12px + var(--sab)); margin-top: -4px; background: rgba(var(--bg-rgb),.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
 /* Landscape phones: a slimmer save bar leaves room for the form. */
 @media (max-width: 900px) and (max-height: 500px) { .save-bar { padding: 6px 0 calc(6px + var(--sab)); } }
 

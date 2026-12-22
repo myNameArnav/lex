@@ -23,6 +23,7 @@ const platform = detectPlatform(navigator.userAgent, navigator.maxTouchPoints);
 function setPreferred(on) { try { localStorage.setItem(MODE_KEY, on ? '1' : '0'); } catch {} }
 
 let root, main, ctxToken = 0;
+let tv = false; // this viewer may play on the TVs of the server's network
 // Each Pocket history entry keeps its position (state.pk: 0 for the page
 // Pocket opened on, the one before plus one for the rest), so Back steps back
 // only to a Pocket page and never out of lex.
@@ -45,8 +46,9 @@ function markDepth() {
   lastDepth = depth();
 }
 
-/** @param {HTMLElement} app @param {{ serverName: string }} state */
+/** @param {HTMLElement} app @param {{ serverName: string, caps?: { playOnTv?: boolean } }} state */
 export function start(app, state) {
+  tv = !!state.caps?.playOnTv;
   setPreferred(true);
   lastDepth = 0;
   positions.clear();
@@ -401,7 +403,7 @@ function playView(d) {
       if (sidecars.length === 1) { copy(link.subtitle(sidecars[0]), 'Subtitle link'); return; }
       popupMenu(btn, sidecars.map((s) => ({ label: subLabel(s), onClick: () => copy(link.subtitle(s), 'Subtitle link') })));
     } }, h('span', { html: icons.cc }), ' Subtitle file') : null;
-    actions.replaceChildren(...[platform === 'other' ? null : copyBtn, subBtn, watchedBtn].filter(Boolean));
+    actions.replaceChildren(...[tvBtn, platform === 'other' ? null : copyBtn, subBtn, watchedBtn].filter(Boolean));
     Promise.resolve(getLink(file.id)).catch(() => {});
   };
 
@@ -419,6 +421,7 @@ function playView(d) {
       toast(played ? 'Marked watched' : 'Marked unwatched');
     } catch (err) { toast(err.message, 'error'); }
   };
+  const tvBtn = tv ? h('button', { class: 'btn pk-tv', type: 'button', 'aria-haspopup': 'dialog', onclick: async () => (await import('../tv-remote.js')).playOnTV(it, file) }, h('span', { html: icons.tv }), ' Play on TV') : null;
   const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const link = await ready(); if (link) copy(link.video, 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
   build();
 

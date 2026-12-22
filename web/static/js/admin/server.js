@@ -211,10 +211,13 @@ export async function generalSection() {
 }
 
 export function networkSection() {
-  return configForm(({ num, list, tg }) => [
+  return configForm(({ draft, num, list, tg }) => [
     h('div', { class: 'form-section' }, h('h2', null, 'Remote access'),
       field('Remote bitrate limit (kbps)', num('remoteMaxBitrate', { min: 0, step: 500 }), '0 = unlimited. Applies to clients outside the local networks below; files above it get transcoded.'),
       field('Local networks (CIDR, comma separated)', list('localNetworks'))),
+    h('div', { class: 'form-section' }, heading('Play on TV', 'Lex finds the TVs on this server’s own network (Google Cast, or an FCast player) and plays titles on them itself. The phone or computer is only the remote, wherever it is, so the TV doesn’t need the page to stay open.'),
+      field('Who can play on TVs', select(draft.playOnTv, [['admins', 'Admins only'], ['everyone', 'Everyone'], ['off', 'Nobody']], (v) => { draft.playOnTv = v; }),
+        'Anyone allowed can take over a TV, after confirming if it’s in use. Pages already open show the change once reloaded.')),
     h('div', { class: 'form-section' }, h('h2', null, 'Reverse proxy'),
       tg('trustProxy', 'Trust reverse-proxy headers', 'Enable only behind a proxy that replaces client-supplied forwarding headers.'),
       field('Trusted proxy peers (CIDR, comma separated)', list('trustedProxies'), 'Only these peers may supply client IP and HTTPS headers. Defaults to loopback; use exact proxy addresses where possible.')),

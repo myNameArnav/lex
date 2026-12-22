@@ -54,6 +54,7 @@ type serverCaps struct {
 	Transcode bool `json:"transcode"`
 	// CastProfiles are the Cast device types a viewer can pick from.
 	CastProfiles []castProfileView `json:"castProfiles"`
+	PlayOnTV     bool              `json:"playOnTv"`
 }
 
 type castProfileView struct {
@@ -71,6 +72,7 @@ func (s *Server) caps(u *store.User) serverCaps {
 		MaxTranscodeHeight: c.MaxTranscodeHeight,
 		Transcode:          c.EnableTranscode,
 		CastProfiles:       castProfileViews(),
+		PlayOnTV:           s.mayPlayOnTV(u),
 	}
 }
 
