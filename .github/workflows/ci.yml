@@ -1,6 +1,7 @@
 name: CI
-# Pull requests only: a PR's run tests it merged into main, so the merge
-# itself needn't run again. PRs that only change docs or the version
+# Checks run on pull requests only: a PR's run tests it merged into main, so
+# the merge itself needn't run again. A push to main only fills the build
+# caches that pull requests read (they can't read each other's). PRs that only change docs or the version
 # number (releases) skip it, and so do draft PRs: CI runs once the PR is
 # marked ready for review.
 on:
@@ -10,16 +11,28 @@ on:
       - '**.md'
       - internal/version/VERSION
       - LICENSE
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # The race detector watches Lex's own code. In these pure-Go libraries it
+  # only makes tests several times slower.
+  RACE: >-
+    -race
+    -gcflags=modernc.org/...=-race=false
+    -gcflags=github.com/deepteams/webp/...=-race=false
+    -gcflags=golang.org/x/image/...=-race=false
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.8.0
+  GITLEAKS: github.com/zricethezav/gitleaks/v8@v8.30.1
 # The checks run as parallel jobs; "check" passes only when all of them do.
 jobs:
   test:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -28,10 +41,18 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-          cache: true
-      - run: go test -race ./...
+          cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/ci.yml') }}
+          restore-keys: go-race-
+      - name: Tests with the race detector
+        run: go test $RACE $(go list ./... | grep -v '^lex/internal/apitypes$')
   lint:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -40,7 +61,14 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-tools-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/ci.yml') }}
+          restore-keys: go-tools-
       - name: Formatting and dependency consistency
         run: |
           test -z "$(gofmt -l cmd internal web)"
@@ -50,14 +78,16 @@ jobs:
         run: |
           go vet ./...
           for file in web/static/js/*.js web/static/js/*/*.js; do node --input-type=module --check < "$file"; done
+          # Type-checks the whole API: slow, and the race detector adds nothing.
+          go test ./internal/apitypes
           node --experimental-vm-modules --test web/tests/*.test.mjs
           bash -n deploy/deploy.sh
           docker compose config --quiet
           docker compose -f docker-compose.yml -f docker-compose.rpi.yml config --quiet
       - name: Vulnerability scanning
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+        run: go run $GOVULNCHECK ./...
   types:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -66,6 +96,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
+          no-cache: true
       - name: UI type check
         run: |
           bun check -p web/tsconfig.json
@@ -73,7 +104,7 @@ jobs:
       - name: Build and validate release UI
         run: bun scripts/build-ui.mjs "$RUNNER_TEMP/web/static"
   security:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     env:
       # A pull request's history scans cover only its own commits: the base
@@ -88,15 +119,22 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-tools-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/ci.yml') }}
+          restore-keys: go-tools-
       - name: Publication privacy checks
         run: python3 scripts/check-publication.py ${BASE_REF:+--since "origin/$BASE_REF"}
       - name: Secret scanning
         run: |
-          go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner --log-opts="${BASE_REF:+origin/$BASE_REF..}HEAD" .
-          go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir --redact --no-banner .
+          go run $GITLEAKS git --redact --no-banner --log-opts="${BASE_REF:+origin/$BASE_REF..}HEAD" .
+          go run $GITLEAKS dir --redact --no-banner .
   check:
-    if: ${{ always() && !github.event.pull_request.draft }}
+    if: ${{ always() && github.event_name != 'push' && !github.event.pull_request.draft }}
     needs: [test, lint, types, security]
     runs-on: ubuntu-latest
     steps:
@@ -107,3 +145,46 @@ jobs:
           done
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+  # Compiles everything the checks need and saves it on main. The key only
+  # changes with the dependencies, Go or this file, so most pushes find the
+  # cache in place and stop there.
+  cache:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        kind: [race, tools]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: cache
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ matrix.kind }}-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/ci.yml') }}
+          lookup-only: true
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Compile the tests
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'race'
+        run: go test $RACE -run '^$' ./...
+      - name: Compile the static checks
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.kind == 'tools'
+        run: |
+          go vet ./...
+          go test -run '^$' ./internal/apitypes
+          go run $GOVULNCHECK -version
+          go run $GITLEAKS version
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
