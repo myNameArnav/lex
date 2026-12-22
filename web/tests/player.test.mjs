@@ -4,11 +4,11 @@ import test from 'node:test';
 import vm from 'node:vm';
 import * as substyle from '../static/js/substyle.js';
 import { subtitleChoice } from '../static/js/track-memory.js';
-import { diskLevel } from '../static/js/buffering.js';
+import { bufferingCause, convertsTooSlowly, diskLevel } from '../static/js/buffering.js';
 
 // Run the actual Player methods with a native video whose play() stays
 // pending and never emits an error, as in the Firefox MKV startup hang.
-async function fixture({ latency = 0, method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null } = {}) {
+async function fixture({ latency = 0, method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null, caps = { mse: true } } = {}) {
   let now = 0;
   let timerID = 0;
   const timers = new Map();
@@ -80,10 +80,10 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
         return { plan: { ...player.plan, method: body.mode, url: '/stream', hls: false }, file: player.file };
       }, img() {},
     },
-    './caps.js': { detectCaps: () => ({ mse: true }) },
+    './caps.js': { detectCaps: () => caps },
     // No Cast SDK here; tests that cast set player.casting themselves.
     './cast.js': { castCapable: () => false, loadCast: async () => false, onCastChange: () => () => {}, castState: () => 'NO_DEVICES_AVAILABLE', context: () => null },
-    './buffering.js': { bufferingCause: () => null, diskLevel },
+    './buffering.js': { bufferingCause: (o) => (o.convert ? bufferingCause(o) : null), convertsTooSlowly, diskLevel },
     './audio-fx.js': { AudioFX: class {}, audioFxSupported: () => false, fxLabel: () => '' },
     './substyle.js': { ...substyle },
     './pgs.js': { PgsRenderer: class { setTrack() {} setOffset() {} destroy() {} } },
@@ -154,7 +154,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
     item: { id: 1 }, file: { id: 2 }, trick: { fileId: 2 },
     fx: { routed: false, active: false, state: {}, set() {}, close() {} },
     mode: 'auto', quality: 0, audio: 1, subtitle: -1, sessionId: 'session',
-    closed: false, started: false, fallbacks: 0, bufHist: [], stalls: { count: 0, secs: 0, since: 0 },
+    closed: false, started: false, fallbacks: 0, bufHist: [], slowAudio: new Set(), stalls: { count: 0, secs: 0, since: 0 },
     root: Object.assign(new EventTarget(), { remove() {}, querySelectorAll: () => [], classList: classes() }),
     seek: Object.assign(new EventTarget(), { classList: classes() }),
     playBtn: { classList: classes(), setAttribute() {} }, methodEl: { setAttribute() {} }, fsBtn: { classList: classes(), setAttribute() {} },
@@ -931,6 +931,46 @@ test('a failed audio converter lets the server convert the audio with the same m
   assert.equal(f.requests[0].mode, 'remux');
   assert.equal(f.requests[0].caps.clientAudio.length, 0);
   assert.equal(f.player.fallbacks, 0);
+});
+
+test('a device that converts audio too slowly hands it to the server after a real stall', async () => {
+  const stalled = async ({ speed = 0.8, share = 0.9, count = 1, wait = 3500, started = true } = {}) => {
+    const f = await fixture({ method: 'remux' });
+    f.player.plan.clientAudio = { codec: 'dts', channels: 6, bitrate: 384 };
+    f.player.engine = { retries: 0, stats: () => ({ convert: { speed, share } }), describe: () => '', destroy() {} };
+    f.player.statusEl = { dataset: {}, textContent: '' };
+    f.player.started = started;
+    f.video.paused = false;
+    f.player.stalls.count = count - 1;
+    await f.advance(500);
+    f.video.dispatchEvent(new Event('waiting'));
+    await f.advance(wait);
+    return f;
+  };
+  const f = await stalled();
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].mode, 'auto');
+  assert.equal(f.player.fallbacks, 0);
+  assert.match(f.toasts[0][0], /converts the audio too slowly/);
+  // Only this codec, and for later titles too.
+  assert.deepEqual([...f.player.slowAudio], ['dts']);
+  // The first moments of a stall say nothing; stalling again does.
+  assert.equal((await stalled({ wait: 1000 })).requests.length, 0);
+  assert.equal((await stalled({ wait: 1000, count: 2 })).requests.length, 1);
+  // Starting takes a moment longer, but not forever.
+  assert.equal((await stalled({ started: false, count: 0 })).requests.length, 0);
+  assert.equal((await stalled({ started: false, count: 0, wait: 6000 })).requests.length, 1);
+  // Fast enough, or waiting for the network instead.
+  assert.equal((await stalled({ speed: 3 })).requests.length, 0);
+  assert.equal((await stalled({ share: 0.2 })).requests.length, 0);
+  assert.equal((await stalled({ speed: 0, share: 0 })).requests.length, 0);
+});
+
+test('only the codecs a device was too slow at go to the server', async () => {
+  const f = await fixture({ method: 'remux', caps: { mse: true, clientAudio: ['ac3', 'eac3', 'dts'] } });
+  f.player.slowAudio.add('dts');
+  await f.player.loadPlan(0);
+  assert.deepEqual([...f.requests[0].caps.clientAudio], ['ac3', 'eac3']);
 });
 
 test("a browser that can't decode the converted AAC lets the server convert the audio, not transcode", async () => {

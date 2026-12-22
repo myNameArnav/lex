@@ -39,11 +39,53 @@ export class AudioWorker extends WorkerRPC {
 // the init segment needs) before giving up.
 const MAX_WAITING = 8;
 
+// Audio is decoded about this many seconds at a time. A fragment is as long
+// as the video's keyframe distance, often 10 s: on a slow device one request
+// for all of it would look like a stream that stopped.
+const PIECE_SECONDS = 1;
+
+// SpeedMeter measures how fast audio is converted, over the last pieces.
+// skip() leaves out the piece being converted, whose time isn't
+// representative (the tab went to the background).
+const METER_PIECES = 8;
+const METER_MIN_SECONDS = 3;
+export class SpeedMeter {
+  constructor(now = () => performance.now()) {
+    this.now = now;
+    this.pieces = [];
+    this.last = now();
+  }
+
+  // seconds of audio converted in ms of work.
+  add(seconds, ms) {
+    const now = this.now(), wall = now - this.last;
+    this.last = now;
+    if (this.skipped) { this.skipped = false; return; }
+    if (!(seconds > 0) || !(ms > 0)) return;
+    this.pieces.push({ seconds, ms, wall: Math.max(wall, ms) });
+    if (this.pieces.length > METER_PIECES) this.pieces.shift();
+  }
+
+  skip() { this.skipped = true; }
+
+  // speed: seconds of audio converted per second of work (0: not known yet).
+  // share: how much of the time went to converting (0-1). The rest is
+  // waiting for data, or for room in the buffer.
+  read() {
+    const sum = { seconds: 0, ms: 0, wall: 0 };
+    for (const p of this.pieces) for (const k in sum) sum[k] += p[k];
+    if (sum.seconds < METER_MIN_SECONDS) return { speed: 0, share: 0 };
+    return { speed: sum.seconds * 1000 / sum.ms, share: sum.ms / sum.wall };
+  }
+}
+
 // AudioConverter rewrites one server stream. push() takes the stream's
 // bytes in order and returns the segments to append to the SourceBuffer.
+// onWork(seconds, ms) hears of each piece of audio converted.
 export class AudioConverter {
-  constructor(worker, { channels = 2, bitrate = 192 } = {}) {
+  constructor(worker, { channels = 2, bitrate = 192 } = {}, onWork = null) {
     this.worker = worker;
+    this.onWork = onWork;
     this.channels = channels;
     this.bitrate = bitrate;
     this.reader = new BoxReader();
@@ -110,12 +152,24 @@ export class AudioConverter {
     const audio = trafs.find((t) => t.id === this.audio.id);
     const vfrag = video.length ? videoFragment(++this.seq, moof, video) : null;
     if (!audio || !audio.samples.length) return this.output(vfrag, null);
-    const sizes = audio.samples.map((s) => s.data.byteLength);
+    const out = [], { samples } = audio, { timescale } = this.audio;
+    for (let i = 0; i < samples.length;) {
+      let j = i, ticks = 0;
+      while (j < samples.length && ticks < PIECE_SECONDS * timescale) ticks += samples[j++].duration;
+      const res = await this.decode(samples.slice(i, j));
+      this.onWork?.(ticks / timescale, res.ms);
+      out.push(...this.output(i ? null : vfrag, res));
+      i = j;
+    }
+    return out;
+  }
+
+  decode(samples) {
+    const sizes = samples.map((s) => s.data.byteLength);
     const data = new Uint8Array(sizes.reduce((a, b) => a + b, 0));
     let at = 0;
-    for (const s of audio.samples) { data.set(s.data, at); at += s.data.byteLength; }
-    const res = await this.request({ op: 'decode', data, sizes, pts: audio.samples.map((s) => s.time) }, [data.buffer]);
-    return this.output(vfrag, res);
+    for (const s of samples) { data.set(s.data, at); at += s.data.byteLength; }
+    return this.request({ op: 'decode', data, sizes, pts: samples.map((s) => s.time) }, [data.buffer]);
   }
 
   // output turns a video fragment and converted audio into segments. Until

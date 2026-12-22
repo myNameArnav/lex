@@ -20,6 +20,8 @@ const VIEWER_HINT = 'Should recover once the server catches up.';
 // may lower the quality. method: the plan's method; rate: playback speed.
 // diskWait: the share of its time the server spent reading the file from
 // disk rather than sending it (0-1, heartbeats; only for file reads).
+// convert: how fast this device converts the audio and how much of its time
+// that takes ({ speed, share }), if it does.
 // host: what is overloading the server ([{ kind, text }], worst first).
 // Whether data arrives comfortably faster than the stream plays.
 function keepsUp(needKbps, bandwidth, rate) {
@@ -37,12 +39,23 @@ export function diskLevel({ diskWait = 0, needKbps = 0, bandwidth = 0, rate = 1,
   return diskWait >= 0.6 ? 'bad' : diskWait >= 0.3 ? 'warn' : '';
 }
 
-export function bufferingCause({ needKbps = 0, bandwidth = 0, remote = false, job = null, rate = 1, canTranscode = true, isAdmin = false, method = '', diskWait = 0, host = [] } = {}) {
+// Whether converting the audio is what holds playback up: barely faster than
+// it plays (the video and downloads need time too), and most of the wait.
+export function convertsTooSlowly(convert, rate = 1) {
+  return !!convert && convert.speed > 0 && convert.speed < rate * 1.2 && convert.share >= 0.5;
+}
+
+export function bufferingCause({ needKbps = 0, bandwidth = 0, remote = false, job = null, rate = 1, canTranscode = true, isAdmin = false, method = '', diskWait = 0, host = [], convert = null } = {}) {
   const strain = (host || [])[0] || null;
   const serverHint = (kind) => (isAdmin ? ADMIN_HINTS[kind] || '' : VIEWER_HINT);
   const need = needKbps * 1000 * rate;
   const fastEnough = keepsUp(needKbps, bandwidth, rate);
 
+  // The data is here; this device can't convert it in time. A download that
+  // waits for that looks slow too, so check this first.
+  if (convertsTooSlowly(convert, rate)) {
+    return { kind: 'device', text: `This device converts the audio too slowly to play it (${convert.speed.toFixed(1)}x).`, hint: '' };
+  }
   // This stream is mostly waiting on the server's drive.
   if (diskWait >= 0.6 && !fastEnough) {
     const disk = (host || []).find((s) => s.kind === 'disk');

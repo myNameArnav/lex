@@ -11,7 +11,7 @@ import { fxLabel } from '../audio-fx.js';
 import { prefs } from '../prefs.js';
 import { h, icons, METHOD_LABEL, fmtTime, reasonLabel, fmtBitrate, fmtBytes, channelName, langName, clear, toast, fmtClock, plural } from '../ui.js';
 import { secs, copied } from './format.js';
-import { diskLevel } from '../buffering.js';
+import { convertsTooSlowly, diskLevel } from '../buffering.js';
 
 // The pure pieces statsModel and streamStatsModel share.
 
@@ -269,7 +269,7 @@ export const stats = {
     if (es?.fileBytes != null) r('File read', fmtBytes(es.fileBytes), `range requests${es.fileRate ? ` at ${fmtBitrate(es.fileRate * 8)}` : ''} · remuxer memory ${fmtBytes(es.remuxHeap)}`);
     r('Server rate', fmtBitrate(this.serverRate * 8));
     const cause = cs.bufferEvents || cs.buffering ? this.bufferCause() : null;
-    if (cause) r('Likely cause', ({ network: 'data arrives too slowly', disk: 'server disk too slow', cpu: 'server CPU maxed out', memory: 'server short of memory', throttled: 'server throttled' })[cause.kind] || 'server converts too slowly', cause.hint, 'warn', `${cause.text} ${cause.hint}`.trim());
+    if (cause) r('Likely cause', ({ network: 'data arrives too slowly', disk: 'server disk too slow', cpu: 'server CPU maxed out', memory: 'server short of memory', throttled: 'server throttled', device: 'this device converts the audio too slowly' })[cause.kind] || 'server converts too slowly', cause.hint, 'warn', `${cause.text} ${cause.hint}`.trim());
     stallsRow(r, cs);
     r('Read from', this.cached ? 'SSD cache' : 'library disk');
     if (fileRoute) r('Disk wait', `${Math.round(this.diskWait * 100)}%`, `of serving time spent reading the file${!diskLvl && this.diskWait >= 0.3 ? ' · reads keep up' : ''}`, diskLvl);
@@ -293,6 +293,7 @@ export const stats = {
     if (as) sum(`${as.codec.toUpperCase()} ${channelName(as.channels)} → ${p.audioOut && / \(copy\)$/.test(p.audioOut) ? 'copied' : (p.audioOut || 'none')}`);
     if (as) r('Source', `${as.codec.toUpperCase()} ${channelName(as.channels)}`, [as.sampleRate ? as.sampleRate / 1000 + 'kHz' : '', langName(as.language)].filter(Boolean).join(' · '));
     r('Output', copied(p.audioOut) || 'none');
+    if (es?.convert?.speed) r('Conversion', `${es.convert.speed.toFixed(es.convert.speed >= 10 ? 0 : 1)}x`, 'speed in this browser', convertsTooSlowly(es.convert, v.playbackRate || 1) ? 'warn' : '');
     if (this.fx.active) r('Effects', fxLabel(this.fx.state), 'in the browser');
 
     if (j) {

@@ -105,6 +105,8 @@ export class Player {
     this.mode = startMode();
     this.quality = startQuality();
     this.fallbacks = 0;
+    // Audio codecs this device converts too slowly (audioTooSlow).
+    this.slowAudio = new Set();
     this.stalls = { count: 0, secs: 0, since: 0 };
     this.lastJob = null;
     this.serverRate = 0;
@@ -497,6 +499,8 @@ export class Player {
     let caps = detectCaps();
     // Browser audio conversion failed for this file: the server converts.
     if (this.noClientAudio) caps = { ...caps, clientAudio: [] };
+    // This device was too slow at converting these codecs.
+    else if (this.slowAudio.size) caps = { ...caps, clientAudio: (caps.clientAudio || []).filter((c) => !this.slowAudio.has(c)) };
     // So did remuxing it in the browser: the server remuxes.
     if (this.noClientRemux) caps = { ...caps, clientRemux: [] };
     // Drawing PGS failed, or burning in was asked for in Settings.
@@ -736,6 +740,9 @@ export class Player {
   checkWaiting() {
     if (!this.waitingSince || this.closed || this.errEl || this.recovering || this.video.ended) return;
     const waited = performance.now() - this.waitingSince;
+    // A real stall, not the moment a seek or the start takes: one that lasts, or another.
+    if (!this.video.paused && !document.hidden && (waited >= (this.started ? 3000 : 5000) || this.stalls.count >= 2) &&
+        this.bufferCause()?.kind === 'device') return this.audioTooSlow();
     // Spinning for a long time: put what the player sees in the server log.
     if (waited >= 20000 && !this.waitLogged) {
       this.waitLogged = true;
@@ -793,7 +800,20 @@ export class Player {
     return bufferingCause({
       needKbps: this.plan.bitrate, bandwidth: this.arrivalRate(), remote: !!this.plan.remote, job: this.lastJob, rate: this.video.playbackRate || 1,
       canTranscode: state.caps?.transcode !== false, isAdmin: !!state.me?.isAdmin, method: this.plan.method, diskWait: this.diskWait, host: this.host,
+      convert: this.engine?.stats().convert,
     });
+  }
+
+  // This device can't convert the audio as fast as it plays: the server
+  // does, for the rest of this playback and for later titles with this codec.
+  audioTooSlow() {
+    if (!this.plan.clientAudio || this.failedPlan === this.plan) return;
+    this.failedPlan = this.plan;
+    const { codec } = this.plan.clientAudio;
+    this.slowAudio.add(codec);
+    this.logEvent('fallback', `${this.plan.method} (browser audio) at ${clock(this.video.currentTime)}: this device converts ${codec} at ${this.engine.stats().convert.speed.toFixed(2)}x`);
+    toast('This device converts the audio too slowly. The server will convert it');
+    return this.replan({ mode: this.mode, resume: true });
   }
 
   // An admin stopped this session from the dashboard: stay stopped (no
