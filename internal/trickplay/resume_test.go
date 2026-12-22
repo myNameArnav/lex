@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"lex/internal/fftest"
 	"lex/internal/logx"
 	"lex/internal/proc"
 	"lex/internal/store"
@@ -65,9 +66,7 @@ func TestResumeFrom(t *testing.T) {
 // through; newGen makes generators with an empty preview folder.
 func resumeFixture(t *testing.T) (f *store.File, ref *Meta, refDir string, newGen func() *Generator) {
 	t.Helper()
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	fftest.Need(t)
 	const dur = 1600
 	src := filepath.Join(t.TempDir(), "clip.mkv")
 	out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:r=4:d="+strconv.Itoa(dur),
@@ -121,7 +120,7 @@ func sameSheets(t *testing.T, g *Generator, f *store.File, ref *Meta, refDir str
 
 // A generation stopped for playback carries on afterwards and ends with the
 // same sheets as one that ran straight through.
-func TestGenerateResumesAfterPlayback(t *testing.T) {
+func TestGenerateResumesAfterPlayback_FFmpeg(t *testing.T) {
 	f, ref, refDir, newGen := resumeFixture(t)
 	defer func(p time.Duration) { proc.YieldEvery = p }(proc.YieldEvery)
 	proc.YieldEvery = 5 * time.Millisecond
@@ -143,15 +142,16 @@ func TestGenerateResumesAfterPlayback(t *testing.T) {
 		}
 		break
 	}
+	// It stops 1/8 of the way in, so this means pausing is broken.
 	if !paused {
-		t.Skip("FFmpeg finished before playback could stop it")
+		t.Fatal("FFmpeg finished before playback could stop it")
 	}
 	sameSheets(t, g, f, ref, refDir)
 }
 
 // After a stop that left sheets 1–3 and a fourth cut short, the next run
 // keeps 1–3 (FFmpeg seeks past them) and makes the rest.
-func TestGenerateResumesAfterLastWholeSheet(t *testing.T) {
+func TestGenerateResumesAfterLastWholeSheet_FFmpeg(t *testing.T) {
 	f, ref, refDir, newGen := resumeFixture(t)
 	g := newGen()
 	tmp := g.fileDir(f) + ".tmp"

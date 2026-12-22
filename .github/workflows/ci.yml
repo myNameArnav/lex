@@ -51,6 +51,40 @@ jobs:
           restore-keys: go-race-
       - name: Tests with the race detector
         run: go test $RACE $(go list ./... | grep -v '^lex/internal/apitypes$')
+  # The tests that run the real FFmpeg, which the test job skips: the runner
+  # has none. internal/fftest makes their names end in _FFmpeg.
+  ffmpeg:
+    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/ci.yml') }}
+          restore-keys: go-race-
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+          ffmpeg -version
+      - name: FFmpeg tests with the race detector
+        shell: bash # with pipefail
+        env:
+          LEX_REQUIRE_FFMPEG: 1 # fail, don't skip
+        run: |
+          go test $RACE -v -run '_FFmpeg$' ./... | tee "$RUNNER_TEMP/ffmpeg-tests.log"
+          # A pattern that matches nothing would pass too.
+          passed=$(grep -c '^--- PASS: ' "$RUNNER_TEMP/ffmpeg-tests.log")
+          echo "$passed FFmpeg tests passed"
   lint:
     if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -135,7 +169,7 @@ jobs:
           go run $GITLEAKS dir --redact --no-banner .
   check:
     if: ${{ always() && github.event_name != 'push' && !github.event.pull_request.draft }}
-    needs: [test, lint, types, security]
+    needs: [test, ffmpeg, lint, types, security]
     runs-on: ubuntu-latest
     steps:
       - name: All checks passed

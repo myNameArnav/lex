@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"lex/internal/fftest"
 	"lex/internal/store"
 )
 
@@ -23,10 +24,8 @@ func TestVoiceDownmix(t *testing.T) {
 }
 
 // Every filter VoiceDownmix makes must run in ffmpeg on its layout.
-func TestVoiceDownmixRunsInFFmpeg(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("no ffmpeg")
-	}
+func TestVoiceDownmixRuns_FFmpeg(t *testing.T) {
+	fftest.Need(t)
 	for l := range layoutChannels {
 		f := VoiceDownmix(&store.Stream{ChannelLayout: l})
 		out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=sample_rate=48000:channel_layout="+l,
