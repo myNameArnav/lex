@@ -203,6 +203,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   needs converting waits on a "Waiting for the server" screen and starts on
   its own once a slot frees up. Admins see who holds the slots and can stop
   one from there.
+- Opening a title's page wakes a sleeping hard drive, so Play doesn't wait for it.
 - Optional SSD cache that copies what you're watching off a slow hard drive.
   The copy starts at the play position, playback switches to it once it's
   ahead, and it pauses while another stream waits on the drive. If you stop

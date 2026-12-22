@@ -294,6 +294,13 @@ export function retryWhileFetching(ctx, it) {
   refreshLater(ctx, 8000, () => { metaRetried = it.id; });
 }
 
+// wakeDrive has the server spin up the hard drive a file is on, so that Play
+// needn't wait for it. Only a visit does this: a page that refreshes itself
+// or details fetched ahead on hover don't. A failure shows up at Play.
+function wakeDrive(fileId) {
+  api(`/api/files/${fileId}/wake`, { method: 'POST' }).catch(() => {});
+}
+
 function mediaView(ctx, d, compatReq, revealed = false) {
   const hidden = !revealed && protectedEpisode(d.item);
   const it = d.item;
@@ -313,6 +320,7 @@ function mediaView(ctx, d, compatReq, revealed = false) {
   // Play plays the version last chosen on this device (see versions.js).
   const files = orderFiles(d.files || []);
   const file = files.length ? chosenFile(it.id, files) : null;
+  if (file && !ctx.soft && !revealed) wakeDrive(file.id);
   const compat = file ? compatBadge(file.id, compatReq, null) : null;
   const info = [];
   if (isEp && d.show) {
@@ -408,13 +416,16 @@ function versionPicker(it, files, file) {
 }
 
 // Reserve the chip's exact footprint while the season and verdict load.
-// Replacing the slot on episode changes isolates late responses.
-export function episodeCompat(next, signal) {
+// Replacing the slot on episode changes isolates late responses. visit: the
+// page was just opened, so the episode's drive should be awake for Play.
+export function episodeCompat(next, signal, visit = false) {
   if (!next) return h('span', { hidden: true });
   const label = fmtEpisode(next);
   const slot = h('span', { class: 'episode-compat' },
     h('button', { class: 'pill play-tier', type: 'button', disabled: true, 'aria-hidden': 'true' }, TIERS.unplayable.label));
   api(`/api/items/${next.id}/compat`, { method: 'POST', body: compatRequest(), signal }).then(async (r) => {
+    const file = chosenFile(next.id, r.files.map((v) => ({ id: v.fileId })));
+    if (visit && file) wakeDrive(file.id);
     const warning = await episodeWarning(next.id, r.files, async () =>
       (await api(`/api/items/${next.id}`, { signal })).files || []);
     if (!warning || signal.aborted) return;

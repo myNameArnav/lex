@@ -529,8 +529,8 @@ export function replaceHash(hash) {
 // same scroll and shelf positions, focus back on the same data-focus-key.
 // ctx.load opts a JSON request into Back/Forward restoration. ctx.onLeave
 // registers a cleanup (timers, listeners) run once the view is replaced or
-// abandoned. restore is the saved
-// { y, shelves, loaded } (or null) so a view can load enough to reach it.
+// abandoned. ctx.soft: the page redraws itself, nobody just opened it.
+// restore is the saved { y, shelves, loaded } (or null) so a view can load enough to reach it.
 export async function route({ soft = false, refreshed = null } = {}) {
   if (!state.me) return;
   closePopupMenu();
@@ -606,7 +606,7 @@ export async function route({ soft = false, refreshed = null } = {}) {
     });
   });
   const ctx = {
-    ...lifecycle, token, query, restore, refreshed: !!refreshed,
+    ...lifecycle, token, query, restore, soft, refreshed: !!refreshed,
     hasSnapshot: path => refreshed?.has(path) || visit.has(path),
     load(path, request = () => takeEarly(path, ac.signal)) {
       // Keep expanded groups on Back, but recheck watch state before showing spoilers.

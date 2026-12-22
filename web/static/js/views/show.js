@@ -59,7 +59,7 @@ export async function showView(ctx, d) {
   const poster = heroPoster(it, 'poster', false);
   const next = d.nextEpisode;
   let cta = heroActions(d);
-  let warning = episodeCompat(next, ctx.signal);
+  let warning = episodeCompat(next, ctx.signal, !ctx.soft);
   const n = seasons.filter((s) => s.season > 0).length;
   const info = [h('h1', null, it.title),
     facts(it, [n ? h('span', null, plural(n, 'season')) : null, it.studios?.length ? h('span', null, it.studios[0]) : null, warning])];

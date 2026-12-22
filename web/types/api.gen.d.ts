@@ -1269,6 +1269,7 @@ export type ApiRoutes = [
   ["POST", `/api/files/${string}/subsearch`, { remaining?: number | null; index: number; type: string; codec: string; profile?: string; level?: number; pixFmt?: string; bitDepth?: number; width?: number; height?: number; frameRate?: number; hdr?: string; dvProfile?: number; dvCompat?: number; channels?: number; channelLayout?: string; sampleRate?: number; bitrate?: number; language?: string; title?: string; default?: boolean; forced?: boolean; textSub?: boolean; external?: boolean; downloaded?: boolean; downloadedBy?: number; codecString?: string; }, { fileId: number; language: string; release: string; hearingImpaired: boolean; }],
   ["GET", `/api/files/${string}/thumb`, any, any],
   ["GET", `/api/files/${string}/trickplay`, Meta | null, any],
+  ["POST", `/api/files/${string}/wake`, { waking: boolean; }, any],
   ["GET", `/api/items/${string}/children`, (Item | null)[], any],
   ["POST", `/api/items/${string}/compat`, { remote: boolean; files: fileVerdict[]; }, compatReq],
   ["PUT", `/api/items/${string}/details`, Item | null, detailsReq],

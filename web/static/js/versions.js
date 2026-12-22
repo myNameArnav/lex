@@ -45,7 +45,10 @@ function load() {
 // device if it still exists, else the first. A version that can't be read
 // (damaged or still downloading) gives way to one that can; the parts of a
 // split film don't, as they aren't alternatives.
-/** @param {number} itemId @param {fileView[]} files */
+/**
+ * @template {{ id: number, part?: number, unreadable?: boolean }} F
+ * @param {number} itemId @param {F[]} files
+ */
 export function chosenFile(itemId, files) {
   const id = load()[itemId];
   const pick = (list) => list.find((f) => f.id === id) || list[0];
