@@ -334,11 +334,12 @@ function mediaView(ctx, d, compatReq, revealed = false) {
       next.querySelector('h1').tabIndex = -1;
       next.querySelector('h1').focus({ preventScroll: true });
     }, 'btn lg') : trailerButton(it, d.extras),
-    watchedButton(it, onChange),
-    it.kind === 'movie' ? favButton(it) : null,
-    it.kind === 'movie' ? watchlistButton(it) : null,
-    linesButton(it, file),
-    moreButton(it, d)));
+    h('div', { class: 'title-tools' },
+      watchedButton(it, onChange),
+      it.kind === 'movie' ? favButton(it) : null,
+      it.kind === 'movie' ? watchlistButton(it) : null,
+      linesButton(it, file),
+      moreButton(it, d))));
   if (files.length > 1) info.push(versionPicker(it, files, file));
   if (!hidden && it.tagline) info.push(h('div', { class: 'tagline' }, it.tagline));
   if (!hidden) info.push(h('p', { class: 'overview' }, it.overview || (it.metaStatus === 0 ? 'Fetching details…' : 'No description available.')));

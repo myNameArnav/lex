@@ -29,7 +29,10 @@
 .page.settings { max-width: 1300px; margin-inline: auto; }
 .settings-layout { display: grid; grid-template-columns: 232px minmax(0, 960px); gap: 40px; align-items: start; }
 .settings-side { position: sticky; top: calc(var(--top) + 20px); display: grid; gap: 14px; align-content: start; }
-.settings-side .side-nav { position: static; top: auto; }
+.settings-picker { display: none; }
+.settings-side .side-nav { position: static; max-height: max(160px, calc(100dvh - var(--top) - 160px)); overflow-y: auto; scrollbar-width: thin; padding: 4px; margin: -4px; }
+.settings-side .side-nav .grp:first-child { padding-top: 4px; }
+.settings-side .side-nav a { padding-block: 8px; }
 .settings-content { min-width: 0; transition: opacity var(--dur-base) var(--ease-out); }
 /* The page being left stays up, dimmed, until the next one is ready (after a
    short delay, so quick loads don't flicker). */
@@ -80,6 +83,7 @@ h2.with-info { display: flex; align-items: center; }
 .settings .general-settings > form .form-section { border: 0; padding-bottom: 0; }
 .general-settings .field > .help { font-weight: 400; line-height: 1.5; }
 .general-settings .save-bar { position: static; justify-content: end; flex-wrap: wrap; margin-inline: 24px; padding: 16px 0; background: none; backdrop-filter: none; }
+.general-settings .save-bar .err:empty { display: none; }
 .general-settings .save-bar .btn { order: 1; min-width: 160px; }
 .general-settings .save-bar .btn:disabled:not([aria-busy]) { background: var(--bg3); border-color: var(--line); color: var(--text2); }
 .server-actions .lbl { min-width: 0; overflow-wrap: anywhere; }
@@ -406,7 +410,11 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   .dash-2, .dash-3 { grid-template-columns: minmax(0, 1fr); }
   .health { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .settings-side { position: static; gap: 10px; }
+  .settings-side { position: static; min-width: 0; }
+  .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .settings-side .side-nav { display: none; }
+  .settings-picker { display: block; width: 220px; min-width: 0; font-weight: 600; }
+  .settings .page-title { margin: 0; }
   .side-nav { position: static; display: flex; overflow-x: auto; }
   .side-nav .grp { display: none; }
 }
@@ -449,4 +457,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (max-width: 420px) {
   .startup-timeline { font-size: 12px; }
   .startup-timeline tr > :not(:first-child) { padding-left: 6px; }
+}
+
+@media (max-width: 540px) {
+  .settings-picker, .settings-side input.settings-search-input { min-height: 44px; }
+  .settings .form-section { padding: 16px; }
+  .settings .form-section > :is(.field, .toggle-row), .settings .form-section > .form-grid > .field { padding-block: 12px; }
+  .settings .form-section > :is(.field, .toggle-row):last-child { padding-bottom: 0; }
+  .general-settings .save-bar { margin-top: 12px; padding-block: 12px; }
 }

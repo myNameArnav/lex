@@ -202,7 +202,7 @@ function serverActions() {
 
 export async function generalSection() {
   const form = await configForm(({ num, text }) => [
-    h('div', { class: 'form-section' }, h('h2', null, 'General'),
+    h('div', { class: 'form-section' }, h('h2', null, 'Server preferences'),
       field('Server name', text('serverName')),
       field('Keep history for (days)', num('historyRetentionDays', { min: 0, max: 36500 }),
         h('span', { class: 'help' }, 'Use 0 to keep all plays. Lex deletes older plays hourly.'))),

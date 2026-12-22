@@ -8,7 +8,6 @@ import { cacheSection, backupsSection, logsSection, aboutSection } from './admin
 import { playbackPrefsSection, subtitlePrefsSection, interfacePrefsSection } from './admin/preferences.js';
 import { arrPage, generalSection, networkSection, transcodingSection, metadataSection, analysisSection } from './admin/server.js';
 import { usersSection, devicesSection } from './admin/users.js';
-import { ink } from './motion.js';
 
 // app.js loads this module for both pages.
 export { dashboardView } from './admin/dashboard.js';
@@ -26,8 +25,19 @@ export async function settingsView(ctx, section) {
   // Following a link keeps focus on it (not on the page heading).
   const link = ([id, label, ic]) => h('a', { href: `#/settings/${id}`, class: id === section ? 'active' : '', 'aria-current': id === section ? 'page' : null,
     dataset: { focusKey: `settings-nav-${id}`, page: id }, onclick: () => { if (id !== section) focusAfterRoute(`settings-nav-${id}`); } }, h('span', { html: icons[ic] }), label);
+  const groups = GROUPS.filter(g => g === 'You' || state.me.isAdmin);
+  const pages = group => PAGES.filter(s => s[4] === group);
   const nav = h('nav', { class: 'side-nav', 'aria-label': 'Settings sections' },
-    GROUPS.filter((g) => g === 'You' || state.me.isAdmin).map((g) => [h('div', { class: 'grp' }, g), PAGES.filter((s) => s[4] === g).map(link)]));
+    groups.map(g => [h('div', { class: 'grp' }, g), pages(g).map(link)]));
+  // A scrolling tab strip hides most of the destinations on phones.
+  const picker = h('select', { class: 'settings-picker', 'aria-label': 'Settings section', dataset: { focusKey: 'settings-picker' },
+    onchange: () => {
+      const next = picker.value;
+      picker.value = section; // The unsaved-changes dialog can cancel navigation.
+      focusAfterRoute('settings-picker');
+      location.hash = `#/settings/${next}`;
+    } }, groups.map(g => h('optgroup', { label: g },
+      pages(g).map(([id, label]) => h('option', { value: id, selected: id === section }, label)))));
   const content = h('div', { class: 'settings-content' });
   const search = searchBox({ isAdmin: state.me.isAdmin, choose: (e) => {
     if (e.page === section) { reveal(content, e, { smooth: motionOK() }); return; }
@@ -51,16 +61,24 @@ export async function settingsView(ctx, section) {
   const field = ctx.query.get('field');
   const want = field ? ENTRIES.find(e => e.page === section && e.label === field) : pendingReveal;
   pendingReveal = null;
-  if (want && want.page === section) setTimeout(() => { if (ctx.isCurrent() && content.isConnected) reveal(content, want, { smooth: false }); });
-  // On narrow screens the nav is a horizontal strip: once the view is shown,
-  // bring the current section into view (scrollLeft, so the page doesn't scroll).
-  requestAnimationFrame(() => {
-    const a = nav.querySelector('a.active');
-    if (a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft += a.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - a.offsetWidth) / 2;
+  // View transitions can attach the page after the first animation frame.
+  // Wait for layout before scrolling or focusing a search result.
+  const previousScroll = document.querySelector('.settings-side .side-nav')?.scrollTop || 0;
+  const ready = new ResizeObserver(() => {
+    if (!content.isConnected || !ctx.isCurrent()) return;
+    ready.disconnect();
+    const active = nav.querySelector('a.active');
+    if (active && nav.scrollHeight > nav.clientHeight) {
+      nav.scrollTop = previousScroll;
+      const row = active.getBoundingClientRect(), box = nav.getBoundingClientRect();
+      if (row.top < box.top || row.bottom > box.bottom) nav.scrollTop += row.top - box.top - nav.clientHeight / 2;
+    }
+    if (want?.page === section) reveal(content, want, { smooth: false });
   });
-  // The highlight slides down the column to the page opened.
-  const place = ink(nav, 'settings-nav', { shape: 'pill' });
-  const view = h('div', { class: 'page settings' }, h('h1', { class: 'page-title' }, 'Settings'),
+  ready.observe(content);
+  ctx.onLeave(() => ready.disconnect());
+  const view = h('div', { class: 'page settings' },
+    h('div', { class: 'settings-heading' }, h('h1', { class: 'page-title' }, 'Settings'), picker),
     h('div', { class: 'settings-layout' }, h('aside', { class: 'settings-side' }, search.el, nav), content));
   // While the next settings page loads, this one stays up: the nav marks the
   // page being opened at once and the content dims (see route() in app.js).
@@ -72,7 +90,7 @@ export async function settingsView(ctx, section) {
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    place();
+    picker.value = to;
     content.classList.add('pending');
     content.setAttribute('aria-busy', 'true');
     return true;
