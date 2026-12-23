@@ -50,7 +50,23 @@ type Media struct {
 	// Audio and Subs are the tracks inside the file, in order, when the TV
 	// gets the file as it is.
 	Audio, Subs []FileTrack
+	Art         string // a picture for it
+	Chapters    []Chapter
+	// Next is what follows, for a TV that shows that and can go on to it
+	// (state Next); by itself with Autoplay.
+	Next     *Next
+	Autoplay bool
 }
+
+// Chapter is a part of the video. Skip is what a button to skip it says, or "".
+type Chapter struct {
+	Start, End  float64
+	Title, Skip string
+}
+
+// Next is the title after a Media. The TV may start on it before it gets a
+// Load for it.
+type Next struct{ URL, Mime, Title, Art string }
 
 // Track is a subtitle track. IDs start at 1.
 type Track struct {
@@ -75,20 +91,25 @@ const (
 	Failed    State = "failed" // the TV reported an error (Status.Reason)
 	Closed    State = "closed" // stopped on the TV, or something else took over
 	Lost      State = "lost"   // the connection dropped
+	Advanced  State = "next"   // the TV went on to Media.Next, and is paused there
 	// Waiting: the TV hasn't said anything about a Load. It is probably
 	// asking whether this server may play on it.
 	Waiting State = "waiting"
 )
 
 // Final reports whether no more status follows for the media.
-func (s State) Final() bool { return s == Ended || s == Failed || s == Closed || s == Lost }
+func (s State) Final() bool {
+	return s == Ended || s == Failed || s == Closed || s == Lost || s == Advanced
+}
 
 // Status is a report from the TV.
 type Status struct {
 	State    State
 	Position float64
 	Reason   string
-	Format   bool // Failed because the TV can't play this kind of file
+	// Stay: it Ended and the TV chose not to go on to Media.Next.
+	Stay   bool
+	Format bool // Failed because the TV can't play this kind of file
 }
 
 // Conn is a connection to a TV. Its methods may be called from several

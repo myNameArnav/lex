@@ -3,6 +3,7 @@ package screenstest
 import (
 	"crypto/tls"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"math"
 	"net"
@@ -75,6 +76,16 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			volume()
 			return
 		}
+		if op == "speed" {
+			tv.mu.Lock()
+			v := tv.speed
+			tv.mu.Unlock()
+			send(5, flat.Table{float32(v)})
+			return
+		}
+		if op == "next" {
+			send(15, flat.Table{uint8(1), flat.Table{uint8(1)}})
+		}
 		state(op) // FCast's own player goes idle before it says why
 		if op == "error" {
 			tv.mu.Lock()
@@ -136,6 +147,10 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 		return
 	}
 	volume()
+	if tv.Greet != "" {
+		item := func(url string) flat.Table { return flat.Table{flat.Table{"video/mp4", url}} }
+		send(1, flat.Table{uint8(2), flat.Table{[]flat.Table{item("before"), item(tv.Greet)}, uint8(1), true}})
+	}
 	if tv.App != "" {
 		send(4, flat.Table{uint8(2)})
 	} else {
@@ -179,6 +194,21 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 		switch p.Uint8(0) {
 		case 1: // Load
 			item := m.Table(1)
+			var next *Load
+			autoplay := false
+			if m.Uint8(0) == 2 {
+				if tv.NoQueues {
+					send(23, flat.Table{uint8(6), num})
+					continue
+				}
+				l := item.Tables(0)
+				autoplay = item.Bool(2)
+				if len(l) > 1 {
+					n := read4(l[1].Table(0))
+					next = &n
+				}
+				item = l[0].Table(0)
+			}
 			load := num
 			for asking := tv.Ask != nil; asking; {
 				select {
@@ -205,10 +235,12 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			loadNum = load
 			tv.mu.Unlock()
 			names = nil
+			got := read4(item)
+			got.Next, got.Autoplay, got.Tracks = next, autoplay, []int{0}
 			tv.mu.Lock()
 			tv.audio = 0
 			tv.mu.Unlock()
-			if why := tv.load(Load{URL: item.String(1), Mime: item.String(0), Title: item.String(6), Start: float64(item.Uint64(2)) / 1e6, Tracks: []int{0}}); why != "" {
+			if why := tv.load(got); why != "" {
 				send(23, flat.Table{uint8(5), load})
 				continue
 			}
@@ -255,6 +287,22 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			selected(2)
 		}
 	}
+}
+
+func read4(item flat.Reader) Load {
+	l := Load{URL: item.String(1), Mime: item.String(0), Title: item.String(6), Start: float64(item.Uint64(2)) / 1e6,
+		Art: item.String(7), Volume: float64(item.Float32(3)), Speed: float64(item.Float32(4))}
+	if item.Uint8(8) == 1 {
+		for _, c := range item.Table(9).Tables(0) {
+			at := float64(c.Uint64(0)) / 1e6
+			s := fmt.Sprintf("%g-%g %s", at, at+float64(c.Uint64(1))/1e6, c.String(2))
+			if c.Has(3) {
+				s += " (" + c.String(3) + ")"
+			}
+			l.Chapters = append(l.Chapters, s)
+		}
+	}
+	return l
 }
 
 // PickAudio and PickSubtitle choose a track with an FCast v4 TV's own remote:

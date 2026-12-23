@@ -128,6 +128,7 @@ func (k *fcast4Conn) SetVolume(level float64, muted bool) error {
 	// Kept first: the player repeats it.
 	k.mu.Lock()
 	k.vol = Volume{Level: level, Muted: muted, Known: true}
+	k.loud, k.heard = float32(out), true
 	k.mu.Unlock()
 	_, err := k.message(m4Volume, flat.Table{float32(out)})
 	return err
