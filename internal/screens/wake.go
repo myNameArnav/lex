@@ -30,13 +30,13 @@ func DialAwake(d Device, on func(Status)) (Conn, error) {
 	if err != nil || len(mac) != 6 {
 		return Dial(d, on)
 	}
-	stop := make(chan struct{})
+	send, stop := sendWake, make(chan struct{})
 	defer close(stop)
 	go func() {
 		t := time.NewTicker(wakeEvery)
 		defer t.Stop()
 		for {
-			sendWake(d.Addr, mac)
+			send(d.Addr, mac)
 			select {
 			case <-stop:
 				return
