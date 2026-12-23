@@ -58,6 +58,10 @@ const (
 	fc4Silent = 3 * time.Second
 	// fc4Allow is how long someone has to answer it.
 	fc4Allow = 2 * time.Minute
+	// fc4Stale is how long a TV that was playing already may take to say
+	// that it stopped that for a Load. Until then "playing" may be about
+	// what was there before.
+	fc4Stale = 1500 * time.Millisecond
 	// fc4Why is how long after going idle a TV may say that it failed.
 	fc4Why = 500 * time.Millisecond
 )
@@ -91,6 +95,7 @@ type fcast4Conn struct {
 	state    uint8
 	url      string
 	dur, pos float64
+	stale    bool   // it was playing when Load ran and hasn't stopped that yet
 	resuming bool   // it may say 0 before it gets to where the Load starts
 	load     uint32 // number of the Load packet
 	failed   chan loadResult
@@ -238,6 +243,7 @@ func (k *fcast4Conn) Load(m Media) error {
 	res, signs := make(chan loadResult, 1), make(chan struct{}, 1)
 	k.mu.Lock()
 	k.loaded, k.started, k.failed, k.signs = true, false, res, signs
+	k.stale = k.state == s4Playing || k.state == s4Buffering
 	k.url, k.dur, k.pos, k.state, k.resuming = m.URL, m.Duration, m.Start, s4Idle, m.Start > 0
 	k.tracks4 = tracks4{media: m, added: map[int]string{}, sentAs: map[uint32]int{}}
 	barred := k.barred
@@ -519,7 +525,13 @@ func (k *fcast4Conn) stateLocked(s uint8) (Status, bool) {
 			if s == s4Buffering {
 				k.signLocked()
 			}
+			k.stale = false
 			return Status{State: Buffering, Position: k.pos}, s == s4Buffering
+		}
+		if k.stale {
+			load := k.load
+			time.AfterFunc(fc4Stale, func() { k.stillPlaying(load) })
+			return Status{}, false
 		}
 		k.started = true
 		if k.failed != nil {
@@ -537,6 +549,22 @@ func (k *fcast4Conn) stateLocked(s uint8) (Status, bool) {
 		return Status{}, false
 	}
 	return k.statusLocked()
+}
+
+// stillPlaying takes "playing" to be about the Load after all, from a TV that
+// didn't report a stop in between.
+func (k *fcast4Conn) stillPlaying(load uint32) {
+	k.mu.Lock()
+	var st Status
+	ok := k.stale && k.loaded && !k.started && k.load == load && k.state == s4Playing
+	if ok {
+		k.stale = false
+		st, ok = k.stateLocked(s4Playing)
+	}
+	k.mu.Unlock()
+	if ok {
+		k.on(st)
+	}
 }
 
 func (k *fcast4Conn) statusLocked() (Status, bool) {
