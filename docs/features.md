@@ -81,11 +81,15 @@ Two kinds of TV are found:
   remembers what worked for that TV for two months.
 - **FCast**: an [open protocol](https://fcast.org) for player apps on Android
   TV and others. The player gets the original file, so nothing is converted
-  unless it fails. Players that speak version 4 get an encrypted connection,
-  can switch subtitles and audio from the remote, and may ask on the TV before
-  the first play. With older ones, subtitles are chosen on the TV, and any
-  audio track but the default one is sent as a stream with just that track,
-  without the file's text subtitles. A player may only report its volume once
+  unless it fails. Players that speak version 4 get an encrypted connection
+  and may ask on the TV before the first play. They say which formats the TV
+  decodes: audio it can't is converted, and subtitles it can show, image and
+  styled ones too, are switched inside the file. Audio and subtitles chosen
+  with the TV's own remote show up here, and the next episodes go on with them.
+  Lex remembers for two months which kinds of video the TV turned
+  down. With older players, subtitles are chosen on the TV, and any audio track
+  but the default one is sent as a stream with just that track, without the
+  file's text subtitles. A player may only report its volume once
   something changes it: until then the slider shows no number, and Mute is off.
 
 Settings → Network says who can use it: admins (the default), everyone or

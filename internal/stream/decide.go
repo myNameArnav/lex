@@ -275,23 +275,23 @@ func ContainerKey(path string) string {
 	return strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
 }
 
-// pickAudio chooses the audio stream: explicit request, preferred language,
-// default flag, then first.
-func pickAudio(info *store.MediaInfo, req PlanRequest) *store.Stream {
+// PickAudio chooses the audio stream: explicit request (its index, or -1),
+// preferred language, default flag, then first. nil without any.
+func PickAudio(info *store.MediaInfo, index int, lang string) *store.Stream {
 	auds := info.Audio()
 	if len(auds) == 0 {
 		return nil
 	}
-	if req.Audio >= 0 {
+	if index >= 0 {
 		for i := range auds {
-			if auds[i].Index == req.Audio {
+			if auds[i].Index == index {
 				return &auds[i]
 			}
 		}
 	}
-	if req.AudioLang != "" {
+	if lang != "" {
 		for i := range auds {
-			if auds[i].Language == req.AudioLang {
+			if auds[i].Language == lang {
 				return &auds[i]
 			}
 		}
@@ -389,7 +389,7 @@ func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Pla
 	if v == nil {
 		return nil, fmt.Errorf("file has no video stream")
 	}
-	a := pickAudio(info, req)
+	a := PickAudio(info, req.Audio, req.AudioLang)
 	plan := &Plan{Duration: info.Duration, StartTime: info.StartTime, SessionID: req.SessionID, Remote: remote, Subtitle: req.Subtitle, Audio: -1}
 	if a != nil {
 		plan.Audio = a.Index

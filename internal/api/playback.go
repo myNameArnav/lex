@@ -38,6 +38,8 @@ type castReq struct {
 	Device  string `json:"device"`
 	// Stereo: this device failed on surround sound (Plan.Surround) before.
 	Stereo bool `json:"stereo"`
+	// profile replaces Profile, for a TV that says what it plays.
+	profile *stream.CastProfile
 }
 
 func (s *Server) creditsAt(f *store.File) float64 {
@@ -211,6 +213,9 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 	var cast *stream.CastProfile
 	if req.Cast != nil {
 		prof, ok := stream.CastProfileFor(req.Cast.Profile)
+		if req.Cast.profile != nil {
+			prof = *req.Cast.profile
+		}
 		if !ok || req.Live {
 			return nil, &planError{400, "unknown Cast device type"}
 		}

@@ -137,7 +137,7 @@ func (k *fcastConn) Load(m Media) error {
 		select {
 		case why = <-res:
 		case <-k.dead:
-			err = errClosed
+			err = ErrClosed
 		case <-t.C:
 			why = "it didn't start in time"
 		}
@@ -154,19 +154,21 @@ func (k *fcastConn) Load(m Media) error {
 	return err
 }
 
-func (k *fcastConn) Pause() error                { return k.command(fcPause, nil) }
-func (k *fcastConn) Resume() error               { return k.command(fcResume, nil) }
-func (k *fcastConn) Seek(t float64) error        { return k.command(fcSeek, msg{"time": t}) }
-func (k *fcastConn) SetTrack(id int) error       { return ErrTracks }
-func (k *fcastConn) Subtitles() bool             { return false }
-func (k *fcastConn) SetAudio(n, count int) error { return ErrTracks }
+func (k *fcastConn) Pause() error                    { return k.command(fcPause, nil) }
+func (k *fcastConn) Resume() error                   { return k.command(fcResume, nil) }
+func (k *fcastConn) Seek(t float64) error            { return k.command(fcSeek, msg{"time": t}) }
+func (k *fcastConn) SetTrack(id int) error           { return ErrTracks }
+func (k *fcastConn) Subtitles() bool                 { return false }
+func (k *fcastConn) SetAudio(int) error              { return ErrTracks }
+func (k *fcastConn) Selected() (audio, subtitle int) { return -1, -1 }
+func (k *fcastConn) Formats() Formats                { return Formats{} }
 
 func (k *fcastConn) command(op byte, body msg) error {
 	k.mu.Lock()
 	ok := k.started
 	k.mu.Unlock()
 	if !ok {
-		return errors.New("still starting on the TV")
+		return errStarting
 	}
 	return k.send(op, body)
 }
@@ -181,13 +183,13 @@ func (k *fcastConn) Stop() error {
 func (k *fcastConn) Rejoin(old Conn) error {
 	o, ok := old.(*fcastConn)
 	if !ok {
-		return errClosed
+		return ErrClosed
 	}
 	o.mu.Lock()
 	loaded, dur, pos, vol := o.loaded, o.dur, o.pos, o.vol
 	o.mu.Unlock()
 	if !loaded {
-		return errClosed
+		return ErrClosed
 	}
 	k.mu.Lock()
 	k.loaded, k.started, k.dur, k.pos, k.vol = true, true, dur, pos, vol
@@ -228,7 +230,7 @@ func (k *fcastConn) send(op byte, body msg) error {
 	defer k.wmu.Unlock()
 	k.c.SetWriteDeadline(time.Now().Add(castAsk))
 	if _, err := k.c.Write(fcastEncode(op, body)); err != nil {
-		return errClosed
+		return ErrClosed
 	}
 	return nil
 }
@@ -241,7 +243,7 @@ func (k *fcastConn) read() {
 		quiet, pos := k.closing, k.pos
 		k.mu.Unlock()
 		if !quiet {
-			k.on(Status{State: Lost, Position: pos, Reason: errClosed.Error()})
+			k.on(Status{State: Lost, Position: pos, Reason: ErrClosed.Error()})
 		}
 	}()
 	for {

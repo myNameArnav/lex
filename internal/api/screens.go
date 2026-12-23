@@ -470,8 +470,8 @@ func (p *screenPlay) control(action string, value float64) error {
 	return err
 }
 
-// setSubtitle switches a text track on the TV. An image one is part of the
-// picture, so turning it on or off takes another stream.
+// setSubtitle switches the track on the TV. Pictures that it can't show itself
+// are part of the video, so turning those on or off takes another stream.
 func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) error {
 	p.mu.Lock()
 	tracks := p.tracks
@@ -480,13 +480,19 @@ func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) er
 	if idx >= 0 && i < 0 {
 		return errors.New("no such subtitles")
 	}
-	burn := cur.plan.BurnSubs || (i >= 0 && !tracks[i].TextSub)
+	image := i >= 0 && !tracks[i].TextSub
+	burn := cur.plan.BurnSubs || (image && (cur.plan.Method != "direct" || !p.showsInside(tracks[i], conn.Formats())))
+	apart := false
 	if !burn {
-		if err := conn.SetTrack(max(idx, -1) + 1); err != nil {
+		err := conn.SetTrack(max(idx, -1) + 1)
+		if err != nil && (!image || !errors.Is(err, screens.ErrTracks)) {
 			return err
 		}
+		apart = err != nil
+		burn = apart
 	}
 	p.mu.Lock()
+	p.subsApart = p.subsApart || apart
 	p.req.Subtitle = max(idx, -1)
 	p.reload = burn
 	p.mu.Unlock()
@@ -567,14 +573,10 @@ func (p *screenPlay) next() bool {
 			}
 		}
 	}
-	audio := p.audioFor(files[0])
 	p.mu.Lock()
 	p.req = req
-	if p.inside >= 0 {
-		p.audio, p.inside = -1, audio
-	} else {
-		p.audio = audio
-	}
+	// The language chosen for this one picks the track (chooseAudio).
+	p.audio, p.inside = -1, -1
 	p.skipped = screenSkipped{}
 	p.setLocked("starting", req.Start)
 	p.mu.Unlock()
@@ -609,17 +611,36 @@ func (p *screenPlay) playTitle() screens.Status {
 	s := p.s
 	limits := s.St.ScreenLimits(p.dev.ID)
 	first := screenTry{stereo: limits.Stereo > 0, h264: limits.H264 > 0}
-	// Players on the TV itself (FCast) get the original file: they decode
-	// most of what a TV can. A failure there says nothing about Cast.
-	whole, refused := p.wholeFile(), false
+	// Players on the TV itself (FCast) get the original file where they can.
+	f, formats, kind := p.file(), p.connection().Formats(), ""
+	refused := false // the original
+	if f != nil {
+		kind = screenVideoKind(f)
+		refused = limits.Refuses[kind] > 0
+	}
+	learn := func(ok bool) {
+		if kind != "" && p.dev.Kind == screens.FCast && limits.CanPlay(kind, ok) {
+			s.St.SetScreenLimits(p.dev.ID, limits)
+		}
+	}
+	format := false // the TV said that it can't play this kind of video
+	p.chooseAudio(f, formats)
 	try := first
 	retried := false
 	for {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
 		}
-		direct := whole && !p.imageSubtitle()
-		cur, err := p.open(try, direct)
+		direct := !refused && p.takesWhole(f, formats) && !p.burns(f, p.connection())
+		var prof *stream.CastProfile
+		if p.dev.Kind == screens.FCast {
+			without := ""
+			if format {
+				without = kind
+			}
+			prof = screenProfile(formats, limits, without)
+		}
+		cur, err := p.open(try, direct, prof)
 		if err != nil {
 			return screens.Status{State: screens.Failed, Reason: err.Error()}
 		}
@@ -627,6 +648,9 @@ func (p *screenPlay) playTitle() screens.Status {
 		st := p.playPlan(cur, func() {
 			// It plays: what was taken away is what the TV can't do.
 			proven = true
+			if direct || format {
+				learn(direct)
+			}
 			if direct || p.dev.Kind != screens.Cast || try == first {
 				return
 			}
@@ -649,7 +673,6 @@ func (p *screenPlay) playTitle() screens.Status {
 		p.mu.Unlock()
 		s.Sess.Stop(cur.plan.SessionID, p.user)
 		if again && !st.State.Final() {
-			whole = p.wholeFile() && !refused
 			continue
 		}
 		if st.State != screens.Failed || p.quitting() || p.stopped {
@@ -659,10 +682,11 @@ func (p *screenPlay) playTitle() screens.Status {
 		if proven && !retried {
 			// It could play this, so something else went wrong: once more.
 			retried = true
+		} else if direct && st.Format {
+			refused, format = true, true
 		} else if direct {
-			// Its own word for what it can't play is all there is: send
-			// what every player takes.
-			whole, refused, try = false, true, screenTry{stereo: true, h264: true, server: true}
+			// That is all there is to go by: send what every player takes.
+			refused, try = true, screenTry{stereo: true, h264: true, server: true}
 		} else {
 			video := ""
 			if v := cur.file.Info.Video(); v != nil {
@@ -679,30 +703,8 @@ func (p *screenPlay) playTitle() screens.Status {
 	}
 }
 
-// imageSubtitle reports whether the subtitles chosen are pictures, which
-// can't be sent to a TV as a file: they become part of the video.
-func (p *screenPlay) imageSubtitle() bool {
-	p.mu.Lock()
-	req := p.req
-	p.mu.Unlock()
-	if req.Subtitle < 0 || !p.connection().Subtitles() {
-		return false
-	}
-	files, err := p.s.St.ItemFiles(req.ItemID)
-	if err != nil || len(files) == 0 {
-		return false
-	}
-	f := files[0]
-	for _, x := range files {
-		if x.ID == req.FileID {
-			f = x
-		}
-	}
-	return f.Info != nil && slices.ContainsFunc(p.s.subtitleStreams(f), func(t store.Stream) bool { return t.Index == req.Subtitle && !t.TextSub })
-}
-
 // open plans p.req for the TV and opens the play session.
-func (p *screenPlay) open(try screenTry, direct bool) (*openedPlan, error) {
+func (p *screenPlay) open(try screenTry, direct bool, prof *stream.CastProfile) (*openedPlan, error) {
 	s := p.s
 	// Checked each time: the account may have been signed out or lost
 	// access since.
@@ -726,9 +728,9 @@ func (p *screenPlay) open(try screenTry, direct bool) (*openedPlan, error) {
 		// Subtitles are sent beside the file, if the player takes any.
 		req.Mode, req.Subtitle, req.Caps = "direct", -1, stream.Caps{}
 	} else {
-		req.Cast = &castReq{Profile: "uhd", Stereo: try.stereo}
+		req.Cast = &castReq{Profile: "uhd", Stereo: try.stereo, profile: prof}
 		if try.h264 {
-			req.Cast.Profile = "chromecast"
+			req.Cast.Profile, req.Cast.profile = "chromecast", nil
 		}
 		if try.server {
 			req.Mode = "transcode"
@@ -762,13 +764,23 @@ func (p *screenPlay) open(try screenTry, direct bool) (*openedPlan, error) {
 
 // media describes an opened plan to the TV, with the address of this server
 // that it reaches.
-func (p *screenPlay) media(cur *openedPlan, ip net.IP) screens.Media {
+func (p *screenPlay) media(cur *openedPlan, conn screens.Conn) screens.Media {
+	ip, formats := conn.LocalIP(), conn.Formats()
 	_, port, err := net.SplitHostPort(p.s.ListenAddr)
 	if err != nil {
 		port = "8420"
 	}
 	base := "http://" + net.JoinHostPort(ip.String(), port)
 	plan := cur.plan
+	inside := map[int]int{} // tracks the TV can show from the file, by index
+	n := 0
+	for _, t := range cur.file.Info.Streams {
+		if t.Type == "subtitle" {
+			if n++; plan.Method == "direct" && p.showsInside(t, formats) {
+				inside[t.Index] = n
+			}
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	m := screens.Media{URL: base + plan.URL, Mime: "application/x-mpegurl", Title: cur.title, Subtitle: cur.subtitle,
@@ -777,18 +789,25 @@ func (p *screenPlay) media(cur *openedPlan, ip net.IP) screens.Media {
 		m.Segments = cmp.Or(plan.Segments, "ts")
 	} else {
 		m.Mime = videoMime(cur.file.Path)
+		m.Audio, m.Subs = fileTracks(cur.file)
 	}
 	if plan.BurnSubs {
 		return m
 	}
 	key := "?sid=" + plan.SessionID + "&k=" + p.s.Sess.StreamKey(plan.SessionID)
 	for _, t := range p.tracks {
-		if !t.TextSub {
+		if !t.TextSub && inside[t.Index] == 0 {
 			continue
 		}
-		name := cmp.Or(t.Title, t.Language, "Subtitles")
-		m.Tracks = append(m.Tracks, screens.Track{ID: t.Index + 1, Name: name, Language: cmp.Or(t.Language, "und"),
-			URL: base + "/api/files/" + strconv.FormatInt(cur.file.ID, 10) + "/subs/" + strconv.Itoa(t.Index) + ".vtt" + key})
+		x := screens.Track{ID: t.Index + 1, InFile: inside[t.Index], Name: cmp.Or(t.Title, t.Language, "Subtitles"), Language: cmp.Or(t.Language, "und")}
+		if t.TextSub {
+			ext := ".vtt"
+			if stream.IsASS(t.Codec) && !t.Downloaded && formats.ShowsSubtitle(t.Codec) {
+				ext = ".ass" // keeps its looks
+			}
+			x.URL = base + "/api/files/" + strconv.FormatInt(cur.file.ID, 10) + "/subs/" + strconv.Itoa(t.Index) + ext + key
+		}
+		m.Tracks = append(m.Tracks, x)
 		if t.Index == p.req.Subtitle {
 			m.Track = t.Index + 1
 		}
@@ -815,7 +834,7 @@ func videoMime(path string) string {
 func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 	conn := p.connection()
 	start := p.req.Start
-	if err := conn.Load(p.media(cur, conn.LocalIP())); err != nil {
+	if err := conn.Load(p.media(cur, conn)); err != nil {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
 		}
@@ -823,7 +842,10 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 			p.stopped = true // another format won't change the answer
 			err = errors.New(p.dev.Name + " didn't allow it")
 		}
-		return screens.Status{State: screens.Failed, Position: start, Reason: err.Error()}
+		if errors.Is(err, screens.ErrClosed) {
+			p.stopped = true // nobody is left to try another format with
+		}
+		return screens.Status{State: screens.Failed, Position: start, Reason: err.Error(), Format: errors.Is(err, screens.ErrFormat)}
 	}
 	p.mu.Lock()
 	if p.state == "starting" {
@@ -864,6 +886,11 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 			}
 			p.setLocked(string(st.State), st.Position)
 		}
+		p.mu.Unlock()
+		if end == nil {
+			p.followTracks(conn, cur)
+		}
+		p.mu.Lock()
 		pos, paused, reload := p.positionLocked(), p.state == "paused", p.reload
 		buffering, advance := p.state == "buffering", p.advance
 		save = save || end != nil || advance || p.state != was

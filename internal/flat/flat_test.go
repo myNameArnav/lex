@@ -15,6 +15,13 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStrings(t *testing.T) {
+	r := Decode(Encode(Table{nil, []string{"h264", "", "hdr10+"}, "x"}))
+	if l := r.Strings(1); len(l) != 3 || l[0] != "h264" || l[1] != "" || l[2] != "hdr10+" || r.String(2) != "x" || len(r.Strings(0)) != 0 {
+		t.Errorf("%q", l)
+	}
+}
+
 // Whatever a TV sends, reading it doesn't panic or run away.
 func FuzzDecode(f *testing.F) {
 	f.Add(Encode(Table{uint8(13), Table{[]Table{{uint32(5), "a"}}, "x", uint64(3)}}))
@@ -27,6 +34,7 @@ func FuzzDecode(f *testing.F) {
 				r.Uint32(n)
 				r.Uint64(n)
 				r.String(n)
+				r.Strings(n)
 				for _, x := range r.Tables(n) {
 					x.String(1)
 				}
