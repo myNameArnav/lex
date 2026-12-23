@@ -39,12 +39,15 @@ type screenExtras struct {
 // screenRemote is the state of a screenPlay behind these controls, under its
 // mutex.
 type screenRemote struct {
-	audio     int  // the audio track chosen here and sent by itself, or -1
-	inside    int  // the one chosen here and switched to inside the whole file, or -1
-	hold      bool // it was paused: pause again once it is reloaded
-	advance   bool // go on to the next episode now
-	skipped   screenSkipped
-	following *store.Item // the episode after this one
+	audio  int // the audio track chosen here and sent by itself, or -1
+	inside int // the one chosen here and switched to inside the whole file, or -1
+	// The TV can't choose among the audio tracks, or show the picture
+	// subtitles, inside a file.
+	audioApart, subsApart bool
+	hold                  bool // it was paused: pause again once it is reloaded
+	advance               bool // go on to the next episode now
+	skipped               screenSkipped
+	following             *store.Item // the episode after this one
 }
 
 // screenSkipped is what was skipped automatically in this title. Going back
@@ -110,16 +113,29 @@ func (p *screenPlay) loaded(conn screens.Conn, cur *openedPlan) {
 		_, next, _ = p.s.St.AdjacentEpisodes(cur.item, p.user)
 	}
 	p.mu.Lock()
-	hold, inside := p.hold, p.inside
+	hold, inside, sub := p.hold, p.inside, p.req.Subtitle
 	p.following, p.hold = next, false
 	p.mu.Unlock()
-	if inside >= 0 && cur.plan.Method == "direct" && !switchAudio(conn, cur, inside) {
-		// This file can't have it switched: send the track by itself.
+	if cur.plan.Method == "direct" {
+		audio := inside < 0 || switchAudio(conn, cur, inside)
+		t := cur.file.Info.StreamByIndex(sub)
+		subs := t == nil || t.TextSub || !conn.Subtitles() || !errors.Is(conn.SetTrack(sub+1), screens.ErrTracks)
 		p.mu.Lock()
-		p.audio, p.inside, p.hold, p.reload = inside, -1, hold, true
+		if !audio {
+			p.audioApart = true
+			p.placeAudioLocked(cur.file, cur.file.Info.StreamByIndex(inside), conn.Formats())
+		}
+		p.subsApart = p.subsApart || !subs
+		// Another stream is needed, unless it plays the right one anyway.
+		again := (!audio && p.audio >= 0) || !subs
+		if again {
+			p.hold, p.reload = hold, true
+		}
 		p.mu.Unlock()
-		p.wake()
-		return
+		if again {
+			p.wake()
+			return
+		}
 	}
 	if hold {
 		conn.Pause()
@@ -131,17 +147,7 @@ func (p *screenPlay) loaded(conn screens.Conn, cur *openedPlan) {
 func switchAudio(conn screens.Conn, cur *openedPlan, idx int) bool {
 	all := cur.file.Info.Audio()
 	n := slices.IndexFunc(all, func(a store.Stream) bool { return a.Index == idx })
-	return n >= 0 && conn.SetAudio(n, len(all)) == nil
-}
-
-// wholeFile reports whether the TV gets the original file. Players on the TV
-// (FCast) do. Those that can't be told to play another audio track of it
-// (v3) then get a stream with just that track, like the one for a file they
-// can't play.
-func (p *screenPlay) wholeFile() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.dev.Kind == screens.FCast && p.audio < 0
+	return n >= 0 && conn.SetAudio(n) == nil
 }
 
 // setAudio changes the audio track: inside the file if the TV has it whole
@@ -159,7 +165,11 @@ func (p *screenPlay) setAudio(cur *openedPlan, idx int) error {
 	if idx == p.playingAudioLocked(cur) {
 		return nil
 	}
-	if conn := p.conn; cur.plan.Method == "direct" {
+	conn := p.conn
+	p.mu.Unlock()
+	formats := conn.Formats()
+	p.mu.Lock()
+	if cur.plan.Method == "direct" && formats.PlaysAudio(a.Codec) {
 		p.mu.Unlock()
 		ok := switchAudio(conn, cur, idx)
 		p.mu.Lock()
@@ -173,8 +183,9 @@ func (p *screenPlay) setAudio(cur *openedPlan, idx int) error {
 			}
 			return nil
 		}
+		p.audioApart = true
 	}
-	p.audio, p.inside = p.choice(cur.file, a), -1
+	p.placeAudioLocked(cur.file, a, formats)
 	if a.Language != "" {
 		p.req.AudioLang = a.Language
 	}
@@ -182,35 +193,6 @@ func (p *screenPlay) setAudio(cur *openedPlan, idx int) error {
 	p.setLocked("starting", p.positionLocked())
 	p.reload = true
 	return nil
-}
-
-// choice is a as screenPlay.audio: a player that gets the whole file needs
-// no choice for the track it starts with.
-func (p *screenPlay) choice(f *store.File, a *store.Stream) int {
-	if d := stream.DefaultAudio(f.Info); p.dev.Kind == screens.FCast && d.Index == a.Index {
-		return -1
-	}
-	return a.Index
-}
-
-// audioFor is the track of f, the next episode, that goes on with the choice
-// made for this one: the first in that language, as in the browser.
-func (p *screenPlay) audioFor(f *store.File) int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if max(p.audio, p.inside) < 0 || f.Info == nil {
-		return -1
-	}
-	was := p.cur.file.Info.StreamByIndex(max(p.audio, p.inside))
-	if was == nil || was.Language == "" {
-		return -1
-	}
-	for _, a := range f.Info.Audio() {
-		if a.Language == was.Language {
-			return p.choice(f, &a)
-		}
-	}
-	return -1
 }
 
 // playNext goes on to the next episode before this one ends.

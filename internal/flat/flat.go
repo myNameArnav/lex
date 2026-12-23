@@ -12,7 +12,7 @@ var le = binary.LittleEndian
 
 // Table is a table to write: its fields by number, nil where absent. A
 // field is a bool, uint8, uint16, uint32, uint64 (also a struct of one),
-// float32, string, Table or []Table. A union takes two: its type (uint8)
+// float32, string, []string, Table or []Table. A union takes two: its type (uint8)
 // and its Table.
 type Table []any
 
@@ -97,6 +97,17 @@ func (t Table) write(b []byte) ([]byte, int) {
 			b = pad(b, 4)
 			to = len(b)
 			b = append(append(le.AppendUint32(b, uint32(len(v))), v...), 0)
+		case []string:
+			b = pad(b, 4)
+			to = len(b)
+			b = le.AppendUint32(b, uint32(len(v)))
+			b = append(b, make([]byte, 4*len(v))...)
+			for j, e := range v {
+				b = pad(b, 4)
+				slot := to + 4 + 4*j
+				le.PutUint32(b[slot:], uint32(len(b)-slot))
+				b = append(append(le.AppendUint32(b, uint32(len(e))), e...), 0)
+			}
 		case Table:
 			b, to = v.write(b)
 		case []Table:
@@ -190,12 +201,28 @@ func (r Reader) Uint64(n int) uint64 {
 }
 
 func (r Reader) String(n int) string {
-	i := r.field(n)
-	s := r.follow(i)
-	if l := int(r.u32(s.at)); i >= 0 && s.at > 0 && l <= len(r.b)-s.at-4 {
-		return string(r.b[s.at+4 : s.at+4+l])
+	if i := r.field(n); i >= 0 {
+		return r.follow(i).text()
 	}
 	return ""
+}
+
+// text reads r as a string.
+func (r Reader) text() string {
+	if l := int(r.u32(r.at)); r.at > 0 && l <= len(r.b)-r.at-4 {
+		return string(r.b[r.at+4 : r.at+4+l])
+	}
+	return ""
+}
+
+// Strings returns the strings listed in field n.
+func (r Reader) Strings(n int) []string {
+	l := r.Tables(n)
+	out := make([]string, len(l))
+	for i, s := range l {
+		out[i] = s.text()
+	}
+	return out
 }
 
 // Table returns the table in field n; its fields are absent if it is.

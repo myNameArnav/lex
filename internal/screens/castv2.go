@@ -236,8 +236,10 @@ func (k *castConn) Resume() error { return k.command(msg{"type": "PLAY"}) }
 func (k *castConn) Seek(t float64) error {
 	return k.command(msg{"type": "SEEK", "currentTime": t})
 }
-func (k *castConn) Subtitles() bool             { return true }
-func (k *castConn) SetAudio(n, count int) error { return ErrTracks }
+func (k *castConn) Subtitles() bool                 { return true }
+func (k *castConn) SetAudio(int) error              { return ErrTracks }
+func (k *castConn) Selected() (audio, subtitle int) { return -1, -1 }
+func (k *castConn) Formats() Formats                { return Formats{} }
 
 func (k *castConn) SetTrack(id int) error {
 	return k.command(msg{"type": "EDIT_TRACKS_INFO", "activeTrackIds": activeTracks(id)})
@@ -258,7 +260,7 @@ func (k *castConn) Stop() error {
 func (k *castConn) Rejoin(old Conn) error {
 	o, ok := old.(*castConn)
 	if !ok {
-		return errClosed
+		return ErrClosed
 	}
 	o.mu.Lock()
 	app, media, pos := o.app, o.media, o.pos
@@ -268,7 +270,7 @@ func (k *castConn) Rejoin(old Conn) error {
 		return err
 	}
 	if app.SessionID == "" || media == 0 || r.app().SessionID != app.SessionID {
-		return errClosed
+		return ErrClosed
 	}
 	if err := k.send(app.TransportID, nsConn, msg{"type": "CONNECT"}); err != nil {
 		return err
@@ -286,7 +288,7 @@ func (k *castConn) command(m msg) error {
 	tv, media := k.app.TransportID, k.media
 	k.mu.Unlock()
 	if media == 0 {
-		return errors.New("still starting on the TV")
+		return errStarting
 	}
 	m["mediaSessionId"] = media
 	r, err := k.ask(tv, nsMedia, m, castAsk)
@@ -384,7 +386,7 @@ func (k *castConn) ask(to, ns string, m msg, wait time.Duration) (castReply, err
 	}()
 	m["requestId"] = id
 	if err := k.send(to, ns, m); err != nil {
-		return castReply{}, errClosed
+		return castReply{}, ErrClosed
 	}
 	t := time.NewTimer(wait)
 	defer t.Stop()
@@ -392,7 +394,7 @@ func (k *castConn) ask(to, ns string, m msg, wait time.Duration) (castReply, err
 	case r := <-ch:
 		return r, nil
 	case <-k.dead:
-		return castReply{}, errClosed
+		return castReply{}, ErrClosed
 	case <-t.C:
 		return castReply{}, errors.New("the TV didn't answer")
 	}
@@ -406,7 +408,7 @@ func (k *castConn) read() {
 		quiet, pos := k.closing, k.pos
 		k.mu.Unlock()
 		if !quiet {
-			k.on(Status{State: Lost, Position: pos, Reason: errClosed.Error()})
+			k.on(Status{State: Lost, Position: pos, Reason: ErrClosed.Error()})
 		}
 	}()
 	for {

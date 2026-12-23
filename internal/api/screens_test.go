@@ -205,7 +205,7 @@ func TestScreenFallback(t *testing.T) {
 	if n < 2 {
 		t.Fatalf("loads = %+v", tv.Loads())
 	}
-	if l := s.St.ScreenLimits("tv1"); l != (store.ScreenLimits{}) {
+	if l := s.St.ScreenLimits("tv1"); l.Stereo+l.H264 != 0 {
 		t.Errorf("remembered before it played: %+v", l)
 	}
 	tv.At(screenProof + 1)

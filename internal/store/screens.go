@@ -9,6 +9,36 @@ type ScreenLimits struct {
 	// video other than H.264 to 1080p (unix time; 0 never).
 	Stereo int64 `json:"stereo,omitempty"`
 	H264   int64 `json:"h264,omitempty"`
+	// Refuses is when the TV last said it can't play a kind of video as it
+	// is (named by the API), and Plays those it did play.
+	Refuses map[string]int64 `json:"refuses,omitempty"`
+	Plays   map[string]int64 `json:"plays,omitempty"`
+}
+
+// CanPlay remembers whether the TV plays a kind of video, and reports
+// whether that is news. One that it has played before isn't given up for a
+// file it can't: the file may be at fault.
+func (l *ScreenLimits) CanPlay(kind string, ok bool) bool {
+	now := time.Now().Unix()
+	if ok {
+		if l.Plays[kind] > 0 {
+			return false
+		}
+		delete(l.Refuses, kind)
+		if l.Plays == nil {
+			l.Plays = map[string]int64{}
+		}
+		l.Plays[kind] = now
+		return true
+	}
+	if l.Plays[kind] > 0 || l.Refuses[kind] > 0 {
+		return false
+	}
+	if l.Refuses == nil {
+		l.Refuses = map[string]int64{}
+	}
+	l.Refuses[kind] = now
+	return true
 }
 
 // screenLimitTTL is how long a limit is believed, in case the file was at
@@ -33,6 +63,11 @@ func (s *Store) ScreenLimits(id string) ScreenLimits {
 	}
 	if l.H264 < old {
 		l.H264 = 0
+	}
+	for kind, at := range l.Refuses {
+		if at < old {
+			delete(l.Refuses, kind)
+		}
 	}
 	return l
 }

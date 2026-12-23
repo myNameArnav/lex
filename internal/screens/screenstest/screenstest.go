@@ -36,8 +36,13 @@ type TV struct {
 	Key  string // the fingerprint an FCast v4 TV announces
 	// Ask makes an FCast v4 TV ask about a Load; the answer comes on it.
 	Ask chan bool
-	// AudioTracks is how many an FCast v4 TV finds in a file.
-	AudioTracks int
+	// AudioTracks is how many an FCast v4 TV finds in a file, and
+	// SubTracks how many subtitles besides the first (-1: not even that).
+	AudioTracks, SubTracks int
+	// CanVideo, CanAudio and CanSubs are the formats an FCast v4 TV says it plays.
+	CanVideo, CanAudio, CanSubs []string
+	// Blocks makes an FCast v4 TV turn every sender away.
+	Blocks bool
 	// Refuse says why the TV can't play a load, or "".
 	Refuse func(Load) string
 	// App is what the TV shows before anything is played.
@@ -56,6 +61,7 @@ type TV struct {
 	ours      bool // the media player is on screen
 	tracks    []int
 	subs      []string
+	pick      func(kind uint8, id int)
 	audio     int // the file's audio track an FCast v4 TV plays
 	withdrawn bool
 }

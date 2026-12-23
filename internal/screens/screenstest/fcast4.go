@@ -88,7 +88,13 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 		track := func(id int, name string, kind uint8) flat.Table {
 			return flat.Table{uint32(id), "und", name, kind, flat.Table{}}
 		}
-		l := []flat.Table{track(0, "", 3)}
+		var l []flat.Table
+		if tv.SubTracks >= 0 {
+			l = append(l, track(0, "", 3))
+		}
+		for i := range tv.SubTracks {
+			l = append(l, track(200+i, "", 3))
+		}
 		for i := range tv.AudioTracks {
 			l = append(l, track(100+i, "", 2))
 		}
@@ -97,7 +103,38 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 		}
 		send(13, flat.Table{l})
 	}
-	send(7, flat.Table{flat.Table{"Test TV"}, flat.Table{flat.Table{nil, nil, nil, nil, nil, nil, nil, true}}})
+	selected := func(kind uint8) {
+		tv.mu.Lock()
+		id, subs := tv.audio+100, tv.tracks
+		tv.mu.Unlock()
+		switch {
+		case kind == 1:
+			send(14, flat.Table{uint32(id), kind})
+		case len(subs) == 0:
+			send(14, flat.Table{nil, kind})
+		default:
+			send(14, flat.Table{uint32(subs[0]), kind})
+		}
+	}
+	set := func(kind uint8, id int) {
+		tv.mu.Lock()
+		if kind == 1 {
+			tv.audio = id - 100
+		} else if tv.tracks = nil; id >= 0 {
+			tv.tracks = []int{id}
+		}
+		tv.mu.Unlock()
+		selected(kind)
+	}
+	tv.mu.Lock()
+	tv.pick = set
+	tv.mu.Unlock()
+	send(7, flat.Table{flat.Table{"Test TV"}, flat.Table{flat.Table{nil, nil, tv.CanVideo, tv.CanAudio, tv.CanSubs, nil, nil, true}}})
+	if tv.Blocks {
+		readPacket(c)
+		send(23, flat.Table{uint8(7), uint32(1)})
+		return
+	}
 	volume()
 	if tv.App != "" {
 		send(4, flat.Table{uint8(2)})
@@ -181,6 +218,8 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			send(4, flat.Table{uint8(2)})
 			state("")
 			list()
+			selected(1)
+			selected(2)
 		case 3: // VolumeChanged
 			tv.mu.Lock()
 			tv.level = math.Round(float64(m.Float32(0))*1000) / 1000
@@ -201,17 +240,11 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 				state("")
 			}
 		case 14: // ChangeTrack
-			tv.mu.Lock()
-			if m.Uint8(1) == 1 {
-				tv.audio = int(m.Uint32(0)) - 100
-				tv.mu.Unlock()
-				continue
-			}
-			tv.tracks = nil
+			id := -1
 			if m.Has(0) {
-				tv.tracks = []int{int(m.Uint32(0))}
+				id = int(m.Uint32(0))
 			}
-			tv.mu.Unlock()
+			set(m.Uint8(1), id)
 		case 16: // AddSubtitleSource
 			names = append(names, m.String(2))
 			tv.mu.Lock()
@@ -219,8 +252,20 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 			tv.tracks = []int{len(names)}
 			tv.mu.Unlock()
 			list()
+			selected(2)
 		}
 	}
+}
+
+// PickAudio and PickSubtitle choose a track with an FCast v4 TV's own remote:
+// the nth of the file's audio tracks, or a subtitle by number (-1 for none).
+func (tv *TV) PickAudio(n int)     { tv.picker()(1, 100+n) }
+func (tv *TV) PickSubtitle(id int) { tv.picker()(2, id) }
+
+func (tv *TV) picker() func(uint8, int) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	return tv.pick
 }
 
 // Withdrawn reports whether a sender took back a Load the TV asked about.

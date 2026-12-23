@@ -47,15 +47,22 @@ type Media struct {
 	// of the one shown, or 0.
 	Tracks []Track
 	Track  int
+	// Audio and Subs are the tracks inside the file, in order, when the TV
+	// gets the file as it is.
+	Audio, Subs []FileTrack
 }
 
-// Track is a WebVTT subtitle track. IDs start at 1.
+// Track is a subtitle track. IDs start at 1.
 type Track struct {
 	ID       int
-	URL      string
+	URL      string // of a text file, or "" when it is only in the video
+	InFile   int    // its place in Media.Subs, from 1, if the TV can show that; else 0
 	Name     string
 	Language string
 }
+
+// FileTrack is a track inside a file.
+type FileTrack struct{ Codec, Title string }
 
 // State is what the TV is doing.
 type State string
@@ -81,6 +88,7 @@ type Status struct {
 	State    State
 	Position float64
 	Reason   string
+	Format   bool // Failed because the TV can't play this kind of file
 }
 
 // Conn is a connection to a TV. Its methods may be called from several
@@ -99,9 +107,15 @@ type Conn interface {
 	Subtitles() bool
 	// SetTrack shows the subtitle track with this ID, or none for 0.
 	SetTrack(id int) error
-	// SetAudio plays the nth (from 0) of the file's audio tracks, of which
-	// there are count. ErrTracks if the TV can't, or lists others.
-	SetAudio(n, count int) error
+	// SetAudio plays the nth (from 0) of Media.Audio. ErrTracks if the TV
+	// can't, or lists others.
+	SetAudio(n int) error
+	// Selected is what the TV plays now, which its own remote may have
+	// changed: the place in Media.Audio, and the ID of the subtitles or 0 for
+	// none. Each is -1 when it isn't known.
+	Selected() (audio, subtitle int)
+	// Formats is what the TV says it can decode.
+	Formats() Formats
 	// Volume is how loud the TV is (volume.go), or nil when that can't be
 	// set from here.
 	Volume() *Volume
@@ -125,8 +139,13 @@ var ErrNotAllowed = errors.New("it wasn't allowed on the TV")
 // ErrVolume: the TV's volume can't be set from here.
 var ErrVolume = errors.New("change the volume on the TV")
 
-// errClosed answers a command after the connection ended.
-var errClosed = errors.New("the TV closed the connection")
+// ErrFormat: the TV can't play this kind of file.
+var ErrFormat = errors.New("it doesn't support the format")
+
+// ErrClosed answers a command after the connection ended.
+var ErrClosed = errors.New("the TV closed the connection")
+
+var errStarting = errors.New("still starting on the TV")
 
 const (
 	dialTimeout = 5 * time.Second
