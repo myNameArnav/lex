@@ -1239,8 +1239,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tvr-pick { display: grid; gap: 14px; min-height: 132px; align-content: start; }
 .tvr-start { height: 44px; }
 .tvr-start .seg-btn { flex: 1; }
-.tvr-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 10px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }
-.tvr-row:first-child { border-top: 0; }
+.tvr-item { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); }
+.tvr-item:first-child { border-top: 0; }
+.tvr-row { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; min-height: 60px; padding: 8px 10px; border: 0; background: none; text-align: left; cursor: pointer; }
+.tvr-item > .btn.icon { flex: none; width: 44px; height: 44px; }
 .tvr-row:hover { background: var(--hover); }
 .tvr-row:focus-visible { outline-offset: -2px; }
 .tvr-row[aria-busy=true] { cursor: progress; opacity: .6; }
@@ -1249,6 +1251,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tvr-row-sub { font-size: 13px; font-weight: 400; color: var(--text2); }
 .tvr-wait { display: flex; align-items: center; gap: 12px; min-height: 60px; color: var(--text2); }
 .tvr-wait .spinner { margin: 0; }
+/* Room for a line of error, so the buttons stay put. */
+.tvr-add { display: grid; gap: 12px; }
+.tvr-add .err { min-height: 3em; }
 .tvr-none { margin: 0; color: var(--text2); }
 
 .tvr-remotes { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg2); }

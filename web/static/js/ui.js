@@ -446,6 +446,8 @@ export function modal({ title, body, actions = [], wide = false, sheet = false, 
   bg.addEventListener('close', close);
   bg.addEventListener('keydown', (e) => {
     if (/** @type {Element} */ (e.target).closest('dialog') !== bg) return;
+    // Help that is open in the dialog closes first, by itself.
+    if (e.key === 'Escape' && bg.querySelector(':popover-open')) return;
     // Escape is taken here, before it becomes the browser's close
     // request (which would hide the dialog at once), so the exit can play.
     if (e.key === 'Escape' && !e.defaultPrevented && motionOK()) { e.preventDefault(); close(); return; }

@@ -67,8 +67,13 @@ func (s *Server) screensAllowed(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// findScreens returns the TVs on the network, searching unless it just did.
+// findScreens returns the TVs on the network, searching unless it just did,
+// and those added by address.
 func (s *Server) findScreens(fresh bool) []screens.Device {
+	return screens.Merge(s.searchScreens(fresh), s.addedScreens())
+}
+
+func (s *Server) searchScreens(fresh bool) []screens.Device {
 	p := &s.screens
 	asked := time.Now()
 	p.scanMu.Lock()
@@ -87,7 +92,7 @@ func (s *Server) findScreens(fresh bool) []screens.Device {
 	defer p.mu.Unlock()
 	// A TV that is playing may be too busy to answer.
 	for _, x := range p.plays {
-		if !slices.ContainsFunc(found, func(d screens.Device) bool { return d.ID == x.dev.ID }) {
+		if !x.dev.Added && !slices.ContainsFunc(found, func(d screens.Device) bool { return d.ID == x.dev.ID }) {
 			found = append(found, x.dev)
 		}
 	}
@@ -203,6 +208,10 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.Log.Warnf("tv: %s: %v", p.dev.Name, err)
+		if p.dev.Added && errors.Is(err, screens.ErrKey) {
+			writeErr(w, 502, p.dev.Name+" identifies itself differently than when it was added. If its player was reinstalled, an admin can add the address again")
+			return
+		}
 		writeErr(w, 502, "couldn't connect to "+p.dev.Name)
 		return
 	}

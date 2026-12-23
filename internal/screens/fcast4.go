@@ -111,6 +111,7 @@ type fcast4Conn struct {
 	signs    chan struct{} // the TV is working on the Load
 	tracks4                // which tracks there are and which play (fcast4_tracks.go)
 	formats  Formats
+	name     string
 	barred   bool // it doesn't want to hear from this server
 	vol      Volume
 	// How loud and fast it played. A player may go back to its defaults
@@ -141,12 +142,21 @@ func parseKey(s string) []byte {
 // speak v4, or has another key, isn't that TV: there is no going back to an
 // unencrypted version.
 func dialFCast4(addr, key string, on func(Status)) (*fcast4Conn, error) {
+	fp := parseKey(key)
+	if fp == nil {
+		return nil, ErrKey
+	}
+	return connect4(addr, fp, on)
+}
+
+// connect4 connects to a TV with this key, or with any if it is nil.
+func connect4(addr string, key []byte, on func(Status)) (*fcast4Conn, error) {
 	raw, err := net.DialTimeout("tcp", addr, dialTimeout)
 	if err != nil {
 		return nil, err
 	}
 	raw.SetDeadline(time.Now().Add(dialTimeout))
-	c, err := upgrade(raw, parseKey(key))
+	c, err := upgrade(raw, key)
 	if err != nil {
 		raw.Close()
 		return nil, err
@@ -198,8 +208,8 @@ func upgrade(raw net.Conn, key []byte) (*tls.Conn, error) {
 		InsecureSkipVerify: true,
 		VerifyConnection: func(s tls.ConnectionState) error {
 			got := sha256.Sum256(s.PeerCertificates[0].RawSubjectPublicKeyInfo)
-			if subtle.ConstantTimeCompare(got[:], key) != 1 {
-				return errors.New("the TV's key isn't the one it announced")
+			if key != nil && subtle.ConstantTimeCompare(got[:], key) != 1 {
+				return ErrKey
 			}
 			return nil
 		},
@@ -541,13 +551,7 @@ func (k *fcast4Conn) receive(typ uint8, m flat.Reader) (st Status, ok bool) {
 	defer k.mu.Unlock()
 	switch typ {
 	case m4ReceiverIntro:
-		can := m.Table(1).Table(0)
-		k.subs = can.Bool(7)
-		k.formats = Formats{Video: can.Strings(2), Audio: can.Strings(3), Subtitles: can.Strings(4)}
-		if !k.greeted {
-			k.greeted = true
-			close(k.hello)
-		}
+		k.introLocked(m)
 	case m4Load:
 		// Somebody's, or in a greeting what plays: one's own isn't sent back.
 		url := loadURL(m)
