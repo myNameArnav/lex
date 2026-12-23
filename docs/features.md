@@ -93,6 +93,12 @@ Two kinds of TV are found:
   file's text subtitles. A player may only report its volume once
   something changes it: until then the slider shows no number, and Mute is off.
 
+An admin can also add an FCast TV that the search doesn't find, with Add by
+address in the same list: it needs a player that speaks version 4, at a private
+IPv4 address. Lex keeps the key the TV shows then and connects to no other. If
+the player is reinstalled its key changes, and the address has to be added
+again.
+
 Settings → Network says who can use it: admins (the default), everyone or
 nobody. If the TV shows another app, Lex asks before replacing it. People see
 and control only what they started; admins can stop any play from the

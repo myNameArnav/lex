@@ -1,6 +1,9 @@
 package store
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // ScreenLimits is what a TV turned out not to manage: it failed on that,
 // then played without it. Nothing a TV says beforehand tells.
@@ -46,6 +49,42 @@ func (l *ScreenLimits) CanPlay(kind string, ok bool) bool {
 const screenLimitTTL = 60 * 24 * time.Hour
 
 const screenLimitsKey = "screens"
+
+// AddedScreen is a TV that an admin added by address.
+type AddedScreen struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+	Key  string `json:"key"` // fingerprint of the key it had then
+}
+
+const addedScreensKey = "screens-added"
+
+// AddedScreens lists the TVs added by address.
+func (s *Store) AddedScreens() []AddedScreen {
+	var l []AddedScreen
+	raw, _ := s.getKV(addedScreensKey)
+	jsonInto(raw, &l)
+	return l
+}
+
+// AddScreen adds a TV, in place of the one with the same id.
+func (s *Store) AddScreen(a AddedScreen) error {
+	return s.editScreens(a.ID, &a)
+}
+
+// RemoveScreen forgets a TV added by address.
+func (s *Store) RemoveScreen(id string) error { return s.editScreens(id, nil) }
+
+func (s *Store) editScreens(id string, with *AddedScreen) error {
+	s.screenMu.Lock()
+	defer s.screenMu.Unlock()
+	l := slices.DeleteFunc(s.AddedScreens(), func(a AddedScreen) bool { return a.ID == id })
+	if with != nil {
+		l = append(l, *with)
+	}
+	return s.setKV(addedScreensKey, jsonString(l))
+}
 
 func (s *Store) screenLimits() map[string]ScreenLimits {
 	m := map[string]ScreenLimits{}

@@ -31,6 +31,8 @@ type Device struct {
 	// It isn't remembered: FCast's own player makes a new one each time it
 	// starts.
 	Key string `json:"-"`
+	// Added: by address (added.go), rather than found.
+	Added bool `json:"added,omitempty"`
 }
 
 // Media is something to play. URLs are absolute, as the TV fetches them.

@@ -218,6 +218,7 @@ export interface Device {
   name: string;
   model?: string;
   kind: string;
+  added?: boolean;
 }
 
 // sysstats.Disk
@@ -1271,6 +1272,7 @@ export type ApiRoutes = [
   ["DELETE", `/api/admin/devices/${string}`, { ok: boolean; }, any],
   ["DELETE", `/api/admin/libraries/${string}`, { ok: boolean; }, any],
   ["PUT", `/api/admin/libraries/${string}`, { ok: boolean; }, libReq],
+  ["DELETE", `/api/admin/screens/${string}`, { ok: boolean; }, any],
   ["DELETE", `/api/admin/sessions/${string}`, { ok: boolean; }, any],
   ["DELETE", `/api/admin/users/${string}`, { ok: boolean; }, any],
   ["PUT", `/api/admin/users/${string}`, { ok: boolean; }, { password: string; isAdmin: boolean | null; allLibraries: boolean | null; libraries: number[]; }],
@@ -1323,6 +1325,7 @@ export type ApiRoutes = [
   ["GET", `/api/admin/restart`, { ready: boolean; }, any],
   ["POST", `/api/admin/restart`, { ok: boolean; }, any],
   ["POST", `/api/admin/scan`, { ok: boolean; }, { libraryId: number; }],
+  ["POST", `/api/admin/screens`, Device, { address: string; }],
   ["GET", `/api/admin/tasks`, { scan: LibraryStatus; metadata: AgentStatus; intro: IntroStatus; cache: CacheStatus; trickplay: TrickplayStatus; quiet: QuietStatus; overloaded: boolean; remuxJobs: number; transcodeJobs: number; }, any],
   ["GET", `/api/admin/tv`, tvLineup, any],
   ["PUT", `/api/admin/tv`, tvLineup, tvLineupEdit],

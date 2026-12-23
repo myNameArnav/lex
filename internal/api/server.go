@@ -230,6 +230,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	// Admin
 	a := func(h http.HandlerFunc) http.Handler { return s.auth(h, true) }
 	mux.Handle("GET /api/admin/config", a(s.getConfig))
+	mux.Handle("POST /api/admin/screens", a(s.addScreen))
+	mux.Handle("DELETE /api/admin/screens/{id}", a(s.removeScreen))
 	mux.Handle("PUT /api/admin/config", a(s.putConfig))
 	mux.Handle("GET /api/admin/update", a(s.updateStatus))
 	mux.Handle("POST /api/admin/update/check", a(s.checkUpdate))
@@ -395,7 +397,7 @@ func slowExempt(p string) bool {
 	}
 	switch {
 	case p == "/api/screens", strings.HasPrefix(p, "/api/screens/"): // waits for TVs to answer
-	case strings.HasPrefix(p, "/api/admin/backups/"), p == "/api/admin/backups", p == "/api/admin/tv/files",
+	case p == "/api/admin/screens", strings.HasPrefix(p, "/api/admin/backups/"), p == "/api/admin/backups", p == "/api/admin/tv/files",
 		p == "/api/admin/tv/preview", p == "/api/admin/tv/streams/probe", p == "/api/admin/tv/sources",
 		strings.HasPrefix(p, "/api/admin/files/"), strings.HasPrefix(p, "/api/admin/compat"),
 		strings.HasPrefix(p, "/api/admin/arr/"), p == "/api/admin/metadata/search", p == "/api/admin/report",

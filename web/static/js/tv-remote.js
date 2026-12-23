@@ -4,11 +4,12 @@
 // has to stay open for the TV to go on.
 
 import { api } from './api.js';
+import { state } from './app.js';
 import { prefs } from './prefs.js';
 import { rememberTracks, trackKey, trackPrefs } from './track-memory.js';
 import { skipNow } from './tv-skip.js';
 import { pickAudio, pickSubtitle } from './player/tracks.js';
-import { h, icons, spinner, fmtTime, modal, confirmDialog, linkPopover, popupMenu, run, streamLabel, toast } from './ui.js';
+import { h, icons, loadStyle, spinner, fmtTime, modal, confirmDialog, linkPopover, popupMenu, run, streamLabel, toast } from './ui.js';
 
 /** @typedef {import('../../types/api.gen').Item} Item */
 /** @typedef {import('../../types/api.gen').fileView} FileView */
@@ -35,9 +36,22 @@ export function playOnTV(it, file) {
     }, label))) : null;
 
   /** @param {Device} tv */
-  const row = (tv) => h('button', { type: 'button', class: 'tvr-row', onclick: (e) => go(e.currentTarget, tv) },
-    h('span', { html: icons.tv, 'aria-hidden': 'true' }),
-    h('span', { class: 'tvr-row-text' }, h('span', null, tv.name), h('span', { class: 'tvr-row-sub' }, tv.kind === 'cast' ? 'Google Cast' : 'FCast player')));
+  const row = (tv) => h('div', { class: 'tvr-item' },
+    h('button', { type: 'button', class: 'tvr-row', onclick: (e) => go(e.currentTarget, tv) },
+      h('span', { html: icons.tv, 'aria-hidden': 'true' }),
+      h('span', { class: 'tvr-row-text' }, h('span', null, tv.name), h('span', { class: 'tvr-row-sub' }, tv.kind === 'cast' ? 'Google Cast' : tv.added ? 'FCast player, added by address' : 'FCast player'))),
+    tv.added && state.me?.isAdmin ? h('button', { type: 'button', class: 'btn icon ghost', title: `Remove ${tv.name}`, 'aria-label': `Remove ${tv.name}`, html: icons.trash, onclick: (e) => remove(e.currentTarget, tv) }) : null);
+
+  /** @param {HTMLButtonElement} btn @param {Device} tv */
+  const remove = async (btn, tv) => {
+    if (!await confirmDialog(`Everyone on this server stops seeing ${tv.name} here, unless it is found on the network. You can add it again.`, 'Remove', true, `Remove ${tv.name}?`)) return;
+    if (!await run(btn, () => api(`/api/admin/screens/${tv.id}`, { method: 'DELETE' }), `Removed ${tv.name}`)) return;
+    await search();
+    // The question gives the focus back to the button, now gone, as it closes.
+    const asking = document.querySelector('dialog.leaving');
+    if (asking) await new Promise((r) => asking.addEventListener('close', r, { once: true }));
+    again.focus();
+  };
 
   const search = async (fresh = false) => {
     again.disabled = true;
@@ -83,8 +97,30 @@ export function playOnTV(it, file) {
     }
   };
 
-  const m = modal({ title: 'Play on TV', body: h('div', { class: 'tvr-pick' }, seg, list), actions: [again] });
+  const m = modal({ title: 'Play on TV', body: h('div', { class: 'tvr-pick' }, seg, list), actions: [
+    state.me?.isAdmin ? h('button', { class: 'btn', type: 'button', onclick: (e) => run(e.currentTarget, () => addTV(() => search())) }, 'Add by address') : null, again] });
   search();
+}
+
+// addTV is for a player the search can't reach. Only admins can do it.
+/** @param {() => void} added */
+async function addTV(added) {
+  const [{ field, formErrors, submitInline }] = await Promise.all([import('./admin/forms.js'), loadStyle('admin')]);
+  const input = h('input', { type: 'text', name: 'tv-address', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 15 });
+  const errors = formErrors('tv-address-err', [input]);
+  const add = h('button', { class: 'btn primary', type: 'submit', form: 'tv-address-form' }, 'Add');
+  const onsubmit = async (e) => {
+    e.preventDefault();
+    errors.reset();
+    let name = '';
+    if (!await submitInline(add, errors, async () => { ({ name } = await api('/api/admin/screens', { method: 'POST', body: { address: input.value.trim() } })); }, () => `Added ${name}`, () => [input])) return;
+    m.close();
+    added();
+  };
+  const m = modal({ title: 'Add a TV by address', body: h('form', { id: 'tv-address-form', class: 'tvr-add', novalidate: true, onsubmit },
+    field('IP address of the TV', input, 'For a TV that the search doesn’t find, such as one on another part of your network. It needs a player that speaks FCast version 4, and has to be on. The player or the TV’s network settings show the address.'), errors.err),
+  actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, 'Cancel'), add] });
+  input.focus();
 }
 
 // ---------- the remote ----------
