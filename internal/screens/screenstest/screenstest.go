@@ -28,6 +28,12 @@ type Load struct {
 	Title     string
 	Start     float64
 	Tracks    []int // active subtitle track ids
+	// The rest only an FCast v4 TV gets.
+	Art           string
+	Chapters      []string // "start-end title (skip label)", in seconds
+	Volume, Speed float64
+	Next          *Load // the second in the queue
+	Autoplay      bool
 }
 
 // TV is a stand-in TV.
@@ -43,6 +49,11 @@ type TV struct {
 	CanVideo, CanAudio, CanSubs []string
 	// Blocks makes an FCast v4 TV turn every sender away.
 	Blocks bool
+	// NoQueues makes it take one title at a time.
+	NoQueues bool
+	// Greet is the address an FCast v4 TV tells new senders that it plays,
+	// the second of a queue.
+	Greet string
 	// Refuse says why the TV can't play a load, or "".
 	Refuse func(Load) string
 	// App is what the TV shows before anything is played.
@@ -52,6 +63,7 @@ type TV struct {
 
 	mu        sync.Mutex
 	level     float64
+	speed     float64
 	muted     bool
 	conns     map[net.Conn]func(op string)
 	loads     []Load
@@ -125,6 +137,22 @@ func (tv *TV) At(pos float64) {
 // as its own remote control would; Drop cuts the connections.
 func (tv *TV) Finish() { tv.idle("finished") }
 func (tv *TV) Fail()   { tv.idle("error") }
+
+// Advance goes on to the next in the queue, as an FCast v4 TV does by itself
+// or with its own remote; SetSpeed changes the speed there.
+func (tv *TV) Advance() {
+	tv.mu.Lock()
+	tv.pos = 0
+	tv.mu.Unlock()
+	tv.tell("next")
+}
+func (tv *TV) SetSpeed(v float64) {
+	tv.mu.Lock()
+	tv.speed = v
+	tv.mu.Unlock()
+	tv.tell("speed")
+}
+
 func (tv *TV) Close() {
 	tv.mu.Lock()
 	tv.ours = false

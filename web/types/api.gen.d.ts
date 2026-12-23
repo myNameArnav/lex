@@ -1300,6 +1300,8 @@ export type ApiRoutes = [
   ["POST", `/api/items/${string}/watchlist`, { ok: boolean; }, { Watchlist: boolean; }],
   ["DELETE", `/api/me/devices/${string}`, { ok: boolean; }, any],
   ["POST", `/api/playlists/${string}/items`, { playlist: Playlist | null; added: number; }, { itemId: number; }],
+  ["GET", `/api/screens/art/${string}`, any, any],
+  ["GET", `/api/screens/file/${string}`, any, any],
   ["POST", `/api/screens/${string}/control`, screenPlayView, { action: string; value: number; }],
   ["POST", `/api/screens/${string}/play`, screenPlayView, screenReq],
   ["GET", `/api/tv/${string}/stream`, any, any],

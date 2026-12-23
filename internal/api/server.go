@@ -191,6 +191,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.Handle("POST /api/playback/plan", u(s.plan))
 	mux.Handle("GET /api/screens", u(s.listScreens))
 	mux.Handle("GET /api/screens/playing", u(s.playingScreens))
+	mux.HandleFunc("GET /api/screens/file/{id}", s.screenFile)
+	mux.HandleFunc("GET /api/screens/art/{id}", s.screenArt)
 	mux.Handle("POST /api/screens/{id}/play", u(s.playOnScreen))
 	mux.Handle("POST /api/screens/{id}/control", u(s.controlScreen))
 	mux.Handle("POST /api/items/{id}/compat", u(s.itemCompat))

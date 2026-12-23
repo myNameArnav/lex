@@ -86,8 +86,9 @@ Two kinds of TV are found:
   decodes: audio it can't is converted, and subtitles it can show, image and
   styled ones too, are switched inside the file. Audio and subtitles chosen
   with the TV's own remote show up here, and the next episodes go on with them.
-  Lex remembers for two months which kinds of video the TV turned
-  down. With older players, subtitles are chosen on the TV, and any audio track
+  The TV also gets a picture, the chapters, the intro and credits to skip, and
+  the next episode, so it can offer that itself. Lex remembers for two months
+  which kinds of video the TV turned down. With older players, subtitles are chosen on the TV, and any audio track
   but the default one is sent as a stream with just that track, without the
   file's text subtitles. A player may only report its volume once
   something changes it: until then the slider shows no number, and Mute is off.

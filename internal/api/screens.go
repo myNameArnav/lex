@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"net"
 	"net/http"
@@ -180,7 +181,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p := &screenPlay{s: s, dev: list[i], user: u.ID, token: s.token(r), req: req, screenRemote: screenRemote{audio: -1, inside: -1}, state: "starting",
+	p := &screenPlay{s: s, dev: list[i], user: u.ID, token: s.token(r), key: rand.Text(), req: req, screenRemote: screenRemote{audio: -1, inside: -1}, state: "starting",
 		signal: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
 	s.screens.startMu.Lock()
 	defer s.screens.startMu.Unlock()
@@ -297,6 +298,7 @@ type screenPlay struct {
 	dev   screens.Device
 	user  int64
 	token string // the login that started it; signing out ends it
+	key   string // opens screenFile and screenArt to the TV
 
 	signal chan struct{} // reports are waiting
 	quit   chan struct{} // closed to end the play
@@ -504,7 +506,7 @@ func (p *screenPlay) run() {
 	defer close(p.done)
 	for {
 		st := p.playTitle()
-		if st.State == screens.Ended && !p.quitting() && p.next() {
+		if st.State == screens.Ended && !st.Stay && !p.quitting() && p.next() {
 			continue
 		}
 		p.mu.Lock()
@@ -746,13 +748,17 @@ func (p *screenPlay) open(try screenTry, direct bool, prof *stream.CastProfile) 
 	if cur.wait {
 		return nil, errors.New("all of the server's transcodes are in use. Try again in a while")
 	}
-	if it := cur.item; r.HideSpoilers && it.Kind == "episode" && (it.UserData == nil || !it.UserData.Played) {
+	if hides(r, cur.item) {
 		cur.subtitle, _, _ = strings.Cut(cur.subtitle, " · ")
+	}
+	var next *store.Item
+	if cur.item.Kind == "episode" && cur.file.Extra == "" {
+		_, next, _ = s.St.AdjacentEpisodes(cur.item, u.ID)
 	}
 	subs := p.connection().Subtitles()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.cur = cur
+	p.cur, p.following = cur, next
 	p.tracks = nil
 	if subs {
 		p.tracks = s.subtitleStreams(cur.file)
@@ -771,6 +777,7 @@ func (p *screenPlay) media(cur *openedPlan, conn screens.Conn) screens.Media {
 		port = "8420"
 	}
 	base := "http://" + net.JoinHostPort(ip.String(), port)
+	next := p.nextMedia(cur, base, formats)
 	plan := cur.plan
 	inside := map[int]int{} // tracks the TV can show from the file, by index
 	n := 0
@@ -784,7 +791,8 @@ func (p *screenPlay) media(cur *openedPlan, conn screens.Conn) screens.Media {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	m := screens.Media{URL: base + plan.URL, Mime: "application/x-mpegurl", Title: cur.title, Subtitle: cur.subtitle,
-		Duration: plan.Duration, Start: p.req.Start}
+		Duration: plan.Duration, Start: p.req.Start, Next: next, Autoplay: p.req.Autoplay && p.alone < unattendedMax,
+		Art: p.address(base, "art", cur.item.ID), Chapters: screenChapters(cur, hides(p.req, cur.item))}
 	if plan.HLS {
 		m.Segments = cmp.Or(plan.Segments, "ts")
 	} else {
@@ -884,6 +892,9 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 				played = true
 				ok = true
 			}
+			if st.State == screens.Paused && p.state == string(screens.Playing) {
+				p.alone = 0 // someone used the TV's own remote
+			}
 			p.setLocked(string(st.State), st.Position)
 		}
 		p.mu.Unlock()
@@ -898,6 +909,9 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 		p.mu.Unlock()
 		if ok {
 			proven()
+		}
+		if end != nil && end.State == screens.Advanced {
+			pos = p.advancedAt(end.Position, cur.plan.Duration)
 		}
 		if end != nil && end.State == screens.Ended && cur.plan.Duration > 0 {
 			pos = cur.plan.Duration
@@ -915,6 +929,8 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 		case end == nil && reload:
 			return screens.Status{State: screens.Paused, Position: pos}
 		case end == nil:
+		case end.State == screens.Advanced:
+			return screens.Status{State: screens.Ended, Position: pos}
 		case end.State == screens.Lost && p.rejoin():
 			conn = p.connection()
 		case end.State == screens.Lost:

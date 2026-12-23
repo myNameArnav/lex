@@ -28,11 +28,13 @@ const (
 	m4Progress       = 2
 	m4Volume         = 3
 	m4State          = 4
+	m4Speed          = 5
 	m4SenderIntro    = 6
 	m4ReceiverIntro  = 7
 	m4Stop           = 8
 	m4Tracks         = 13
 	m4ChangeTrack    = 14
+	m4QueueSelected  = 15
 	m4AddSubtitle    = 16
 	m4ProgressPeriod = 17
 	m4Error          = 23
@@ -47,6 +49,11 @@ const (
 	trackSubtitle     = 2
 	trackMetaAudio    = 2 // MediaTrackMetadata
 	trackMetaSubtitle = 3
+
+	source4Item  = 1 // MediaSource
+	source4Queue = 2
+	position4    = 1 // QueuePosition: by index
+	meta4Video   = 1 // Metadata
 
 	fc4Intro = 1 // number of the packet with the introduction
 
@@ -74,6 +81,8 @@ var err4Kinds = []string{"it didn't understand the request", "it couldn't get th
 type loadResult struct {
 	why    string
 	format bool
+	// asking: it didn't take the request itself, whatever is in it.
+	asking bool
 }
 
 func (r loadResult) Error() string { return "the TV couldn't play it (" + r.why + ")" }
@@ -104,14 +113,20 @@ type fcast4Conn struct {
 	formats  Formats
 	barred   bool // it doesn't want to hear from this server
 	vol      Volume
-	subs     bool        // it takes subtitles
-	ending   *time.Timer // reports the end after Idle
-	busy     bool
-	hello    chan struct{} // closed at the introduction
-	greeted  bool
-	known    chan struct{} // closed once it said what it is doing
-	told     bool
-	closing  bool
+	// How loud and fast it played. A player may go back to its defaults
+	// between two videos.
+	loud, speed float32
+	heard       bool        // loud is known
+	queued      bool        // the Load has the next title too
+	single      bool        // it doesn't take queues
+	subs        bool        // it takes subtitles
+	ending      *time.Timer // reports the end after Idle
+	busy        bool
+	hello       chan struct{} // closed at the introduction
+	greeted     bool
+	known       chan struct{} // closed once it said what it is doing
+	told        bool
+	closing     bool
 }
 
 // parseKey reads the fingerprint of a TV's key, or returns nil.
@@ -231,6 +246,27 @@ func (k *fcast4Conn) Subtitles() bool {
 func (k *fcast4Conn) Load(m Media) error {
 	// Its greeting may tell of what it played before.
 	k.Busy()
+	k.mu.Lock()
+	queue := m.Next != nil && !k.single
+	k.mu.Unlock()
+	err := k.load4(m, queue)
+	if r := (loadResult{}); queue && errors.As(err, &r) && r.asking {
+		k.mu.Lock()
+		k.single = true
+		k.mu.Unlock()
+		err = k.load4(m, false)
+	}
+	if err != nil {
+		return err
+	}
+	// Also for none: the player may show a track of the file by itself.
+	// The video plays on without the subtitles if this fails.
+	k.SetTrack(m.Track)
+	return nil
+}
+
+// itemLocked is m as a MediaItem.
+func (k *fcast4Conn) itemLocked(m Media) flat.Table {
 	title := m.Title
 	if m.Subtitle != "" {
 		title += " · " + m.Subtitle
@@ -239,19 +275,52 @@ func (k *fcast4Conn) Load(m Media) error {
 	if m.Segments != "" {
 		mime = "application/vnd.apple.mpegurl"
 	}
-	item := flat.Table{mime, m.URL, micros(m.Start), nil, nil, nil, title}
+	t := flat.Table{mime, m.URL, micros(m.Start), nil, nil, nil, title, nil, nil, nil}
+	if k.heard {
+		t[3] = k.loud
+	}
+	if k.speed > 0 {
+		t[4] = k.speed
+	}
+	if m.Art != "" {
+		t[7] = m.Art
+	}
+	if len(m.Chapters) > 0 {
+		l := make([]flat.Table, len(m.Chapters))
+		for i, c := range m.Chapters {
+			l[i] = flat.Table{micros(c.Start), micros(c.End - c.Start), c.Title, nil}
+			if c.Skip != "" {
+				l[i][3] = c.Skip
+			}
+		}
+		t[8], t[9] = uint8(meta4Video), flat.Table{l}
+	}
+	return t
+}
+
+// load4 sends m, with the title after it if queue, and waits for it to play.
+func (k *fcast4Conn) load4(m Media, queue bool) error {
 	res, signs := make(chan loadResult, 1), make(chan struct{}, 1)
 	k.mu.Lock()
 	k.loaded, k.started, k.failed, k.signs = true, false, res, signs
 	k.stale = k.state == s4Playing || k.state == s4Buffering
 	k.url, k.dur, k.pos, k.state, k.resuming = m.URL, m.Duration, m.Start, s4Idle, m.Start > 0
 	k.tracks4 = tracks4{media: m, added: map[int]string{}, sentAs: map[uint32]int{}}
+	k.queued = queue
 	barred := k.barred
+	load := flat.Table{uint8(source4Item), k.itemLocked(m)}
+	if queue {
+		next := flat.Table{m.Next.Mime, m.Next.URL, nil, nil, nil, nil, m.Next.Title, nil}
+		if m.Next.Art != "" {
+			next[7] = m.Next.Art
+		}
+		load = flat.Table{uint8(source4Queue), flat.Table{[]flat.Table{{load[1]}, {next}}, uint8(0), m.Autoplay}}
+	}
 	k.mu.Unlock()
 	if barred {
 		return ErrNotAllowed
 	}
-	_, err := k.message(m4Load, flat.Table{uint8(1), item})
+	_, err := k.message(m4Load, load)
 	if err == nil {
 		err = k.starting(res, signs, m.Start)
 	}
@@ -264,13 +333,7 @@ func (k *fcast4Conn) Load(m Media) error {
 		}
 	}
 	k.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	// Also for none: the player may show a track of the file by itself.
-	// The video plays on without the subtitles if this fails.
-	k.SetTrack(m.Track)
-	return nil
+	return err
 }
 
 // starting waits for a Load to play, fail or be turned down.
@@ -363,11 +426,20 @@ func (k *fcast4Conn) Rejoin(old Conn) error {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if o.queued && k.url == o.media.Next.URL {
+		// It went on meanwhile.
+		k.loud, k.speed, k.heard = o.loud, o.speed, o.heard
+		at := o.pos
+		go k.advanced(Status{State: Advanced, Position: at})
+		return nil
+	}
 	if k.url != "" && k.url != o.url {
 		return ErrClosed // someone else's
 	}
 	k.loaded, k.started, k.url, k.dur = true, true, o.url, o.dur
 	k.load = ^uint32(0)
+	k.queued, k.single = o.queued, o.single
+	k.loud, k.speed, k.heard = o.loud, o.speed, o.heard
 	if own := k.tracks4; own.listed {
 		k.tracks4 = o.tracks4
 		k.listed, k.list, k.sel = true, own.list, own.sel
@@ -436,11 +508,31 @@ func (k *fcast4Conn) read() {
 			k.send(fcPong, nil)
 		case fcFlat:
 			p := flat.Decode(body)
-			if st, ok := k.receive(p.Uint8(0), p.Table(1)); ok {
+			if st, ok := k.receive(p.Uint8(0), p.Table(1)); ok && st.State == Advanced {
+				k.advanced(st)
+			} else if ok {
 				k.on(st)
 			}
 		}
 	}
+}
+
+// advanced reports that the TV went on to the next title. It waits there for
+// the Load that plays it properly.
+func (k *fcast4Conn) advanced(st Status) {
+	k.message(m4State, flat.Table{uint8(s4Paused)})
+	k.on(st)
+}
+
+// loadURL is what a Load is for.
+func loadURL(m flat.Reader) string {
+	if m.Uint8(0) != source4Queue {
+		return m.Table(1).String(1)
+	}
+	if l, i := m.Table(1).Tables(0), int(m.Table(1).Uint8(1)); i < len(l) {
+		return l[i].Table(0).String(1)
+	}
+	return "a queue"
 }
 
 // receive takes a message from the TV and returns what to report of it.
@@ -457,11 +549,8 @@ func (k *fcast4Conn) receive(typ uint8, m flat.Reader) (st Status, ok bool) {
 			close(k.hello)
 		}
 	case m4Load:
-		// Somebody's: one's own isn't sent back.
-		url := m.Table(1).String(1)
-		if m.Uint8(0) != 1 {
-			url = "another queue"
-		}
+		// Somebody's, or in a greeting what plays: one's own isn't sent back.
+		url := loadURL(m)
 		if k.started && url != k.url {
 			return k.endLocked(Closed, ""), true
 		}
@@ -484,6 +573,17 @@ func (k *fcast4Conn) receive(typ uint8, m flat.Reader) (st Status, ok bool) {
 		return k.statusLocked()
 	case m4Volume:
 		k.vol = k.vol.heard(float64(m.Float32(0)))
+		if k.started {
+			k.loud, k.heard = m.Float32(0), true
+		}
+	case m4Speed:
+		if k.started {
+			k.speed = m.Float32(0)
+		}
+	case m4QueueSelected:
+		if k.started && k.queued && m.Uint8(0) == position4 && m.Table(1).Uint8(0) == 1 {
+			return k.endLocked(Advanced, ""), true
+		}
 	case m4Tracks:
 		k.listLocked(m)
 		k.signLocked()
@@ -541,7 +641,9 @@ func (k *fcast4Conn) stateLocked(s uint8) (Status, bool) {
 	}
 	switch s {
 	case s4Ended:
-		return k.endLocked(Ended, ""), true
+		st := k.endLocked(Ended, "")
+		st.Stay = k.queued && k.media.Autoplay
+		return st, true
 	case s4Idle:
 		// Closed on the TV, or an error that is reported next.
 		st := k.endLocked(Closed, "")
@@ -609,9 +711,13 @@ func (k *fcast4Conn) errorLocked(m flat.Reader) (Status, bool) {
 	if i := int(m.Uint8(0)); i < len(err4Kinds) {
 		why = err4Kinds[i]
 	}
-	format := m.Uint8(0) == err4Format
+	format, asking := m.Uint8(0) == err4Format, false
+	switch m.Uint8(0) {
+	case 0, 6, 8, 10, 11: // about the packet, a queue position or a full queue
+		asking = true
+	}
 	if k.failed != nil {
-		k.failed <- loadResult{why, format}
+		k.failed <- loadResult{why, format, asking}
 		k.failed = nil
 		k.loaded = false
 		return Status{}, false

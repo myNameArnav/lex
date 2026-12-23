@@ -160,6 +160,24 @@ func TestRejoin(t *testing.T) {
 	})
 }
 
+// A TV went on to the next title while the connection was down.
+func TestRejoinAdvanced(t *testing.T) {
+	tv := screenstest.NewFCast4(t)
+	c, ch := dial(t, fcast4, tv)
+	if err := c.Load(screens.Media{URL: "a", Duration: 1000, Next: &screens.Next{URL: "b"}, Autoplay: true}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, ch, screens.Playing)
+	tv.Drop()
+	until(t, ch, screens.Lost)
+	tv.Greet = "b"
+	c2, ch2 := dial(t, fcast4, tv)
+	if err := c2.Rejoin(c); err != nil {
+		t.Fatal(err)
+	}
+	until(t, ch2, screens.Advanced)
+}
+
 func TestBusy(t *testing.T) {
 	each(t, func(t *testing.T, kind string, tv *screenstest.TV) {
 		c, _ := dial(t, kind, tv)

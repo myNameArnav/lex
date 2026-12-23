@@ -108,13 +108,9 @@ func (p *screenPlay) playingAudioLocked(cur *openedPlan) int {
 
 // loaded runs when the TV starts cur, or starts it again.
 func (p *screenPlay) loaded(conn screens.Conn, cur *openedPlan) {
-	var next *store.Item
-	if cur.item.Kind == "episode" && cur.file.Extra == "" {
-		_, next, _ = p.s.St.AdjacentEpisodes(cur.item, p.user)
-	}
 	p.mu.Lock()
 	hold, inside, sub := p.hold, p.inside, p.req.Subtitle
-	p.following, p.hold = next, false
+	p.hold = false
 	p.mu.Unlock()
 	if cur.plan.Method == "direct" {
 		audio := inside < 0 || switchAudio(conn, cur, inside)
