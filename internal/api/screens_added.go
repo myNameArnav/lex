@@ -27,7 +27,7 @@ func (s *Server) addedScreens() []screens.Device {
 }
 
 // sawScreen remembers a TV with an FCast player that accepted a connection.
-// Cast devices aren't kept: they answer in standby.
+// Cast devices aren't kept: this is only tried with FCast.
 func (s *Server) sawScreen(d screens.Device) {
 	if d.Kind != screens.FCast {
 		return
