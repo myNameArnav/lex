@@ -93,6 +93,12 @@ Two kinds of TV are found:
   file's text subtitles. A player may only report its volume once
   something changes it: until then the slider shows no number, and Mute is off.
 
+A TV in standby may not answer. On Linux, Lex remembers the FCast TVs it played
+on in the last two months, keeps them in the list, and wakes them with
+Wake-on-LAN when you start a title there, which also turns the screen on. The TV
+has to allow that, and to be on the same network segment; starting then takes a
+few seconds longer. Looking at the list never wakes a TV.
+
 An admin can also add an FCast TV that the search doesn't find, with Add by
 address in the same list: it needs a player that speaks version 4, at a private
 IPv4 address. Lex keeps the key the TV shows then and connects to no other. If
