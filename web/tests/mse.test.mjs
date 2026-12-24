@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { SpeedMeter } from '../static/js/client-audio.js';
+import { PpsFix } from '../static/js/h264-pps.js';
 
-async function fixture(response, { quota = false, keyframeInterval = 0, remux = null } = {}) {
+async function fixture(response, { quota = false, keyframeInterval = 0, remux = null, ppsFix = false } = {}) {
   let now = 1000, timerID = 0;
   const timers = new Map(), requests = [], errors = [], remuxStarts = [];
   let ranges = [[600, 610]];
@@ -46,6 +47,11 @@ async function fixture(response, { quota = false, keyframeInterval = 0, remux = 
       this.setExport('SpeedMeter', SpeedMeter);
       this.setExport('AudioWorker', class {});
       this.setExport('AudioConverter', class {});
+    }, { context })
+    : specifier === './h264-pps.js'
+    ? new vm.SyntheticModule(['PpsFix', 'needsPpsFix'], function () {
+      this.setExport('PpsFix', PpsFix);
+      this.setExport('needsPpsFix', () => ppsFix);
     }, { context })
     : specifier === './client-remux.js'
     ? new vm.SyntheticModule(['RemuxWorker', 'RemuxStream'], function () {
@@ -670,5 +676,18 @@ test('a stream of headers alone does not end the MediaSource', async () => {
   const f = await tail(1000, [[1098, 1200]]);
   await f.advance(500);
   assert.equal(f.eos, 0);
+  f.engine.destroy();
+});
+
+test('the PPS fix passes on every byte, and what it held back at the end', async () => {
+  const mp4 = Uint8Array.from([0, 0, 0, 12, 0x66, 0x72, 0x65, 0x65, 1, 2, 3, 4, 0, 0, 0, 9, 0x66]); // ends inside a box header
+  let reads = 0;
+  const f = await fixture(async () => ({ ok: true, body: { getReader: () => ({
+    read: async () => (reads++ === 0 ? { value: mp4, done: false } : { done: true }), cancel: async () => {},
+  }) } }), { ppsFix: true });
+  const got = [];
+  f.sb.appendBuffer = (data) => { got.push(...data); };
+  await f.engine.load(610, true);
+  assert.deepEqual(got, [...mp4]);
   f.engine.destroy();
 });
