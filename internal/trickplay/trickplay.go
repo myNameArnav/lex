@@ -49,7 +49,8 @@ type Meta struct {
 type Status struct {
 	Enabled bool   `json:"enabled"`
 	Running bool   `json:"running"`
-	Paused  bool   `json:"paused"`  // waiting for playback to finish
+	Paused  bool   `json:"paused"`  // waiting for playback to finish, or
+	Loaded  bool   `json:"loaded"`  // while paused: for the drive or server to be less busy
 	Waiting bool   `json:"waiting"` // waiting for quiet hours
 	Current string `json:"current"`
 	Done    int    `json:"done"`
@@ -207,7 +208,7 @@ func (g *Generator) pending() ([]*store.File, int) {
 				continue
 			}
 			total++
-			if g.CanRun(f) {
+			if g.CanRun(f) && !(g.Gate.Constrained(f.Path) && g.loaded(f)) {
 				out = append(out, f)
 			}
 		}
@@ -249,8 +250,8 @@ func (g *Generator) Run() {
 			g.waitWake(10 * time.Minute)
 			continue
 		}
-		if g.Gate.Constrained() {
-			g.set(func(s *Status) { s.Paused = true; s.Waiting = false })
+		if g.Gate.Constrained("") {
+			g.set(func(s *Status) { s.Paused = true; s.Loaded = true; s.Waiting = false })
 			files = nil
 			g.waitWake(10 * time.Second)
 			continue
@@ -276,13 +277,14 @@ func (g *Generator) Run() {
 		for len(files) > 0 {
 			c := files[0]
 			files = files[1:]
-			if g.CanRun(c) {
+			if g.CanRun(c) && !g.loaded(c) {
 				f = c
 				break
 			}
 		}
 		if f == nil {
-			g.set(func(s *Status) { s.Paused = true })
+			// Every file left is on a drive that is played from or busy.
+			g.set(func(s *Status) { s.Paused = true; s.Loaded = g.Busy == nil || !g.Busy() })
 			g.waitWake(20 * time.Second)
 			continue
 		}
@@ -324,6 +326,12 @@ func (g *Generator) Run() {
 			g.log.Debugf("trickplay %s in %s", filepath.Base(f.Path), time.Since(start).Round(time.Second))
 		}
 	}
+}
+
+// loaded reports whether f should wait until the server or the drive it would
+// be read from is less busy.
+func (g *Generator) loaded(f *store.File) bool {
+	return g.Gate.Constrained(g.Path(f))
 }
 
 func removeID(ids []int64, id int64) []int64 {
@@ -427,7 +435,7 @@ func (g *Generator) generateAttempt(run context.Context, f *store.File, hw bool)
 	if err != nil {
 		return err
 	}
-	if g.Gate.Constrained() || !g.CanRun(f) || !g.Gate.Open() {
+	if g.loaded(f) || !g.CanRun(f) || !g.Gate.Open() {
 		release()
 		return errPaused
 	}

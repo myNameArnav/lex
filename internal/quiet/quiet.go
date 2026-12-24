@@ -36,15 +36,21 @@ type Status struct {
 
 // Gate is shared by the background workers. A nil Gate is always open.
 type Gate struct {
-	Overloaded func() bool // independent of the configured hours
+	// Overloaded reports that work using path should wait because its drive
+	// or the server is overloaded; "" asks about the server alone. It is
+	// independent of the configured hours.
+	Overloaded func(path string) bool
 	Settings   func() Settings
 	Busy       func() bool // something is playing
 	now        func() time.Time
 }
 
-// Constrained is checked between jobs. A CPU-heavy job must not
+// Constrained reports whether work that uses path should wait for the load to
+// drop ("": any work). It is checked between jobs. A CPU-heavy job must not
 // repeatedly cancel itself and restart from the beginning.
-func (g *Gate) Constrained() bool { return g != nil && g.Overloaded != nil && g.Overloaded() }
+func (g *Gate) Constrained(path string) bool {
+	return g != nil && g.Overloaded != nil && g.Overloaded(path)
+}
 
 func (g *Gate) Status() Status {
 	if g == nil || g.Settings == nil {

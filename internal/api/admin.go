@@ -432,7 +432,7 @@ func (s *Server) scan(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tasks(w http.ResponseWriter, r *http.Request) {
 	remux, tx := s.Sess.ActiveJobs()
-	writeJSON(w, map[string]any{"scan": s.Scanner.Status(), "metadata": s.Agent.Status(), "intro": s.Intro.Status(), "cache": s.Cache.Status(), "trickplay": s.Trick.Status(), "quiet": s.Quiet.Status(), "overloaded": s.Quiet.Constrained(), "remuxJobs": remux, "transcodeJobs": tx})
+	writeJSON(w, map[string]any{"scan": s.Scanner.Status(), "metadata": s.Agent.Status(), "intro": s.Intro.Status(), "cache": s.Cache.Status(), "trickplay": s.Trick.Status(), "quiet": s.Quiet.Status(), "overloaded": s.Quiet.Constrained(""), "metadataHeld": s.Quiet.Constrained(s.DataDir), "remuxJobs": remux, "transcodeJobs": tx})
 }
 
 func (s *Server) refreshAllMetadata(w http.ResponseWriter, r *http.Request) {
@@ -714,7 +714,9 @@ func (s *Server) statsSystem(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"snapshot": snap}
 	// What is overloading the host right now (the same checks the player's
 	// stats use), and how busy the drive under each storage path is.
-	out["strains"] = snap.Strains()
+	strains := snap.Strains()
+	out["strains"] = strains
+	out["driveWaits"] = s.driveWaits(strains)
 	busy := map[string]float64{}
 	for _, d := range snap.Disks {
 		if v, ok := snap.DiskBusy[sysstats.Device(d.Path)]; ok {
@@ -729,6 +731,29 @@ func (s *Server) statsSystem(w http.ResponseWriter, r *http.Request) {
 	out["remuxJobs"], out["transcodeJobs"] = remux, tx
 	out["cache"] = s.Cache.Status()
 	writeJSON(w, out)
+}
+
+// driveWaits counts the plays that wait for one of the drives in strains: a
+// busy drive is only a problem for viewers when there are any.
+func (s *Server) driveWaits(strains []sysstats.Strain) int {
+	n := 0
+	if !slices.ContainsFunc(strains, func(x sysstats.Strain) bool { return x.Drive != "" }) {
+		return n
+	}
+	for _, x := range s.Sess.Snapshot() {
+		if x.Paused || !x.Client_.Buffering && x.DiskWait < 0.5 {
+			continue
+		}
+		f, err := s.St.File(x.FileID)
+		if err != nil {
+			continue // live TV
+		}
+		dev := sysstats.Device(s.Cache.Peek(f))
+		if slices.ContainsFunc(strains, func(x sysstats.Strain) bool { return x.Drive != "" && x.Drive == dev }) {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *Server) statsSessions(w http.ResponseWriter, r *http.Request) {

@@ -9,6 +9,7 @@ import { lineChart, columnChart, barList, axisHours, axisBitrate } from '../char
 import { compatPanel } from './compat.js';
 import { startupLabel, startupRows } from '../player/startup.js';
 import { every } from './poll.js';
+import { healthLine } from './health.js';
 import { withInk } from '../motion.js';
 import { editDetails } from '../views/edit-details.js';
 
@@ -109,9 +110,9 @@ async function liveTab(ctx) {
     const memPct = s.memTotal ? (s.memUsed / s.memTotal) * 100 : 0;
     const flags = s.throttleFlags?.length ? s.throttleFlags.join(', ') : '';
     // One line on whether the server is coping, in words.
-    const strains = r.strains || [];
-    health.className = `dash-health${strains.length ? ' warn' : ''}`;
-    setText(health, strains.length ? strains.map((x) => x.text).join(' ') : 'Running normally');
+    const state = healthLine(r.strains || [], r.driveWaits, n.sessions);
+    health.className = `dash-health${state.warn ? ' warn' : ''}`;
+    setText(health, state.text);
     card(cards.cpu, `${n.cpu.toFixed(0)}%`,
       [[`${s.numCpu} cores`, s.freqMhz ? `${Math.round(s.freqMhz)} MHz` : '', n.temp ? `${n.temp.toFixed(0)}°C` : ''].filter(Boolean).join(' · '),
         flags ? h('span', { class: 'warn' }, ` · ${flags}`) : ''],
@@ -122,7 +123,10 @@ async function liveTab(ctx) {
     // The busiest storage drive when the kernel says (Linux), else I/O wait:
     // time the CPU sat idle waiting for a disk.
     const busy = Object.entries(r.diskBusy || {}).sort((a, b) => b[1] - a[1])[0];
-    card(cards.disk, `${(n.iowait || 0).toFixed(0)}%`, `I/O wait · read ${fmtBytes(n.dr)}/s · write ${fmtBytes(n.dw)}/s`,
+    // Kernels that measure how long things wait for disks (PSI) say more than
+    // I/O wait, which counts idle CPU time.
+    const psi = s.hasIoPressure, diskLabel = psi ? 'I/O pressure' : 'I/O wait';
+    card(cards.disk, `${((psi ? n.iopsi : n.iowait) || 0).toFixed(0)}%`, `${diskLabel} · read ${fmtBytes(n.dr)}/s · write ${fmtBytes(n.dw)}/s`,
       busy ? h('div', { class: 'small dim ellipsis', title: busy[0] }, `Busiest: ${busy[0]} · ${busy[1].toFixed(0)}% busy`) : null);
     card(cards.net, bps(n.tx), `in ${bps(n.rx)} · streaming ${bps(n.stream)}`);
     const times = hist.map((p) => p.t);
@@ -130,7 +134,7 @@ async function liveTab(ctx) {
       const pct = (v) => `${v.toFixed(0)}%`;
       lineChart(cards.cpu.chart, { title: 'CPU over the last hour', times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: 'Host', values: hist.map((p) => p.cpu) }, { name: 'lex', values: hist.map((p) => p.pcpu / Math.max(1, s.numCpu)) }] });
       lineChart(cards.mem.chart, { title: 'Memory over the last hour', times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: 'Used', values: hist.map((p) => p.mem) }] });
-      lineChart(cards.disk.chart, { title: 'I/O wait over the last hour', times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: 'I/O wait', values: hist.map((p) => p.iowait || 0) }] });
+      lineChart(cards.disk.chart, { title: `${diskLabel} over the last hour`, times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: diskLabel, values: hist.map((p) => (psi ? p.iopsi : p.iowait) || 0) }] });
       // In bits per second so the gridlines land on round rates; an idle
       // server still gets a 0–1.5 Mbps scale.
       lineChart(cards.net.chart, { title: 'Network out over the last hour', times, height: 96, floor: 1.5e6, fmt: fmtBitrate, axisFmt: axisBitrate, series: [{ name: 'Out', values: hist.map((p) => p.tx * 8) }, { name: 'Streaming', values: hist.map((p) => p.stream * 8) }] });
@@ -192,7 +196,7 @@ async function liveTab(ctx) {
   if (!sessOk) fill(sessionsBox, h('div', { class: 'panel dim' }, 'Unavailable'));
   const live = h('div', { class: 'dash-live' },
     h('section', null, h('div', { class: 'dash-head' }, nowTitle), sessionsBox),
-    h('section', null, h('div', { class: 'dash-head' }, h('h2', { class: 'section-title' }, 'Server'), h('span', { class: 'muted small' }, 'last hour'), health),
+    h('section', null, h('div', { class: 'dash-head' }, h('h2', { class: 'section-title' }, 'Server'), h('span', { class: 'muted small nowrap' }, 'last hour'), health),
       h('div', { class: 'dcards' }, cards.cpu.el, cards.mem.el, cards.disk.el, cards.net.el)),
     h('section', null, storage),
     host);
