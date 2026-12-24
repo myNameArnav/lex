@@ -5,6 +5,7 @@ import { episodeArt, protectedEpisode, revealButton, streamName } from '../spoil
 
 import { h, clear, fill, icons, resLabel, fmtTime, fmtDuration, fmtBytes, fmtBitrate, toast, modal, spinner, lazyImg, popupMenu, linkPopover, streamLabel, langName, channelName, confirmDialog, run, fmtEpisode, datedEpisode, fmtAirDate, plural, motionOK } from '../ui.js';
 import { api, img, castImg, backdropURL } from '../api.js';
+import { downloadFile } from '../download.js';
 import { openPlayer, isPlayerOpen } from '../player-loader.js';
 import { versionLabel, orderFiles, chosenFile, rememberFile, episodeWarning } from '../versions.js';
 import { compatRequest, TIERS, causeLabel, verdictCauses, oneCausePerKey } from '../caps.js';
@@ -197,6 +198,7 @@ function moreItems(it, d) {
   const items = [];
   if (d.files?.length) items.push({ label: 'Media info', icon: 'info', onClick: () => mediaInfoModal(d.files) });
   if (d.files?.length && it.kind !== 'show') items.push({ label: 'Copy stream link', icon: 'link', onClick: () => copyStreamLink(it, chosenFile(it.id, orderFiles(d.files)), it.userData?.position || 0) });
+  if (d.files?.length && it.kind !== 'show') items.push({ label: 'Download', icon: 'download', onClick: () => downloadFile(it, chosenFile(it.id, orderFiles(d.files))) });
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   if (it.kind !== 'show' && ud.position > 0) {

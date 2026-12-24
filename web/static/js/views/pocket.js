@@ -10,6 +10,7 @@ import { connectionButton } from '../connection.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
 import { transition } from '../motion.js';
 import { api, img } from '../api.js';
+import { downloadFile } from '../download.js';
 import { detectPlatform, playIntent, linkNote } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
@@ -407,7 +408,7 @@ function playView(d) {
       if (sidecars.length === 1) { copy(link.subtitle(sidecars[0]), 'Subtitle link'); return; }
       popupMenu(btn, sidecars.map((s) => ({ label: subLabel(s), onClick: () => copy(link.subtitle(s), 'Subtitle link') })));
     } }, h('span', { html: icons.cc }), ' Subtitle file') : null;
-    actions.replaceChildren(...[tvBtn, platform === 'other' ? null : copyBtn, subBtn, watchedBtn].filter(Boolean));
+    actions.replaceChildren(...[tvBtn, platform === 'other' ? null : copyBtn, downloadBtn, subBtn, watchedBtn].filter(Boolean));
     Promise.resolve(getLink(file.id)).catch(() => {});
   };
 
@@ -426,6 +427,8 @@ function playView(d) {
     } catch (err) { toast(err.message, 'error'); }
   };
   const tvBtn = tv ? h('button', { class: 'btn pk-tv', type: 'button', 'aria-haspopup': 'dialog', onclick: async () => (await import('../tv-remote.js')).playOnTV(it, file) }, h('span', { html: icons.tv }), ' Play on TV') : null;
+  // For later without a connection: other players open the saved file.
+  const downloadBtn = h('button', { class: 'btn', type: 'button', onclick: () => downloadFile(it, file) }, h('span', { html: icons.download }), ' Download');
   const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const link = await ready(); if (link) copy(link.video, 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
   build();
 

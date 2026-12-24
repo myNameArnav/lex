@@ -207,6 +207,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	// Play links for outside players (playlink.go). {name} is the file's
 	// name, so the player can show it and tell the format from it.
 	mux.Handle("POST /api/files/{id}/link", u(s.playLink))
+	mux.Handle("GET /api/files/{id}/download/{name}", u(s.download)) // and HEAD
 	mux.Handle("GET /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("HEAD /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("GET /api/files/{id}/stream", u(s.streamFile))
