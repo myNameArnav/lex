@@ -68,9 +68,9 @@ func (s *Server) screensAllowed(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // findScreens returns the TVs on the network, searching unless it just did,
-// and those added by address.
+// those added by address and those played on before, which may be asleep.
 func (s *Server) findScreens(fresh bool) []screens.Device {
-	return screens.Merge(s.searchScreens(fresh), s.addedScreens())
+	return s.withSeen(screens.Merge(s.searchScreens(fresh), s.addedScreens()))
 }
 
 func (s *Server) searchScreens(fresh bool) []screens.Device {
@@ -197,7 +197,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 	if old != nil && old.user != u.ID && !old.over() {
 		busy = "something from Lex"
 	}
-	conn, err := screens.Dial(p.dev, p.push)
+	conn, err := screens.DialAwake(p.dev, p.push)
 	if err != nil {
 		// It may have a new address or key since the last search.
 		list = s.findScreens(true)
@@ -227,6 +227,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 		old.end(false)
 	}
 	p.conn = conn
+	s.sawScreen(p.dev)
 	s.screens.mu.Lock()
 	if s.screens.plays == nil {
 		s.screens.plays = map[string]*screenPlay{}

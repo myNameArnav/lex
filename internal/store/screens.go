@@ -86,6 +86,36 @@ func (s *Store) editScreens(id string, with *AddedScreen) error {
 	return s.setKV(addedScreensKey, jsonString(l))
 }
 
+// SeenScreen is a TV that something was played on. It stays in the list while
+// it sleeps and doesn't answer a search.
+type SeenScreen struct {
+	AddedScreen
+	// Added: it was added by address, and is only listed while that stands.
+	Added bool   `json:"added,omitempty"`
+	MAC   string `json:"mac"` // hardware address, to wake it up
+	At    int64  `json:"at"`  // last played on (unix time)
+}
+
+const seenScreensKey = "screens-seen"
+
+// SeenScreens lists the TVs played on in the last two months.
+func (s *Store) SeenScreens() []SeenScreen {
+	var l []SeenScreen
+	raw, _ := s.getKV(seenScreensKey)
+	jsonInto(raw, &l)
+	old := time.Now().Add(-screenLimitTTL).Unix()
+	return slices.DeleteFunc(l, func(a SeenScreen) bool { return a.At < old })
+}
+
+// SawScreen remembers a TV that something is played on.
+func (s *Store) SawScreen(a SeenScreen) error {
+	s.screenMu.Lock()
+	defer s.screenMu.Unlock()
+	a.At = time.Now().Unix()
+	l := slices.DeleteFunc(s.SeenScreens(), func(b SeenScreen) bool { return a.ID == b.ID || (a.Key != "" && a.Key == b.Key) })
+	return s.setKV(seenScreensKey, jsonString(append(l, a)))
+}
+
 func (s *Store) screenLimits() map[string]ScreenLimits {
 	m := map[string]ScreenLimits{}
 	raw, _ := s.getKV(screenLimitsKey)

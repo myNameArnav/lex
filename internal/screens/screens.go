@@ -33,6 +33,8 @@ type Device struct {
 	Key string `json:"-"`
 	// Added: by address (added.go), rather than found.
 	Added bool `json:"added,omitempty"`
+	// MAC is its hardware address, to wake it up, or "" if unknown.
+	MAC string `json:"-"`
 }
 
 // Media is something to play. URLs are absolute, as the TV fetches them.
