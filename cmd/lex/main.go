@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -214,7 +215,7 @@ Server and maintenance flags:`)
 	// Quiet hours hold the heavy background work (previews, intro and
 	// credits detection) for when nobody is likely to be watching.
 	var pressure sysstats.Pressure
-	gate := &quiet.Gate{Overloaded: pressure.High, Settings: func() quiet.Settings { return st.Config().Quiet() }, Busy: tricks.Busy}
+	gate := &quiet.Gate{Overloaded: pressure.Held, Settings: func() quiet.Settings { return st.Config().Quiet() }, Busy: tricks.Busy}
 	tricks.Gate, intros.Gate = gate, gate
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}
@@ -243,7 +244,7 @@ Server and maintenance flags:`)
 	mediaCache.Contended = func(fileID int64) bool {
 		return sessions.DiskBound(fileID, func(id int64) bool { return !mediaCache.IsCached(id) })
 	}
-	mediaCache.Overloaded = pressure.High
+	mediaCache.Overloaded = pressure.Held
 	mediaCache.Playing = sessions.Playing
 	mediaCache.RequireSeparateDisk = true
 	// A burst of imports only needs one background pass. Resume outstanding
@@ -276,7 +277,7 @@ Server and maintenance flags:`)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	agent.Wait = func(work context.Context) bool {
-		for pressure.High() {
+		for pressure.Held(abs) { // metadata goes to the data folder
 			select {
 			case <-ctx.Done():
 				return false
@@ -318,7 +319,7 @@ Server and maintenance flags:`)
 	}
 	jobs.request(false)
 	go every(ctx, 30*time.Second, 10*time.Second, func() {
-		jobs.run(pressure.High() || scanner.Status().Running || sessions.Active() > 0, func(sweep bool) {
+		jobs.run(pressure.Held(abs) || scanner.Status().Running || sessions.Active() > 0, func(sweep bool) {
 			if sweep {
 				srv.SweepDerived()
 				st.Optimize()
@@ -338,7 +339,10 @@ Server and maintenance flags:`)
 			last = fin
 		}
 		iv := time.Duration(st.Config().ScanIntervalMin) * time.Minute
-		if iv <= 0 || time.Since(last) < iv || pressure.High() || sessions.Active() > 0 || scanner.Status().Running {
+		if iv <= 0 || time.Since(last) < iv || sessions.Active() > 0 || scanner.Status().Running {
+			return
+		}
+		if libs, err := st.LibraryPaths(); err != nil || pressure.Held(abs) || slices.ContainsFunc(libs, pressure.Held) {
 			return
 		}
 		// Sonarr/Radarr report their imports through the webhook, and

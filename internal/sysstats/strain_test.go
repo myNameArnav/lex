@@ -147,3 +147,100 @@ func TestBackgroundPressure(t *testing.T) {
 		}
 	}
 }
+
+// twoDrives has a busy library drive and an idle SSD with everything else.
+func twoDrives(busy, await float64) Snapshot {
+	return Snapshot{Now: Point{IOWait: 48}, MemTotal: 2 << 30, MemAvail: 1 << 30,
+		Roots:     []Root{{"/data", "sda2"}, {"/data/cache", "sda2"}, {"/mnt/media", "sdb1"}, {"/mnt/media/tv", "sdb1"}},
+		DiskBusy:  map[string]float64{"sda2": 5, "sdb1": busy},
+		DiskAwait: map[string]float64{"sda2": 2, "sdb1": await}}
+}
+
+// A drive is overloaded when it is busy and slow to answer, whatever the I/O
+// wait: reading one big file keeps it just as busy.
+func TestStrainsPerDrive(t *testing.T) {
+	s := twoDrives(92, 180).Strains()
+	if len(s) != 1 || s[0].Drive != "sdb1" || s[0].Path != "/mnt/media" || !strings.Contains(s[0].Text, "sdb1") || !strings.Contains(s[0].Text, "180 ms") {
+		t.Fatalf("busy library drive: %+v", s)
+	}
+	if s := twoDrives(97, 3).Strains(); s != nil {
+		t.Errorf("a drive reading at full speed: %+v", s)
+	}
+	if s := twoDrives(30, 180).Strains(); s != nil {
+		t.Errorf("a few slow requests: %+v", s)
+	}
+	// I/O wait is all there is to go by for a drive the kernel doesn't list.
+	nas := twoDrives(10, 3)
+	nas.Roots = append(nas.Roots, Root{"/mnt/nas", ""})
+	if s := nas.Strains(); len(s) != 1 || s[0].Drive != "" || !strings.Contains(s[0].Text, "48% I/O wait") {
+		t.Errorf("unknown drive: %+v", s)
+	}
+}
+
+func TestPressurePerDrive(t *testing.T) {
+	var p Pressure
+	p.Observe(twoDrives(92, 180))
+	p.Observe(twoDrives(92, 180))
+	for path, held := range map[string]bool{
+		"/mnt/media/film.mkv": true, "/mnt/media": true, "/mnt/media/tv/a.mkv": true,
+		"/data/cache/1.mkv": false, "/data": false, "/mnt/media2/film.mkv": false, "": false,
+	} {
+		if p.Held(path) != held {
+			t.Errorf("Held(%q) = %v", path, !held)
+		}
+	}
+	if p.High() {
+		t.Error("one drive counts as the whole server")
+	}
+	for range 3 {
+		if !p.Held("/mnt/media") {
+			t.Fatal("resumed during a brief lull")
+		}
+		p.Observe(twoDrives(10, 3))
+	}
+	if p.Held("/mnt/media") {
+		t.Error("did not resume")
+	}
+	hot := twoDrives(10, 3)
+	hot.Now.CPU = 99
+	p.Observe(hot)
+	p.Observe(hot)
+	if !p.Held("/data") || !p.High() {
+		t.Error("an overloaded server holds everything")
+	}
+}
+
+func TestStrainWatchNamesDrive(t *testing.T) {
+	var w StrainWatch
+	w.Update(twoDrives(92, 180))
+	line, warn := w.Update(twoDrives(92, 180))
+	if !warn || strings.Contains(line, "host: overloaded") || !strings.Contains(line, "sdb1") || !strings.Contains(line, "/mnt/media waits") {
+		t.Errorf("%q", line)
+	}
+}
+
+func TestDiskTicks(t *testing.T) {
+	line := func(s string) diskTicks { return parseTicks(strings.Fields(s)) }
+	was := line("8 17 sdb1 100 0 800 1000 50 0 400 2000 0 3000 3000")
+	now := line("8 17 sdb1 110 0 880 1200 80 0 640 9800 4 5900 11000")
+	if now.busy-was.busy != 2900 || now.await(was, 3) != 200 {
+		t.Errorf("busy %d ms, %.0f ms per request", now.busy-was.busy, now.await(was, 3))
+	}
+	stuck := was
+	stuck.busy += 3000
+	if a := stuck.await(was, 3); a != 3000 {
+		t.Errorf("busy without finishing anything: %.0f ms", a)
+	}
+	if a := was.await(was, 3); a != 0 {
+		t.Errorf("idle: %.0f ms", a)
+	}
+}
+
+func TestParsePressure(t *testing.T) {
+	if v, ok := parsePressure("some avg10=12.34 avg60=1.00 avg300=0.10 total=99\nfull avg10=1.00 avg60=0.00 avg300=0.00 total=9"); !ok || v != 12.34 {
+		t.Errorf("%v %v", v, ok)
+	}
+	if _, ok := parsePressure(""); ok {
+		t.Error("nothing to read counts as a value")
+	}
+}

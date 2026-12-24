@@ -311,6 +311,7 @@ export interface IntroStatus {
   available: boolean;
   running: boolean;
   paused: boolean;
+  loaded: boolean;
   current: string;
   seasons: number;
   done: number;
@@ -367,6 +368,7 @@ export interface Job {
   speed: number;
   reason: string;
   started: number;
+  waiting: boolean;
 }
 
 // store.Library
@@ -545,6 +547,7 @@ export interface Point {
   sessions: number;
   pcpu: number;
   iowait: number;
+  iopsi: number;
   swapio: number;
 }
 
@@ -659,6 +662,8 @@ export interface Snapshot {
   ifaces: Iface[];
   disks: Disk[];
   diskBusy?: Record<string, number>;
+  diskAwait?: Record<string, number>;
+  hasIoPressure: boolean;
   procRss: number;
   procCpu: number;
   goHeap: number;
@@ -713,6 +718,8 @@ export interface Status {
 export interface Strain {
   kind: string;
   text: string;
+  drive?: string;
+  path?: string;
 }
 
 // store.Stream
@@ -812,6 +819,7 @@ export interface TrickplayStatus {
   enabled: boolean;
   running: boolean;
   paused: boolean;
+  loaded: boolean;
   waiting: boolean;
   current: string;
   done: number;
@@ -1263,7 +1271,7 @@ export type ApiRoutes = [
   ["GET", `/api/admin/stats/library`, LibraryStats | null, any],
   ["GET", `/api/admin/stats/playback`, PlaybackStats | null, any],
   ["GET", `/api/admin/stats/sessions`, Session[], any],
-  ["GET", `/api/admin/stats/system`, { snapshot: Snapshot; strains?: Strain[]; diskBusy?: Record<string, number>; history?: Point[]; remuxJobs?: number; transcodeJobs?: number; cache?: CacheStatus; }, any],
+  ["GET", `/api/admin/stats/system`, { snapshot: Snapshot; strains?: Strain[]; driveWaits?: number; diskBusy?: Record<string, number>; history?: Point[]; remuxJobs?: number; transcodeJobs?: number; cache?: CacheStatus; }, any],
   ["POST", `/api/admin/tv/channels`, tvLineup, TVChannel],
   ["POST", `/api/admin/tv/files`, { file: string; channels?: number; }, any],
   ["POST", `/api/admin/tv/preview`, { titles: number; programs: programView[]; }, TVChannel],
@@ -1329,7 +1337,7 @@ export type ApiRoutes = [
   ["POST", `/api/admin/restart`, { ok: boolean; }, any],
   ["POST", `/api/admin/scan`, { ok: boolean; }, { libraryId: number; }],
   ["POST", `/api/admin/screens`, Device, { address: string; }],
-  ["GET", `/api/admin/tasks`, { scan: LibraryStatus; metadata: AgentStatus; intro: IntroStatus; cache: CacheStatus; trickplay: TrickplayStatus; quiet: QuietStatus; overloaded: boolean; remuxJobs: number; transcodeJobs: number; }, any],
+  ["GET", `/api/admin/tasks`, { scan: LibraryStatus; metadata: AgentStatus; intro: IntroStatus; cache: CacheStatus; trickplay: TrickplayStatus; quiet: QuietStatus; overloaded: boolean; metadataHeld: boolean; remuxJobs: number; transcodeJobs: number; }, any],
   ["GET", `/api/admin/tv`, tvLineup, any],
   ["PUT", `/api/admin/tv`, tvLineup, tvLineupEdit],
   ["GET", `/api/admin/update`, { current: string; latest: string; available: boolean; mode: string; running: boolean; failed: boolean; }, any],

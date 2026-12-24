@@ -11,11 +11,13 @@ function taskRow(label, running, text) {
   return h('div', { class: 'task' }, running ? h('div', { class: 'spinner sm' }) : null, h('b', null, label), text);
 }
 
+const LOADED = 'waiting for its drive or the server to be less busy';
+
 // Why a background task is held, one reason at a time: quiet hours (shown
-// in the viewer's own time) or playback, which always comes first for the
-// hard drive. Empty when it isn't held.
-function waitReason(task, q, overloaded) {
-  if (task?.paused && overloaded) return 'waiting for server load to drop';
+// in the viewer's own time), a busy drive or server, or playback, which
+// always comes first for the hard drive. Empty when it isn't held.
+function waitReason(task, q) {
+  if (task?.paused && task.loaded) return LOADED;
   if (task?.waiting) {
     const at = q?.nextStart ? `quiet hours (${fmtClock(q.nextStart * 1000)})` : 'quiet hours';
     return q?.whenIdle && !q.inWindow ? `waiting for playback to end or ${at}` : `waiting for ${at}`;
@@ -152,15 +154,15 @@ export async function logsSection(ctx) {
     const t = await api('/api/admin/tasks');
     if (!ctx.isCurrent()) return;
     const s = t.scan, m = t.metadata;
-    const introWait = waitReason(t.intro, t.quiet, t.overloaded);
-    const previewWait = waitReason(t.trickplay, t.quiet, t.overloaded);
+    const introWait = waitReason(t.intro, t.quiet);
+    const previewWait = waitReason(t.trickplay, t.quiet);
     status.replaceChildren(
       t.overloaded ? taskRow('Server load', false, 'Background work will resume when load drops.') : '',
       taskRow('Library scan', s.running, s.running ? `${s.phase}${s.library ? ' · ' + s.library : ''}${s.phase === 'probing' ? ` · ${s.probeDone}/${s.probeTotal} ${s.current}` : ''}` : `idle · last finished ${timeAgo(s.finishedAt)} (found ${s.found}, +${s.added}, −${s.removed}, changed ${s.changed})`),
-      taskRow('Metadata', m.running && !t.overloaded, m.running && t.overloaded ? 'waiting for server load to drop' : m.running ? `${m.done}/${m.total} · ${m.current}` : `idle · last run ${timeAgo(m.lastRun)} (${m.matched} matched, ${m.missing} not found)`),
+      taskRow('Metadata', m.running && !t.metadataHeld, m.running && t.metadataHeld ? LOADED : m.running ? `${m.done}/${m.total} · ${m.current}` : `idle · last run ${timeAgo(m.lastRun)} (${m.matched} matched, ${m.missing} not found)`),
       quietRow(t.quiet),
       taskRow('Intro & credits detection', t.intro.running && !introWait, !t.intro.available ? 'unavailable (ffmpeg without chromaprint)' : t.intro.running && introWait ? `${introWait} · ${plural(t.intro.seasons - t.intro.done, 'season')} to analyze` : t.intro.running ? `${t.intro.done}/${t.intro.seasons} seasons · ${t.intro.current} · ${t.intro.found} intros, ${t.intro.creditsFound || 0} credits found` : `idle · last run ${timeAgo(t.intro.lastRun)}`),
-      taskRow('SSD cache', !!t.cache.current && !t.overloaded, !t.cache.enabled ? 'disabled' : t.cache.current && t.overloaded ? 'waiting for server load to drop' : t.cache.current ? `copying ${t.cache.current.name} · ${Math.round((t.cache.current.done / t.cache.current.size) * 100)}% · ${fmtBytes(t.cache.current.speed)}/s${t.cache.queued.length ? ` · ${t.cache.queued.length} queued` : ''}` : `idle · ${t.cache.files} files, ${fmtBytes(t.cache.usedBytes)} of ${fmtBytes(t.cache.maxBytes)}`),
+      taskRow('SSD cache', !!t.cache.current && !t.cache.current.waiting, !t.cache.enabled ? 'disabled' : t.cache.current?.waiting ? `${t.cache.current.name} · waiting for playback, or for a drive or the server to be less busy` : t.cache.current ? `copying ${t.cache.current.name} · ${Math.round((t.cache.current.done / t.cache.current.size) * 100)}% · ${fmtBytes(t.cache.current.speed)}/s${t.cache.queued.length ? ` · ${t.cache.queued.length} queued` : ''}` : `idle · ${t.cache.files} files, ${fmtBytes(t.cache.usedBytes)} of ${fmtBytes(t.cache.maxBytes)}`),
       t.trickplay ? taskRow('Seek previews', t.trickplay.running, !t.trickplay.enabled ? 'disabled' : t.trickplay.running ? `generating ${t.trickplay.current} · ${t.trickplay.pending} left` : previewWait ? previewWait + (t.trickplay.pending ? ` · ${t.trickplay.pending} left` : '') : t.trickplay.pending ? `${t.trickplay.pending} waiting` : `idle · all done${t.trickplay.failed ? ` (${t.trickplay.failed} failed)` : ''}`) : '',
       h('div', { class: 'task' }, h('b', null, 'ffmpeg jobs'), `${t.remuxJobs} remux · ${t.transcodeJobs} transcode`));
   };
