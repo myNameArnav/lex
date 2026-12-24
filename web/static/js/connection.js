@@ -1,6 +1,6 @@
 // The path from this browser to Lex. The bars describe HTTP round-trip
 // time, including the server's response time. Only a user action tests speed.
-import { h, fmtBitrate, icons, placePopover } from './ui.js';
+import { h, fmtBitrate, placePopover } from './ui.js';
 import { reachable } from './offline.js';
 
 /** @param {number | null} ms */
@@ -31,18 +31,13 @@ export function connectionButton() {
     popovertarget: 'connection-panel' }, h('span', { class: 'signal-bars', 'aria-hidden': 'true' }, bars));
   const grade = h('span', { class: 'muted' }, 'Checking…');
   const latency = h('dd', null, '—');
-  const speed = h('dd', { role: 'status' }, '—');
-  const test = h('button', { type: 'button', class: 'btn sm', onclick: runTest });
-  function testLabel(again = false) {
-    test.replaceChildren(h('span', { html: again ? icons.refresh : icons.download }), again ? 'Test again' : 'Test speed');
-  }
-  testLabel();
+  const speed = h('span', { role: 'status' });
+  const test = h('button', { type: 'button', class: 'btn sm', title: 'Downloads 4 MiB from Lex to this device', onclick: runTest }, 'Test');
   const panel = h('div', { class: 'connection-panel', id: 'connection-panel', popover: 'auto', role: 'region', 'aria-label': title },
     h('div', { class: 'row' }, h('strong', { class: 'spacer' }, title), grade),
     h('dl', null,
       h('div', null, h('dt', null, 'Latency'), latency),
-      h('div', null, h('dt', null, 'Download'), speed)),
-    h('div', { class: 'row wrap' }, h('span', { class: 'small muted spacer' }, 'Downloads 4 MiB from Lex to this device.'), test));
+      h('div', null, h('dt', null, 'Download'), h('dd', null, speed, test))));
 
   let timer, probing = false;
   /** @type {AbortController | null} */
@@ -85,12 +80,12 @@ export function connectionButton() {
       const rate = await downloadSpeed(controller.signal);
       if (transfer === controller && !controller.signal.aborted) speed.textContent = fmtBitrate(rate);
     } catch {
-      if (transfer === controller) speed.textContent = controller.signal.reason === 'timeout' ? 'Timed out' : controller.signal.aborted ? '—' : 'Failed';
+      if (transfer === controller) speed.textContent = controller.signal.reason === 'timeout' ? 'Timed out' : controller.signal.aborted ? '' : 'Failed';
     } finally {
       clearTimeout(timeout);
       if (transfer === controller) {
         transfer = null;
-        testLabel(true);
+        test.textContent = speed.textContent ? 'Retest' : 'Test';
         probe();
       }
     }
@@ -110,8 +105,8 @@ export function connectionButton() {
       document.removeEventListener('visibilitychange', hide);
       transfer?.abort();
       transfer = null;
-      speed.textContent = '—';
-      testLabel();
+      speed.textContent = '';
+      test.textContent = 'Test';
       if (!probing) {
         clearTimeout(timer);
         timer = setTimeout(probe, 60000);
