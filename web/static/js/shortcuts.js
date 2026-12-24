@@ -53,7 +53,7 @@ export function playerKeys(kind = null) {
     tracks && [['g', 'h'], 'Subtitles earlier / later (0.1 s)'],
     kind === null ? [['n'], 'Next episode (Live TV: next channel)'] : [['n'], live ? 'Next channel' : 'Next episode'],
     kind === null ? [['PgUp', 'PgDn'], 'Next / previous chapter (Live TV: channel up / down)'] : [['PgUp', 'PgDn'], live ? 'Channel up / down' : 'Next / previous chapter'],
-    (kind === null || live) && [['t'], kind === null ? 'Live TV: channel list' : 'Channel list'],
+    [['t'], kind === null ? 'Play on TV (Live TV: channel list)' : live ? 'Channel list' : 'Play on TV'],
     vod && [['s'], 'Skip intro / credits'], [['i'], 'Stats for nerds'],
     [['Esc'], 'Close the menu, then the player'],
   ];

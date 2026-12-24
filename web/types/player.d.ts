@@ -11,10 +11,11 @@ import type { audio } from '../static/js/player/audio.js';
 import type { stats } from '../static/js/player/stats.js';
 import type { menus } from '../static/js/player/menus.js';
 import type { casting } from '../static/js/player/cast.js';
+import type { toTv } from '../static/js/player/tv.js';
 import type { Item, fileView, Plan, Segment } from './api.gen';
 
 type Parts = typeof liveTv & typeof preparation & typeof upNext & typeof skipSegments & typeof chapters
-  & typeof trickplay & typeof subtitles & typeof audio & typeof stats & typeof menus & typeof casting;
+  & typeof trickplay & typeof subtitles & typeof audio & typeof stats & typeof menus & typeof casting & typeof toTv;
 
 declare module '../static/js/player.js' {
   interface Player extends Parts {
@@ -39,5 +40,11 @@ declare module '../static/js/player.js' {
     offCast: (() => void) | undefined;
     castMsg: HTMLElement | null;
     castText: HTMLElement;
+    // tv.js: the Play on TV button, or null, and the TV that is starting.
+    tvBox: HTMLElement | null;
+    tvBtn: HTMLButtonElement;
+    tvMore: HTMLButtonElement;
+    tvText: HTMLElement;
+    moving: { tv: { id: string; name: string }; sent: boolean } | null;
   }
 }

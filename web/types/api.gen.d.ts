@@ -1123,6 +1123,8 @@ export interface screenReq {
   fileId: number;
   start: number;
   subtitle: number;
+  audio?: number | null;
+  paused?: boolean;
   audioLang: string;
   voiceBoost: boolean;
   autoplay: boolean;

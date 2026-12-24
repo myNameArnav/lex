@@ -80,11 +80,20 @@ var commentary = regexp.MustCompile(`(?i)comment|descri`)
 // viewer's language, and among those rather one it can play than one the
 // server has to convert.
 func (p *screenPlay) chooseAudio(f *store.File, formats screens.Formats) {
-	if f == nil || p.dev.Kind != screens.FCast {
+	if f == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.req.Audio != nil {
+		if a := f.Info.StreamByIndex(*p.req.Audio); a != nil && a.Type == "audio" {
+			p.placeAudioLocked(f, a, formats)
+			return
+		}
+	}
+	if p.dev.Kind != screens.FCast {
+		return
+	}
 	a := stream.PickAudio(f.Info, -1, p.req.AudioLang)
 	if a == nil {
 		return

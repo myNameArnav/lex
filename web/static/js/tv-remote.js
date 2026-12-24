@@ -4,7 +4,7 @@
 // has to stay open for the TV to go on.
 
 import { api } from './api.js';
-import { state } from './app.js';
+import { play, state } from './app.js';
 import { prefs } from './prefs.js';
 import { rememberTracks, trackKey, trackPrefs } from './track-memory.js';
 import { skipNow } from './tv-skip.js';
@@ -33,8 +33,6 @@ export async function playOnTV(it, file) {
   // watching it again.
   const resumeAt = ud?.position > 0 ? ud.position : 0;
   let start = resumeAt;
-  const list = h('div', { class: 'tvr-list', 'aria-live': 'polite' });
-  const again = h('button', { class: 'btn', type: 'button', onclick: () => search(true) }, 'Search again');
   const seg = resumeAt ? h('div', { class: 'seg tvr-start', role: 'group', 'aria-label': 'Start from' },
     [[resumeAt, `Resume at ${fmtTime(resumeAt)}`], [0, 'From the start']].map(([at, label]) => h('button', {
       type: 'button', class: 'seg-btn', 'aria-pressed': String(at === start), onclick: (e) => {
@@ -42,6 +40,45 @@ export async function playOnTV(it, file) {
         for (const b of seg.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
       },
     }, label))) : null;
+  pickTV({ head: seg, onPick: async (tv) => {
+    const tp = trackPrefs(trackKey(it), (k) => prefs.get(k));
+    if (!await sendToTV(tv, { itemId: it.id, fileId: file.id, start, subtitle: pickSubtitle(file, pickAudio(file, tp.audioLang), tp), audioLang: tp.audioLang || '', autoplay: !!prefs.get('autoplayNext') })) return false;
+    prefs.set('lastTv', { id: tv.id, name: tv.name });
+    remote.refresh();
+  } });
+}
+
+/**
+ * sendToTV starts a title on a TV, asking first if that replaces something.
+ * false: the answer was no. body: what to play (screenReq); the preferences
+ * that aren't about this title are added.
+ * @param {{ id: string }} tv @param {Record<string, any>} body
+ * @param {{ parent?: HTMLElement }} [options]
+ */
+export async function sendToTV(tv, body, { parent } = {}) {
+  const send = (replace) => api(`/api/screens/${tv.id}/play`, { method: 'POST', body: {
+    voiceBoost: !!prefs.get('voiceBoost'), hideSpoilers: !!prefs.get('hideSpoilers'), autoSkipIntro: !!prefs.get('autoSkipIntro'), autoSkipCredits: !!prefs.get('autoSkipCredits'),
+    ...body, replace,
+  } });
+  try {
+    await send(false);
+  } catch (err) {
+    if (err.code !== 'busy') throw err;
+    if (!await confirmDialog(`${err.message}. Playing this will replace it.`, 'Play', false, 'Replace what’s on the TV?', parent)) return false;
+    await send(true);
+  }
+  return true;
+}
+
+/**
+ * pickTV lists the TVs on the server's network. onPick gets the one chosen;
+ * if it resolves to false or fails, the list stays open. Over the player
+ * (parent) the list closes at once: the player shows how it goes.
+ * @param {{ onPick: (tv: Device) => any, head?: HTMLElement | null, parent?: HTMLElement }} options
+ */
+export function pickTV({ onPick, head = null, parent }) {
+  const list = h('div', { class: 'tvr-list', 'aria-live': 'polite' });
+  const again = h('button', { class: 'btn', type: 'button', onclick: () => search(true) }, 'Search again');
 
   /** @param {Device} tv */
   const row = (tv) => h('div', { class: 'tvr-item' },
@@ -52,7 +89,7 @@ export async function playOnTV(it, file) {
 
   /** @param {HTMLButtonElement} btn @param {Device} tv */
   const remove = async (btn, tv) => {
-    if (!await confirmDialog(`Everyone on this server stops seeing ${tv.name} here, unless it is found on the network. You can add it again.`, 'Remove', true, `Remove ${tv.name}?`)) return;
+    if (!await confirmDialog(`Everyone on this server stops seeing ${tv.name} here, unless it is found on the network. You can add it again.`, 'Remove', true, `Remove ${tv.name}?`, parent)) return;
     if (!await run(btn, () => api(`/api/admin/screens/${tv.id}`, { method: 'DELETE' }), `Removed ${tv.name}`)) return;
     await search();
     // The question gives the focus back to the button, now gone, as it closes.
@@ -77,26 +114,11 @@ export async function playOnTV(it, file) {
 
   /** @param {HTMLButtonElement} btn @param {Device} tv */
   const go = async (btn, tv) => {
-    const tp = trackPrefs(trackKey(it), (k) => prefs.get(k));
-    const body = {
-      itemId: it.id, fileId: file.id, start, subtitle: pickSubtitle(file, pickAudio(file, tp.audioLang), tp), audioLang: tp.audioLang || '',
-      voiceBoost: !!prefs.get('voiceBoost'), autoplay: !!prefs.get('autoplayNext'), hideSpoilers: !!prefs.get('hideSpoilers'),
-      autoSkipIntro: !!prefs.get('autoSkipIntro'), autoSkipCredits: !!prefs.get('autoSkipCredits'), replace: false,
-    };
+    if (parent) { m.close(); onPick(tv); return; }
     btn.setAttribute('aria-busy', 'true');
     btn.disabled = true;
     try {
-      const send = () => api(`/api/screens/${tv.id}/play`, { method: 'POST', body });
-      try {
-        await send();
-      } catch (err) {
-        if (err.code !== 'busy') throw err;
-        if (!await confirmDialog(`${err.message}. Playing this will replace it.`, 'Play', false, 'Replace what’s on the TV?')) return;
-        body.replace = true;
-        await send();
-      }
-      m.close();
-      remote.refresh();
+      if (await onPick(tv) !== false) m.close();
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -105,14 +127,14 @@ export async function playOnTV(it, file) {
     }
   };
 
-  const m = modal({ title: 'Play on TV', body: h('div', { class: 'tvr-pick' }, seg, list), actions: [
-    state.me?.isAdmin ? h('button', { class: 'btn', type: 'button', onclick: (e) => run(e.currentTarget, () => addTV(() => search())) }, 'Add by address') : null, again] });
+  const m = modal({ title: 'Play on TV', parent, body: h('div', { class: 'tvr-pick' }, head, list), actions: [
+    state.me?.isAdmin ? h('button', { class: 'btn', type: 'button', onclick: (e) => run(e.currentTarget, () => addTV(() => search(), parent)) }, 'Add by address') : null, again] });
   search();
 }
 
 // addTV is for a player the search can't reach. Only admins can do it.
-/** @param {() => void} added */
-async function addTV(added) {
+/** @param {() => void} added @param {HTMLElement} [parent] */
+async function addTV(added, parent) {
   const [{ field, formErrors, submitInline }] = await Promise.all([import('./admin/forms.js'), loadStyle('admin')]);
   const input = h('input', { type: 'text', name: 'tv-address', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 15 });
   const errors = formErrors('tv-address-err', [input]);
@@ -125,7 +147,7 @@ async function addTV(added) {
     m.close();
     added();
   };
-  const m = modal({ title: 'Add a TV by address', body: h('form', { id: 'tv-address-form', class: 'tvr-add', novalidate: true, onsubmit },
+  const m = modal({ title: 'Add a TV by address', parent, body: h('form', { id: 'tv-address-form', class: 'tvr-add', novalidate: true, onsubmit },
     field('IP address of the TV', input, 'For a TV that the search doesn’t find, such as one on another part of your network. It needs a player that speaks FCast version 4, and has to be on. The player or the TV’s network settings show the address.'), errors.err),
   actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, 'Cancel'), add] });
   input.focus();
@@ -193,6 +215,7 @@ const remote = {
 };
 
 export const mountRemote = () => remote.mount();
+export const refreshRemote = () => remote.refresh();
 
 /** @param {Play} first */
 function bar(first, owner) {
@@ -236,7 +259,7 @@ function bar(first, owner) {
     if (t.language) rememberTracks(trackKey({ id: p.itemId, showId: p.showId }), { audioLang: t.language });
     return control('audio', t.index);
   };
-  const vol = volume(btn, (action, value) => control(action, value));
+  const vol = volume(btn, async (action, value) => { await control(action, value); });
   const stop = btn('stop', 'Stop', () => control('stop'));
   const range = h('input', { type: 'range', class: 'tvr-range', min: 0, step: 1, 'aria-label': 'Position' });
   const cur = h('span', { class: 'tvr-time' }), left = h('span', { class: 'tvr-time' });
@@ -248,8 +271,15 @@ function bar(first, owner) {
     if (s?.next) control('next');
     else if (s) seek(s.to);
   } }, skipLabel, h('span', { html: icons.next }));
+  // Back to this page, from where the TV is. Pocket hands titles to other
+  // apps, so there is no player to move it to.
+  const here = btn('screenPlay', 'Watch here', async () => {
+    const t = now(), { itemId } = p;
+    if (await control('stop')) play(itemId, t);
+  });
+  here.classList.add('tvr-here');
   const el = h('section', { class: 'tvr-remote' },
-    h('div', { class: 'tvr-info' }, h('div', { class: 'tvr-text' }, title, status), skip),
+    h('div', { class: 'tvr-info' }, h('div', { class: 'tvr-text' }, title, status), skip, here),
     h('div', { class: 'tvr-buttons' }, back, toggle, fwd, next, tracks, vol.btn, stop), line, vol.pop);
 
   const now = () => Math.min(p.position + (p.state === 'playing' ? (performance.now() - at) / 1000 : 0), p.duration || Infinity);
@@ -300,11 +330,12 @@ function bar(first, owner) {
       const v = await api(`/api/screens/${id}/control`, { method: 'POST', body: { action, value } });
       if (action === 'stop') owner.drop(id);
       else if (n === sent) paint(v);
+      return true;
     } catch (err) {
       el.inert = false;
       if (err.status === 404 || action === 'next' || action === 'audio') owner.refresh();
-      if (err.status === 404) return;
-      toast(err.message, 'error');
+      if (err.status !== 404) toast(err.message, 'error');
+      return false;
     }
   };
 
@@ -326,6 +357,8 @@ function bar(first, owner) {
       if (document.activeElement === document.body || document.activeElement === held) (held === next && next.disabled ? toggle : held).focus({ preventScroll: true });
       held = null;
     }
+    here.hidden = failed || location.hash.startsWith('#/pocket');
+    here.disabled = !on;
     const paused = p.state === 'paused';
     const label = paused ? 'Play' : 'Pause';
     if (toggle.title !== label) {
