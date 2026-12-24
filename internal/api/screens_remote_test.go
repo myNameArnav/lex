@@ -259,3 +259,22 @@ func TestScreenAutoSkip(t *testing.T) {
 		r.never("the credits skipped", func() bool { _, now, _ := r.tv.Now(); return now != 901 })
 	})
 }
+
+// An episode watched before and stopped halfway the second time goes on from
+// there.
+func TestScreenNextRewatched(t *testing.T) {
+	r := newRemoteTest(t, fcast4)
+	u, _ := r.s.St.TokenUser(r.token)
+	if err := r.s.St.MarkPlayed(u.ID, r.eps[1], true); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.St.SaveProgress(u.ID, r.eps[1], 400); err != nil {
+		t.Fatal(err)
+	}
+	r.play(r.eps[0], "")
+	r.control(`{"action":"next"}`, 200)
+	r.until("the second", func(v screenPlayView) bool { return v.ItemID == r.eps[1] && v.State == "playing" })
+	if l := r.last(); l.Start != 400 {
+		t.Errorf("started at %v", l.Start)
+	}
+}

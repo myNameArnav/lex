@@ -571,7 +571,7 @@ func (p *screenPlay) next() bool {
 		return false
 	}
 	req.ItemID, req.FileID, req.Start, req.Subtitle = it.ID, files[0].ID, 0, -1
-	if it.UserData != nil && !it.UserData.Played {
+	if it.UserData != nil { // finishing one clears its position
 		req.Start = it.UserData.Position
 	}
 	if sub != nil && files[0].Info != nil {

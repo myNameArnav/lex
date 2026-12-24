@@ -20,10 +20,18 @@ const POLL = 2000;
 
 // ---------- picking a TV ----------
 
+let opening = false;
+
 /** @param {Item} it @param {FileView} file */
-export function playOnTV(it, file) {
-  const ud = it.userData;
-  const resumeAt = ud && ud.position > 0 && !ud.played ? ud.position : 0;
+export async function playOnTV(it, file) {
+  if (opening) return;
+  opening = true;
+  // The page may have been open since before the last play, here or on a TV.
+  const ud = await api(`/api/items/${it.id}`).then((d) => d.item.userData, () => it.userData);
+  opening = false;
+  // Watched titles too: finishing one clears its position, so this is from
+  // watching it again.
+  const resumeAt = ud?.position > 0 ? ud.position : 0;
   let start = resumeAt;
   const list = h('div', { class: 'tvr-list', 'aria-live': 'polite' });
   const again = h('button', { class: 'btn', type: 'button', onclick: () => search(true) }, 'Search again');
