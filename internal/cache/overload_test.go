@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestOverloadedCopiesWhatPlays(t *testing.T) {
 	next, played := mediaFile(t, st, item, "next.mkv"), mediaFile(t, st, item, "played.mkv")
 	var high atomic.Bool
 	high.Store(true)
-	c.Overloaded = high.Load
+	c.Overloaded = func(string) bool { return high.Load() }
 	c.Playing = func(id int64) (float64, bool) { return -1, id == played.ID }
 
 	c.Request(next, "next")
@@ -73,7 +74,7 @@ func TestOverloadedEvictsNothing(t *testing.T) {
 	}
 	var high atomic.Bool
 	high.Store(true)
-	c.Overloaded = high.Load
+	c.Overloaded = func(string) bool { return high.Load() }
 	c.Request(f, "next")
 	within(t, 3*time.Second, "the copy starts", func() bool { return c.Status().Current != nil })
 	time.Sleep(300 * time.Millisecond)
@@ -85,4 +86,23 @@ func TestOverloadedEvictsNothing(t *testing.T) {
 	if kept() != 0 {
 		t.Error("nothing was evicted for it")
 	}
+}
+
+// Only a busy drive that the copy uses holds it.
+func TestOverloadedDrive(t *testing.T) {
+	c, st, item := testCache(t, 0)
+	f := mediaFile(t, st, item, "film.mkv")
+	var busy atomic.Value
+	busy.Store(filepath.Dir(f.Path))
+	c.Overloaded = func(path string) bool { return strings.HasPrefix(path, busy.Load().(string)) }
+	c.Request(f, "next")
+	waiting := func() bool { j := c.Status().Current; return j != nil && j.Waiting }
+	within(t, 3*time.Second, "waits for its source", waiting)
+	busy.Store(c.Dir())
+	time.Sleep(1200 * time.Millisecond)
+	if !waiting() {
+		t.Fatal("copied to a busy drive")
+	}
+	busy.Store("/another/drive")
+	within(t, 5*time.Second, "the copy", func() bool { return c.IsCached(f.ID) })
 }

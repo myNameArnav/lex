@@ -50,6 +50,8 @@ type Job struct {
 	Started  int64           `json:"started"`
 	preview  <-chan struct{} // sole playback session that requested this copy; nil for shared or explicit requests
 	stopping bool            // a cancelled preview can be queued again before the worker exits
+	Waiting  bool            `json:"waiting"` // held for playback or load (yield)
+	src      string          // the file copied; set when the copy starts
 	paused   time.Duration   // spent waiting for playback (yield)
 	mtime    int64           // the source's mtime when queued
 	state    *copyState      // what's copied (order.go); set when the copy starts
@@ -110,9 +112,10 @@ type Cache struct {
 	// reads from the same slow drive. The copy of the file being played
 	// keeps going: it is what moves that playback off the drive.
 	Contended func(fileID int64) bool
-	// Overloaded, if set, reports that the server is overloaded (a busy
-	// disk, say); copies pause meanwhile, except of a file being played.
-	Overloaded func() bool
+	// Overloaded, if set, reports that the server or the drive path is on is
+	// overloaded; copies that use it pause meanwhile, except of a file being
+	// played.
+	Overloaded func(path string) bool
 	// Playing, if set, reports whether a playback session is open for
 	// fileID and, for a remux, transcode or HLS stream (ffmpeg reads the
 	// file, so Reading never hears of it), where it plays in seconds (-1
@@ -663,6 +666,7 @@ func (c *Cache) copy(ctx context.Context, job *Job) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	job.src = f.Path
 	dst, tmp := c.copyPaths(f)
 	src, err := os.Open(f.Path)
 	if err != nil {
@@ -827,13 +831,13 @@ func (c *Cache) isPlaying(fileID int64) bool {
 	return ok
 }
 
-// held reports whether the copy of fileID should wait: playback of another
-// file is waiting on the same drive (Contended), or the server is
-// overloaded. That doesn't stop the copy of a file being played: it is what
+// held reports whether a copy should wait: playback of another file is
+// waiting on the same drive (Contended), or the server or a drive the copy
+// uses is overloaded. That doesn't stop the copy of a file being played: it is what
 // moves the playback off the busy drive.
-func (c *Cache) held(fileID int64) bool {
-	return c.Contended != nil && c.Contended(fileID) ||
-		c.Overloaded != nil && c.Overloaded() && !c.isPlaying(fileID)
+func (c *Cache) held(job *Job) bool {
+	return c.Contended != nil && c.Contended(job.FileID) ||
+		c.Overloaded != nil && (c.Overloaded(job.src) || c.Overloaded(c.Dir())) && !c.isPlaying(job.FileID)
 }
 
 // playingNext reports whether the copy of a file being played waits behind
@@ -864,21 +868,25 @@ func (c *Cache) playingNext() bool {
 // held for c.aside makes way (errAside) if a file being played waits for
 // its own copy.
 func (c *Cache) yield(ctx context.Context, job *Job) error {
-	if !c.held(job.FileID) {
+	if !c.held(job) {
 		return nil
 	}
 	from := time.Now()
 	if job.paused == 0 {
 		c.log.Infof("cache: pausing the copy of %s at %d of %d MB to relieve disk or server load", job.Name, job.Done>>20, job.Size>>20)
 	}
+	c.mu.Lock()
+	job.Waiting = true
+	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
+		job.Waiting = false
 		job.paused += time.Since(from)
 		c.mu.Unlock()
 	}()
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
-	for c.held(job.FileID) {
+	for c.held(job) {
 		if time.Since(from) >= c.aside && !c.isPlaying(job.FileID) && c.playingNext() {
 			c.log.Infof("cache: the copy of %s makes way for a title being played", job.Name)
 			return errAside

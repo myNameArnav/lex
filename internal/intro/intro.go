@@ -52,7 +52,8 @@ type Segment struct {
 type Status struct {
 	Available bool   `json:"available"`
 	Running   bool   `json:"running"`
-	Paused    bool   `json:"paused"` // waiting for playback to finish
+	Paused    bool   `json:"paused"` // waiting for playback to finish, or
+	Loaded    bool   `json:"loaded"` // while paused: for the drive or server to be less busy
 	Current   string `json:"current"`
 	Seasons   int    `json:"seasons"`
 	Done      int    `json:"done"`
@@ -560,7 +561,7 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 		if err != nil {
 			return nil
 		}
-		if d.Gate.Constrained() || !d.CanRun(ep.file) || !d.quietOK() {
+		if d.Gate.Constrained(d.Path(ep.file)) || !d.CanRun(ep.file) || !d.quietOK() {
 			release()
 			continue
 		}
@@ -611,22 +612,26 @@ var pollEvery = 20 * time.Second
 
 // waitTurn waits until f may be read (see store.Source.CanRun); false if ctx ended.
 func (d *Detector) waitTurn(ctx context.Context, f *store.File) bool {
-	for d.Gate.Constrained() || !d.CanRun(f) {
-		d.setPaused(true)
+	for {
+		loaded := d.Gate.Constrained(d.Path(f))
+		if !loaded && d.CanRun(f) {
+			break
+		}
+		d.setPaused(true, loaded)
 		select {
 		case <-ctx.Done():
-			d.setPaused(false)
+			d.setPaused(false, false)
 			return false
 		case <-time.After(pollEvery):
 		}
 	}
-	d.setPaused(false)
+	d.setPaused(false, false)
 	return ctx.Err() == nil
 }
 
-func (d *Detector) setPaused(p bool) {
+func (d *Detector) setPaused(p, loaded bool) {
 	d.mu.Lock()
-	d.status.Paused = p
+	d.status.Paused, d.status.Loaded = p, loaded
 	d.mu.Unlock()
 }
 

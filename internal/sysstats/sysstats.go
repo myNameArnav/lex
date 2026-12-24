@@ -30,6 +30,10 @@ type Point struct {
 	// IOWait is the percent of CPU time spent idle waiting on disk I/O; a
 	// slow or overloaded drive shows up here even when CPU use is low.
 	IOWait float64 `json:"iowait"`
+	// IOPressure is the percent of the last ten seconds in which something
+	// waited for a disk, from the kernel's pressure stall information. Only
+	// when Snapshot.HasIOPressure.
+	IOPressure float64 `json:"iopsi"`
 	// SwapIO is bytes/s swapped in and out: steady swapping means memory
 	// is short, which stalls everything.
 	SwapIO float64 `json:"swapio"`
@@ -71,21 +75,34 @@ type Snapshot struct {
 	// partition, by kernel name: "sdb1") spent doing I/O. Unlike IOWait,
 	// it tells which drive is the busy one. A fresh map each sample, never
 	// changed after, so snapshots can share it.
-	DiskBusy   map[string]float64 `json:"diskBusy,omitempty"`
-	ProcRSS    uint64             `json:"procRss"`
-	ProcCPU    float64            `json:"procCpu"`
-	GoHeap     uint64             `json:"goHeap"`
-	Goroutines int                `json:"goroutines"`
-	Started    int64              `json:"started"`
-	Model      string             `json:"model"`
-	OS         string             `json:"os"`
-	Arch       string             `json:"arch"`
-	NumCPU     int                `json:"numCpu"`
-	Hostname   string             `json:"hostname"`
+	DiskBusy map[string]float64 `json:"diskBusy,omitempty"`
+	// DiskAwait is how long a request to each device took on average, in ms,
+	// with the time it queued. A drive reading one big file is busy all the
+	// time and still answers in a few ms; an overloaded one doesn't.
+	DiskAwait map[string]float64 `json:"diskAwait,omitempty"`
+	// HasIOPressure: the kernel has /proc/pressure/io. Raspberry Pi OS needs
+	// psi=1 on the kernel command line for it.
+	HasIOPressure bool `json:"hasIoPressure"`
+	// Roots are the folders lex uses and the drives they are on.
+	Roots      []Root  `json:"-"`
+	ProcRSS    uint64  `json:"procRss"`
+	ProcCPU    float64 `json:"procCpu"`
+	GoHeap     uint64  `json:"goHeap"`
+	Goroutines int     `json:"goroutines"`
+	Started    int64   `json:"started"`
+	Model      string  `json:"model"`
+	OS         string  `json:"os"`
+	Arch       string  `json:"arch"`
+	NumCPU     int     `json:"numCpu"`
+	Hostname   string  `json:"hostname"`
 	// SwapSince is when (Unix seconds) the host started swapping at least
 	// strainSwapIO without a break; 0 when it isn't.
 	SwapSince int64 `json:"swapSince,omitempty"`
 }
+
+// Root is a folder lex uses (data, SSD cache, a library) and the block
+// device it is on, "" when unknown (see Device).
+type Root struct{ Path, Device string }
 
 type Sampler struct {
 	mu       sync.Mutex
@@ -102,12 +119,16 @@ type Sampler struct {
 	prevSwap     uint64 // pages swapped in + out
 	prevNet      map[string][2]uint64
 	prevDisk     [2]uint64
-	prevTicks    map[string]uint64 // per device: ms spent doing I/O
+	prevTicks    map[string]diskTicks
 	prevProc     float64
 	prevT        time.Time
 	started      time.Time
 	lastThrottle time.Time
 }
+
+// diskTicks are a device's counters in /proc/diskstats: ms spent doing I/O,
+// requests done, and the ms those took together.
+type diskTicks struct{ busy, reqs, took uint64 }
 
 func New(interval time.Duration, keep time.Duration, paths func() []string, streams func() (float64, int)) *Sampler {
 	n := int(keep / interval)
@@ -338,16 +359,17 @@ func (s *Sampler) sample() {
 	if f, err := os.Open("/proc/diskstats"); err == nil {
 		sc := bufio.NewScanner(f)
 		var rd, wr uint64
-		ticks := map[string]uint64{}
-		busy := map[string]float64{}
+		ticks := map[string]diskTicks{}
+		busy, await := map[string]float64{}, map[string]float64{}
 		for sc.Scan() {
 			fs := strings.Fields(sc.Text())
 			if len(fs) >= 13 {
 				name := fs[2]
-				t, _ := strconv.ParseUint(fs[12], 10, 64)
+				t := parseTicks(fs)
 				ticks[name] = t
-				if prev, ok := s.prevTicks[name]; ok && !first && dt > 0 && t >= prev {
-					busy[name] = min(100, float64(t-prev)/(dt*10))
+				if prev, ok := s.prevTicks[name]; ok && !first && dt > 0 && t.busy >= prev.busy {
+					busy[name] = min(100, float64(t.busy-prev.busy)/(dt*10))
+					await[name] = t.await(prev, dt)
 				}
 			}
 			if len(fs) < 10 || !wholeDisk(fs[2]) {
@@ -365,7 +387,11 @@ func (s *Sampler) sample() {
 		}
 		s.prevDisk = [2]uint64{rd, wr}
 		s.prevTicks = ticks
-		snap.DiskBusy = busy
+		snap.DiskBusy, snap.DiskAwait = busy, await
+	}
+	// Reading it fails when the kernel has it switched off.
+	if v, ok := parsePressure(readTrim("/proc/pressure/io")); ok {
+		p.IOPressure, snap.HasIOPressure = v, true
 	}
 	// Our own process.
 	if b, err := os.ReadFile("/proc/self/stat"); err == nil {
@@ -398,15 +424,19 @@ func (s *Sampler) sample() {
 	if s.paths != nil {
 		seen := map[[2]int64]bool{}
 		var disks []Disk
+		var roots []Root
 		for _, pth := range s.paths() {
 			total, free, used, key, ok := DiskUsage(pth)
+			if ok {
+				roots = append(roots, Root{pth, Device(pth)})
+			}
 			if !ok || seen[key] {
 				continue
 			}
 			seen[key] = true
 			disks = append(disks, Disk{Path: pth, Total: total, Free: free, Used: used})
 		}
-		snap.Disks = disks
+		snap.Disks, snap.Roots = disks, roots
 	}
 	// Raspberry Pi throttling flags (cheap, but a child process: every 30s).
 	if time.Since(s.lastThrottle) > 30*time.Second {
@@ -434,6 +464,37 @@ func (s *Sampler) sample() {
 	if s.next == 0 {
 		s.full = true
 	}
+}
+
+// parseTicks reads the fields of a line of /proc/diskstats.
+func parseTicks(fs []string) diskTicks {
+	n := func(i int) uint64 { v, _ := strconv.ParseUint(fs[i], 10, 64); return v }
+	return diskTicks{busy: n(12), reqs: n(3) + n(7), took: n(6) + n(10)}
+}
+
+// await is the ms a request took on average since prev, dt seconds ago. A
+// drive that was busy and finished none took at least that long.
+func (t diskTicks) await(prev diskTicks, dt float64) float64 {
+	if t.reqs < prev.reqs || t.took < prev.took {
+		return 0
+	}
+	if t.reqs == prev.reqs {
+		if t.busy > prev.busy {
+			return dt * 1000
+		}
+		return 0
+	}
+	return float64(t.took-prev.took) / float64(t.reqs-prev.reqs)
+}
+
+// parsePressure reads avg10 of the "some" line of /proc/pressure/io.
+func parsePressure(s string) (float64, bool) {
+	_, rest, ok := strings.Cut(s, "some avg10=")
+	if !ok {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.Fields(rest + " ")[0], 64)
+	return v, err == nil
 }
 
 func skipIface(n string) bool {
