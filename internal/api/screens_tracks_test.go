@@ -191,3 +191,22 @@ func TestScreenBlocked(t *testing.T) {
 	adminRequest(t, r.h, r.token, "POST", "/api/screens/tv1/play", playBody(r.eps[0], ""))
 	r.until("the refusal", func(v screenPlayView) bool { return v.State == "failed" && v.Error == "Den didn't allow it" })
 }
+
+// The dashboard names the audio track on the TV, not the file's first one.
+func TestScreenAudioLabel(t *testing.T) {
+	r := plonkTest(t, "h264", audio("truehd", "eng"), audio("ac3", "eng"), audio("aac", "fra"))
+	label := func(in, out string) {
+		t.Helper()
+		eventually(t, out, func() bool {
+			l := r.s.Sess.Snapshot()
+			return len(l) == 1 && l[0].AudioIn == in && l[0].AudioOut == out
+		})
+	}
+	r.play(r.eps[0], "")
+	label("AC3 2ch eng", "AC3 stereo (copy)")
+	r.control(`{"action":"audio","value":3}`, 200)
+	label("AAC 2ch fra", "AAC stereo (copy)")
+	r.tv.PickAudio(0) // with the TV's own remote
+	label("AC3 2ch eng", "AC3 stereo (copy)")
+	r.whole(1)
+}

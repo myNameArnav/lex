@@ -729,6 +729,9 @@ func ResLabel(w, h int) string {
 	return fmt.Sprintf("%dp", h)
 }
 
+// CopiedAudio names an audio track that is played as it is.
+func CopiedAudio(a *store.Stream) string { return describeAudio(a, true, 0) }
+
 func describeAudio(a *store.Stream, copy bool, br int) string {
 	s := strings.ToUpper(a.Codec) + " " + chStr(a.Channels)
 	if copy {

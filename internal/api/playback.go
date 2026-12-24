@@ -270,10 +270,7 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 		}
 	}
 	if a := f.Info.StreamByIndex(plan.Audio); a != nil {
-		ain = fmt.Sprintf("%s %dch", strings.ToUpper(a.Codec), a.Channels)
-		if a.Language != "" {
-			ain += " " + a.Language
-		}
+		ain = audioIn(a)
 	}
 	segments := []intro.Segment{}
 	var credits float64
@@ -306,6 +303,15 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 	}
 	s.Log.Infof("play: %s — %s %s via %s%s %v at %s (%s, %s)", u.Name, title, sub, plan.Method, map[bool]string{true: " (HLS)"}[plan.HLS], plan.Reasons, stream.Clock(req.Start), client, ip)
 	return &openedPlan{plan: plan, item: it, file: f, title: title, subtitle: sub, cached: cached, segments: segments}, nil
+}
+
+// audioIn names a file's audio track for the dashboard.
+func audioIn(a *store.Stream) string {
+	s := fmt.Sprintf("%s %dch", strings.ToUpper(a.Codec), a.Channels)
+	if a.Language != "" {
+		s += " " + a.Language
+	}
+	return s
 }
 
 // lowBuffer is how few seconds of buffered video count as a stream running
