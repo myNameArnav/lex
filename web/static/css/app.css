@@ -349,18 +349,16 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 .signal-bars i:nth-child(4) { height: 17px; }
 .signal-bars i.lit { opacity: 1; }
 .connection-panel {
-  position: fixed; inset: auto; margin: 0; width: min(336px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
-  background: var(--bg2); color: var(--text); box-shadow: var(--shadow); border: 1px solid var(--line-strong);
-  border-radius: 14px; padding: 16px; font-size: 14px;
+  position: fixed; inset: auto; margin: 0; width: min(280px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
+  background: var(--bg2); color: var(--text); box-shadow: var(--shadow); border: 1px solid var(--line);
+  border-radius: 12px; padding: 14px 16px 12px; font-size: 14px;
 }
-.connection-panel > .row:first-child { font-weight: 600; font-size: 13px; }
-.connection-panel strong { font-size: 16px; }
-.connection-panel dl { display: grid; grid-template-columns: 1fr 1fr; margin: 14px 0; padding: 12px 0; border-block: 1px solid var(--line); }
-.connection-panel dl div + div { border-left: 1px solid var(--line); padding-left: 14px; }
-.connection-panel dt { font-size: 12px; color: var(--text2); }
-.connection-panel dd { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 3px 0 0; }
-.connection-panel .small { flex-basis: 125px; line-height: 1.4; }
-.connection-panel .btn { min-width: 112px; }
+.connection-panel strong, .connection-panel dd { font-weight: 600; }
+.connection-panel dl { margin: 6px 0 0; }
+.connection-panel dl div { display: flex; align-items: center; justify-content: space-between; height: 36px; }
+.connection-panel dt { color: var(--text2); }
+.connection-panel dd { display: flex; align-items: center; gap: 10px; margin: 0; font-variant-numeric: tabular-nums; }
+.connection-panel .btn { min-width: 66px; } /* Test, Cancel and Retest share a width */
 
 /* ---------- top bar ---------- */
 .topbar {
