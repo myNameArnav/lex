@@ -324,7 +324,7 @@ function playView(d) {
 
   let file = files[0];
   const ud = it.userData;
-  const resumeAt = ud && ud.position > 30 && !ud.played ? ud.position : 0;
+  const resumeAt = ud?.position > 30 ? ud.position : 0;
   // Only Android's Play can start the player at a time (playIntent); a
   // shared or copied link starts at 0:00, so elsewhere the note says where
   // the viewer stopped instead of offering Resume.
