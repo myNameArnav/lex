@@ -12,6 +12,7 @@ import { mediaSourceClass } from './caps.js';
 import { AudioWorker, AudioConverter, SpeedMeter } from './client-audio.js';
 import { RemuxWorker, RemuxStream } from './client-remux.js';
 import { streamError } from './stream-error.js';
+import { PpsFix, needsPpsFix } from './h264-pps.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -304,6 +305,11 @@ export class MseEngine {
       if (res.headers?.get('X-Lex-Silence')) this.silence = true;
       reader = res.body.getReader();
     }
+    const fix = needsPpsFix(this.mime) ? new PpsFix() : null;
+    const append = async (seg) => {
+      const data = fix ? fix.push(seg) : seg;
+      return fix && !data.byteLength ? gen === this.gen : this.append(data, gen);
+    };
     let pending = [], pendingBytes = 0, lastFlush = performance.now();
     const flush = async () => {
       if (!pendingBytes) return true;
@@ -313,7 +319,7 @@ export class MseEngine {
       pending = []; pendingBytes = 0; lastFlush = performance.now();
       const before = this.producingEnd();
       let ok = true;
-      for (const seg of conv ? await conv.push(buf) : [buf]) if (!(ok = await this.append(seg, gen))) break;
+      for (const seg of conv ? await conv.push(buf) : [buf]) if (!(ok = await append(seg))) break;
       // Processing queued bytes is progress even if no new read is needed.
       if (ok) {
         this.lastData = performance.now();
@@ -350,7 +356,9 @@ export class MseEngine {
         const r = await reader.read();
         this.lastData = performance.now();
         if (r.done) {
-          if (await flush() && conv) for (const seg of await conv.end()) if (!(await this.append(seg, gen))) break;
+          if (await flush() && conv) for (const seg of await conv.end()) if (!(await append(seg))) break;
+          const rest = fix?.end();
+          if (rest?.byteLength) await this.append(rest, gen);
           if (gen === this.gen) this.streamDone(gen);
           break;
         }
