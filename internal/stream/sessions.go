@@ -411,6 +411,16 @@ func (m *Manager) Touch(s *Session, delta int) {
 	m.mu.Unlock()
 }
 
+// SetAudio renames the audio of a session whose player switched to another
+// track inside the file.
+func (m *Manager) SetAudio(id, in, out string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.m[id]; s != nil {
+		s.AudioIn, s.AudioOut = in, out
+	}
+}
+
 // Heartbeat records playback position and client stats.
 func (m *Manager) Heartbeat(id string, uid int64, pos float64, paused bool, cs ClientStats) (*Session, error) {
 	m.mu.Lock()

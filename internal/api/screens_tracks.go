@@ -162,6 +162,20 @@ func fileTracks(f *store.File) (audio, subs []screens.FileTrack) {
 	return audio, subs
 }
 
+// labelAudio has the dashboard name the audio track on the TV, which may be
+// another one inside the file than the session was opened with.
+func (p *screenPlay) labelAudio(cur *openedPlan) {
+	if cur.plan.Method != "direct" {
+		return
+	}
+	p.mu.Lock()
+	a := cur.file.Info.StreamByIndex(p.playingAudioLocked(cur))
+	p.mu.Unlock()
+	if a != nil {
+		p.s.Sess.SetAudio(cur.plan.SessionID, audioIn(a), stream.CopiedAudio(a))
+	}
+}
+
 // followTracks takes over the audio and subtitles chosen with the TV's own
 // remote, so the page shows them and the next episodes go on with them.
 func (p *screenPlay) followTracks(conn screens.Conn, cur *openedPlan) {

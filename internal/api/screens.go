@@ -890,6 +890,7 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 	}
 	p.mu.Unlock()
 	p.loaded(conn, cur)
+	p.labelAudio(cur)
 	beat := time.NewTicker(screenBeat)
 	defer beat.Stop()
 	skip := time.NewTicker(screenSkipCheck)
@@ -931,6 +932,7 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 		p.mu.Unlock()
 		if end == nil {
 			p.followTracks(conn, cur)
+			p.labelAudio(cur)
 		}
 		p.mu.Lock()
 		pos, paused, reload := p.positionLocked(), p.state == "paused", p.reload
