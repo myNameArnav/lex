@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -94,6 +95,7 @@ type Cache struct {
 	failed map[int64]failure
 
 	settle time.Duration // evictAfter; tests shorten it
+	aside  time.Duration // asideAfter; tests shorten it
 
 	// RequireSeparateDisk skips files on the same filesystem as the cache
 	// folder: copying them would only read and write the same disk twice.
@@ -108,6 +110,9 @@ type Cache struct {
 	// reads from the same slow drive. The copy of the file being played
 	// keeps going: it is what moves that playback off the drive.
 	Contended func(fileID int64) bool
+	// Overloaded, if set, reports that the server is overloaded (a busy
+	// disk, say); copies pause meanwhile, except of a file being played.
+	Overloaded func() bool
 	// Playing, if set, reports whether a playback session is open for
 	// fileID and, for a remux, transcode or HLS stream (ffmpeg reads the
 	// file, so Reading never hears of it), where it plays in seconds (-1
@@ -154,7 +159,7 @@ const (
 )
 
 func New(st *store.Store, log *logx.Logger, dataDir string) *Cache {
-	c := &Cache{st: st, log: log, dataDir: dataDir, wake: make(chan struct{}, 1), touched: map[int64]int64{}, ready: map[int64]copyInfo{}, failed: map[int64]failure{}, disk: diskSpace, settle: evictAfter}
+	c := &Cache{st: st, log: log, dataDir: dataDir, wake: make(chan struct{}, 1), touched: map[int64]int64{}, ready: map[int64]copyInfo{}, failed: map[int64]failure{}, disk: diskSpace, settle: evictAfter, aside: asideAfter}
 	c.reconcile()
 	go c.worker()
 	return c
@@ -606,10 +611,15 @@ func (c *Cache) worker() {
 		c.mu.Unlock()
 
 		err := c.copy(ctx, &job)
-		cancel()
 		c.mu.Lock()
+		if errors.Is(err, errAside) && ctx.Err() == nil {
+			// After the copy it made way for, which playingNext put first.
+			job.Started, job.Done, job.Speed, job.state, job.paused = 0, 0, 0, nil, 0
+			c.queue = slices.Insert(c.queue, min(1, len(c.queue)), job)
+		}
+		cancel()
 		c.current, c.cancel = nil, nil
-		failed := err != nil && !errors.Is(err, context.Canceled)
+		failed := err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errAside)
 		if failed {
 			c.lastErr = fmt.Sprintf("%s: %v", job.Name, err)
 			c.failed[job.FileID] = failure{size: job.Size, mtime: job.mtime, until: time.Now().Add(retryFailedAfter)}
@@ -666,6 +676,10 @@ func (c *Cache) copy(ctx context.Context, job *Job) error {
 	// The part file exists from here on, still empty, so a stream opened
 	// while the copy waits moves to it once it fills.
 	if err = c.settled(ctx, job); err == nil {
+		// Nothing is evicted for a copy that would only wait.
+		err = c.yield(ctx, job)
+	}
+	if err == nil {
 		err = c.makeRoom(f.Size)
 	}
 	if err != nil {
@@ -673,6 +687,9 @@ func (c *Cache) copy(ctx context.Context, job *Job) error {
 		os.Remove(tmp)
 		return err
 	}
+	c.mu.Lock()
+	job.paused = 0 // the time is counted from here
+	c.mu.Unlock()
 	start := time.Now()
 	c.log.Infof("cache: copying %s (%d MB, %s)", job.Name, f.Size>>20, job.Reason)
 	if f.Info != nil {
@@ -795,11 +812,59 @@ func (c *Cache) copyLimited(ctx context.Context, dst, src *os.File, job *Job) er
 	}
 }
 
-// yield waits while playback of another file is waiting on the disk
-// (Contended), so the copy doesn't compete with it for the same drive. The first pause of a
-// job is logged; the total shows in the "cached" line.
+// asideAfter is how long a copy is held before it makes way for another:
+// what it has copied is lost then, so not for a short pause.
+const asideAfter = 10 * time.Second
+
+// errAside ends a copy that makes way for one of a file being played.
+var errAside = errors.New("made way for the copy of a file being played")
+
+func (c *Cache) isPlaying(fileID int64) bool {
+	if c.Playing == nil {
+		return false
+	}
+	_, ok := c.Playing(fileID)
+	return ok
+}
+
+// held reports whether the copy of fileID should wait: playback of another
+// file is waiting on the same drive (Contended), or the server is
+// overloaded. That doesn't stop the copy of a file being played: it is what
+// moves the playback off the busy drive.
+func (c *Cache) held(fileID int64) bool {
+	return c.Contended != nil && c.Contended(fileID) ||
+		c.Overloaded != nil && c.Overloaded() && !c.isPlaying(fileID)
+}
+
+// playingNext reports whether the copy of a file being played waits behind
+// the current one, and moves it to the front of the queue.
+func (c *Cache) playingNext() bool {
+	c.mu.Lock()
+	queued := slices.Clone(c.queue)
+	c.mu.Unlock()
+	for _, q := range queued {
+		if !c.isPlaying(q.FileID) {
+			continue
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		i := slices.IndexFunc(c.queue, func(j Job) bool { return j.FileID == q.FileID })
+		if i < 0 {
+			return false
+		}
+		j := c.queue[i]
+		c.queue = slices.Insert(slices.Delete(c.queue, i, i+1), 0, j)
+		return true
+	}
+	return false
+}
+
+// yield waits while the copy is held. The first pause of a job is logged;
+// the total shows in the "cached" line. Copies run one at a time, so one
+// held for c.aside makes way (errAside) if a file being played waits for
+// its own copy.
 func (c *Cache) yield(ctx context.Context, job *Job) error {
-	if c.Contended == nil || !c.Contended(job.FileID) {
+	if !c.held(job.FileID) {
 		return nil
 	}
 	from := time.Now()
@@ -813,7 +878,11 @@ func (c *Cache) yield(ctx context.Context, job *Job) error {
 	}()
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
-	for c.Contended(job.FileID) {
+	for c.held(job.FileID) {
+		if time.Since(from) >= c.aside && !c.isPlaying(job.FileID) && c.playingNext() {
+			c.log.Infof("cache: the copy of %s makes way for a title being played", job.Name)
+			return errAside
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
