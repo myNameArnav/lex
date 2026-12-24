@@ -53,6 +53,22 @@ func hevcTestFile(t *testing.T) *store.File {
 	return &f
 }
 
+// dolbyTestFile is hevcTestFile with its sound in AC-3 or E-AC-3.
+func dolbyTestFile(t *testing.T, codec, codecString string) *store.File {
+	t.Helper()
+	f := *hevcTestFile(t)
+	path := filepath.Join(t.TempDir(), codec+".mkv")
+	out, err := exec.Command("ffmpeg", "-v", "error", "-i", f.Path, "-map", "0", "-c:v", "copy", "-c:a", codec, "-b:a", "96k", path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("can't make test clip: %v %s", err, out)
+	}
+	info := *f.Info
+	info.Streams = slices.Clone(info.Streams)
+	info.Streams[1].Codec, info.Streams[1].CodecString = codec, codecString
+	f.Path, f.Info = path, &info
+	return &f
+}
+
 // packetTimes returns the presentation times of a stream's packets in a
 // segment, sorted.
 func packetTimes(t *testing.T, path, stream string) []float64 {
@@ -127,6 +143,8 @@ func TestHLSSegmentsMatchPlaylist_FFmpeg(t *testing.T) {
 		// Keyframes every 2.5 s: copies are cut at 0, 7.5, 15, ...
 		{"copy", h264, true, ".ts", []float64{0, 7.5, 15}},
 		{"copy-hevc", hevc, true, ".m4s", []float64{0, 7.5, 15}},
+		{"copy-hevc-ac3", dolbyTestFile(t, "ac3", "ac-3"), true, ".m4s", []float64{0, 7.5, 15}},
+		{"copy-hevc-eac3", dolbyTestFile(t, "eac3", "ec-3"), true, ".m4s", []float64{0, 7.5, 15}},
 		{"transcode", h264, false, ".ts", []float64{0, 6, 12}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -208,7 +226,7 @@ func TestHLSSegmentsMatchPlaylist_FFmpeg(t *testing.T) {
 					// Same run as the segment before: the sound carries on
 					// from it, and so do the TS packet counters.
 					was, now := packetTimes(t, prev, "a:0"), packetTimes(t, path, "a:0")
-					if gap := now[0] - was[len(was)-1]; gap < 0.015 || gap > 0.030 {
+					if gap, packet := now[0]-was[len(was)-1], was[1]-was[0]; math.Abs(gap-packet) > 0.008 {
 						t.Errorf("segment %d's sound starts %.3f s after the last packet before it", n, gap)
 					}
 					if c.ext == ".ts" {

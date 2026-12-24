@@ -632,8 +632,9 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		// Each segment is an MP4 of its own, which ffmpeg starts at time 0
 		// unless told to keep the timestamps: frag_discont writes them, and
 		// the other two stop it shifting them.
+		// delay_moov: the (E-)AC-3 sample entry is built from the first packet.
 		args = append(args, "-segment_format", "mp4", "-segment_format_options",
-			"movflags=+frag_keyframe+empty_moov+default_base_moof+frag_discont:use_editlist=0:avoid_negative_ts=disabled")
+			"movflags=+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont:use_editlist=0:avoid_negative_ts=disabled")
 	} else {
 		// One muxer for the whole run keeps the packet counters going from
 		// segment to segment. When they restart, Apple's player takes it for
