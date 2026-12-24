@@ -8,7 +8,7 @@ import { bufferingCause, convertsTooSlowly, diskLevel } from '../static/js/buffe
 
 // Run the actual Player methods with a native video whose play() stays
 // pending and never emits an error, as in the Firefox MKV startup hang.
-async function fixture({ latency = 0, method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null, caps = { mse: true } } = {}) {
+async function fixture({ latency = 0, method = 'direct', hls = false, blocked = false, rejectRemux = false, unsupportedRemux = false, apiGate = null, openGate = null, apiFailures = [], progressError = null, progressGate = null, prefValues = {}, fetchImpl = null, planError = null, caps = { mse: true }, tv = null } = {}) {
   let now = 0;
   let timerID = 0;
   const timers = new Map();
@@ -60,6 +60,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
       api: async (path, { body } = {}) => {
         if (path.startsWith('/api/items/')) now += latency;
         if (path.startsWith('/api/items/')) return { item: { id: 1, userData: { position: 45 } }, files: [{ id: 2 }] };
+        if (path.startsWith('/api/screens/')) return tv.api(path, body);
         if (path === '/api/playback/event') { events.push(body); return { ok: true }; }
         if (path === '/api/playback/stop') { stops.push(body); return {}; }
         if (path === '/api/playback/progress') {
@@ -90,7 +91,8 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
     './track-memory.js': { trackKey: () => 'show', trackPrefs: (key, get) => ({ audioLang: get('audioLang'), subLang: get('subLang'), subMode: get('subMode'), subOffset: 0 }),
       rememberTracks: (key, patch) => remembered.push([key, patch]), subtitleChoice },
     './versions.js': { versionLabel: f => String(f.id), orderFiles: files => files, chosenFile: (id, files) => files[0], rememberFile() {} },
-    './app.js': { state: { me: { id: 1, isAdmin: false }, caps: {} } },
+    './app.js': { state: { me: { id: 1, isAdmin: false }, caps: { playOnTv: !!tv } } },
+    './tv-remote.js': { sendToTV: async (to, body) => tv.send(to, body), refreshRemote: () => tv.refreshed++, pickTV() {} },
     './prefs.js': { prefs: { get: k => k in prefValues ? prefValues[k] : k === 'heartbeat' ? 10 : 0, set: (k, v) => { prefValues[k] = v; } }, QUALITIES: [], qualityOptions: () => [], lang1to3: (l) => l },
     './mse.js': { clock: t => String(Math.floor(t)), MseEngine: class {
       constructor(video, plan, options) { this.options = options; }
@@ -127,6 +129,12 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
   // (static/js/player/) load for real, with their imports stubbed the same way.
   const jsRoot = new URL('../static/js/', import.meta.url);
   const loaded = new Map();
+  const importModuleDynamically = async (specifier, referrer) => {
+    const mod = await link(specifier, referrer);
+    if (mod.status === 'unlinked') await mod.link(link);
+    if (mod.status === 'linked') await mod.evaluate();
+    return mod;
+  };
   const link = async (specifier, referrer) => {
     const url = new URL(specifier, referrer.identifier);
     const key = './' + url.href.slice(jsRoot.href.length);
@@ -139,7 +147,7 @@ async function fixture({ latency = 0, method = 'direct', hls = false, blocked = 
       }, { context, identifier: url.href });
     } else {
       assert.ok(key.startsWith('./player/') || key === './playlist-order.js' || key === './spoilers.js', `player.js imports ${key}: stub it in deps`);
-      mod = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, identifier: url.href });
+      mod = new vm.SourceTextModule(await readFile(url, 'utf8'), { context, identifier: url.href, importModuleDynamically });
     }
     loaded.set(url.href, mod);
     return mod;
@@ -1395,4 +1403,72 @@ test('preparation follows playlist order before credits and drops late, expired 
   await p.prepareNext(next(2), 80);
   assert.deepEqual(paths, ['/api/items/7', '/api/items/4', '/api/items/3']);
   assert.equal(f.requests.length, 0);
+});
+
+// Moving to a TV: the page plays on until the TV does.
+const tvStub = (states) => ({ refreshed: 0, sent: [], stops: 0,
+  async send(to, body) { this.sent.push(body); return true; },
+  async api(path) {
+    if (path.endsWith('/control')) { this.stops++; return {}; }
+    const s = states.length > 1 ? states.shift() : states[0];
+    return { playing: s ? [{ screen: { id: 'tv1' }, ...s }] : [] };
+  } });
+async function moving(states, options = {}) {
+  const tv = tvStub(states), prefValues = {};
+  const f = await fixture({ tv, prefValues, ...options });
+  Object.assign(f.player, { paintTv: (say = '') => f.said.push(say), newSession() { f.released = true; }, root: {}, started: true });
+  f.said = [];
+  f.closed = 0;
+  f.player.close = () => { f.closed++; f.player.closed = true; };
+  f.video.paused = false;
+  f.video.currentTime = 612;
+  return { ...f, f, tv, prefValues };
+}
+const den = { id: 'tv1', name: 'Den' };
+
+test('moving to a TV closes the player once the TV plays, and remembers the TV', async () => {
+  const { player, f, tv, prefValues } = await moving([{ state: 'playing' }]);
+  await player.moveTo(den);
+  assert.equal(tv.sent[0].start, 612);
+  assert.equal(tv.sent[0].paused, false);
+  assert.equal(f.closed, 1);
+  assert.equal(tv.refreshed, 1);
+  assert.equal(tv.stops, 0);
+  assert.equal(prefValues.lastTv.name, 'Den');
+});
+
+test('a TV that fails leaves the player as it was', async () => {
+  const { player, f, tv, toasts, video, requests, prefValues } = await moving([{ state: 'failed', error: 'Den couldn’t play this' }]);
+  await player.moveTo(den);
+  assert.equal(f.closed, 0);
+  assert.equal(video.paused, false);
+  assert.equal(requests.length, 0);
+  assert.equal(tv.stops, 1, 'the failure is taken off the remote');
+  assert.match(toasts[0][0], /couldn’t play/);
+  assert.equal(prefValues.lastTv, undefined);
+  assert.equal(player.moving, null);
+});
+
+test('moving to a TV frees a transcode first, and takes it back if the TV fails', async () => {
+  const { player, f, requests } = await moving([null], { method: 'transcode' });
+  player.plan = { ...player.plan, method: 'transcode' };
+  player.teardown = player.discardNext = () => {};
+  await player.moveTo(den);
+  assert.equal(f.released, true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].start, 612);
+});
+
+test('calling it off before the TV got the title stops it there afterwards', async () => {
+  const { player, tv, f } = await moving([{ state: 'starting' }]);
+  let go;
+  tv.send = () => new Promise((r) => { go = () => r(true); });
+  const done = player.moveTo(den);
+  await new Promise((r) => setTimeout(r));
+  player.stayHere();
+  assert.equal(tv.stops, 0);
+  go();
+  await done;
+  assert.equal(tv.stops, 1);
+  assert.equal(f.closed, 0);
 });

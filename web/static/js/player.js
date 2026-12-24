@@ -32,6 +32,7 @@ import { audio } from './player/audio.js';
 import { stats } from './player/stats.js';
 import { menus } from './player/menus.js';
 import { casting } from './player/cast.js';
+import { toTv } from './player/tv.js';
 import { explainError } from './player/errors.js';
 import { slotWait, isSlotLimit, SLOT_POLL_MS } from './player/slots.js';
 
@@ -123,7 +124,7 @@ export class Player {
     // navigating the page behind it. Same URL, so no hashchange or route.
     if (!reuseHistory) history.pushState({ ...history.state, lexPlayer: true }, '');
     this.bind();
-    this.initCast();
+    if (!this.tvBox) this.initCast();
     if (this.live) this.tune(channel);
     else this.start(this.queue ? this.queue.items[this.queue.pos].id : itemId, start);
   }
@@ -192,7 +193,7 @@ export class Player {
       h('div', { class: 'shade-top' }), h('div', { class: 'shade-bot' }),
       this.pgsCanvas, this.subsEl,
       this.center,
-      h('div', { class: 'p-top' }, b('back', 'Close (Esc)', () => this.close()), this.titleEl, this.liveBtn, this.chanBtn, this.castBtn),
+      h('div', { class: 'p-top' }, b('back', 'Close (Esc)', () => this.close()), this.titleEl, this.liveBtn, this.chanBtn, this.castBtn, this.buildTv()),
       h('div', { class: 'p-bot' },
         this.seek,
         h('div', { class: 'p-controls' },
@@ -1214,7 +1215,7 @@ export class Player {
       n: () => this.playNext(), s: () => this.skipBtn?.click(),
       pageup: () => (this.live ? this.switchChannel(1) : this.jumpChapter(1)), pagedown: () => (this.live ? this.switchChannel(-1) : this.jumpChapter(-1)),
       g: () => this.nudgeSubs(-0.1), h: () => this.nudgeSubs(0.1),
-      t: () => { if (this.live) this.toggleMenu('channels'); },
+      t: () => { if (this.live) this.toggleMenu('channels'); else this.tvButton(); },
       escape: () => { if (this.menu) this.closeMenu(); else if (!document.fullscreenElement) this.close(); },
       home: () => this.seekTo(0), end: () => this.seekTo(this.duration() - 5),
     };
@@ -1452,7 +1453,7 @@ export class Player {
 
 // Features kept in player/*.js, installed as Player methods (non-enumerable,
 // like the class's own), so they share the player's state through this.
-for (const part of [liveTv, preparation, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus, casting]) {
+for (const part of [liveTv, preparation, upNext, skipSegments, chapters, trickplay, subtitles, audio, stats, menus, casting, toTv]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part))) {
     if (Object.hasOwn(Player.prototype, name)) throw new Error(`Player.${name} is defined twice`);
     Object.defineProperty(Player.prototype, name, { ...desc, enumerable: false });

@@ -31,7 +31,9 @@ needs a transcode everywhere.
 
 On a secure page in desktop or Android Chrome, opening the player for a
 movie or episode loads the Cast SDK from Google. A Cast button appears at
-the top right when a Cast device is on the network. The TV plays the
+the top right when a Cast device is on the network. Where [Play on
+TV](#playing-on-a-tv) is available, its button is there instead, and the rest
+of this section doesn't apply. The TV plays the
 title through Google's Default Media Receiver, and the browser becomes the
 remote: play, pause, seek, volume, subtitles, audio, quality and next episode
 all work from it, and resume points and watched marks are saved as usual.
@@ -62,6 +64,15 @@ its own network, starts the title, saves the progress and goes on to the next
 episode (if Autoplay next episode is on, up to four in a row before someone
 has to use the remote). The page becomes a remote and can be closed. It works
 from any browser, including Firefox and iPhones, and from outside the home.
+
+The TV button at the top right of the player, or `t`, moves what you are
+watching to the TV: same position, audio and subtitles, and paused if it was
+paused. The first time you pick the TV; after that one press goes to the last
+one, and the arrow beside the button picks another. The browser usually plays
+on until the TV has started, so nothing is lost if the TV can't be reached or
+someone declines there. A transcode can't run twice, so it waits instead.
+Watch here on the remote stops the TV and goes on in the browser from the same
+point.
 
 The remote has pause, seek, next episode, audio and subtitles, volume and
 stop. Skip intro and Skip credits appear while the intro or the credits play,

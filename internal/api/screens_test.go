@@ -333,3 +333,20 @@ func TestScreenNotAllowed(t *testing.T) {
 	}
 	eventually(t, "the question withdrawn", tv.Withdrawn)
 }
+
+// Also when it is stopped before anything says that the TV asks.
+func TestScreenStoppedEarly(t *testing.T) {
+	_, h, token, itemID, tv := screenServer(t, fcast4)
+	tv.Ask = make(chan bool)
+	adminRequest(t, h, token, "POST", "/api/screens/tv1/play", playBody(itemID, ""))
+	time.Sleep(500 * time.Millisecond) // the TV asks by now
+	if v, _ := playingNow(t, h, token); v.State != "starting" {
+		t.Fatalf("it is %s", v.State)
+	}
+	at := time.Now()
+	adminRequest(t, h, token, "POST", "/api/screens/tv1/control", `{"action":"stop"}`)
+	if d := time.Since(at); d > 2*time.Second {
+		t.Errorf("stopping took %v", d)
+	}
+	eventually(t, "the question withdrawn", tv.Withdrawn)
+}

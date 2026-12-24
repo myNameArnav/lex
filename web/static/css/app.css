@@ -1263,6 +1263,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tvr-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .tvr-text { flex: 1; min-width: 0; }
 .tvr-skip { flex: none; }
+.tvr-here { flex: none; width: 44px; height: 44px; }
+.tvr-here svg { width: 22px; height: 22px; }
 .tvr-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvr-title:hover { text-decoration: underline; }
 .tvr-title:focus-visible { outline-offset: -2px; }

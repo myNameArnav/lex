@@ -469,13 +469,14 @@ export function modal({ title, body, actions = [], wide = false, sheet = false, 
 // confirmDialog resolves true when the user confirms. Call it positionally,
 // confirmDialog(message, okLabel, danger, title), or with an object
 // { message, okLabel, danger, title }. danger gives a solid red button.
-export function confirmDialog(message, okLabel = 'OK', danger = false, title = 'Confirm') {
+/** @param {any} message @param {string} [okLabel] @param {boolean} [danger] @param {string} [title] @param {HTMLElement} [parent] */
+export function confirmDialog(message, okLabel = 'OK', danger = false, title = 'Confirm', parent = document.body) {
   if (message && typeof message === 'object' && !(message instanceof Node)) ({ message, okLabel = 'OK', danger = false, title = 'Confirm' } = message);
   return new Promise((resolve) => {
     let done = false;
     const cancel = h('button', { class: 'btn', onclick: () => { done = true; m.close(); resolve(false); } }, 'Cancel');
     const m = modal({
-      title, body: h('p', { style: { margin: 0 } }, message),
+      title, parent, body: h('p', { style: { margin: 0 } }, message),
       actions: [
         cancel,
         h('button', { class: `btn ${danger ? 'danger solid' : 'primary'}`, onclick: () => { done = true; m.close(); resolve(true); } }, okLabel),
@@ -820,6 +821,8 @@ export const icons = {
   users: svg('<circle cx="9" cy="8" r="4"/><path d="M1 21a8 8 0 0 1 16 0M17 4a4 4 0 0 1 0 8M23 21a8 8 0 0 0-5-7.4"/>'),
   film: svg('<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M17 8h5M2 16h5M17 16h5M2 12h20"/>'),
   sliders: svg('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>'),
+  // lucide "monitor-play"
+  screenPlay: svg('<path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z"/><path d="M12 17v4M8 21h8"/><rect x="2" y="3" width="20" height="14" rx="2"/>'),
   devices: svg('<rect x="2" y="4" width="14" height="11" rx="2"/><rect x="17" y="8" width="5" height="12" rx="1"/><path d="M6 19h6"/>'),
   log: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/>'),
   cpu: svg('<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>'),

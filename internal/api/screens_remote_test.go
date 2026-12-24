@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -276,5 +277,41 @@ func TestScreenNextRewatched(t *testing.T) {
 	r.until("the second", func(v screenPlayView) bool { return v.ItemID == r.eps[1] && v.State == "playing" })
 	if l := r.last(); l.Start != 400 {
 		t.Errorf("started at %v", l.Start)
+	}
+}
+
+// The browser's player hands over what it plays: paused if it was, and with
+// its audio track, which is not the language's first one.
+func TestScreenTakesOver(t *testing.T) {
+	eachScreen(t, func(r *remoteTest) {
+		w := adminRequest(r.T, r.h, r.token, "POST", "/api/screens/tv1/play", playBody(r.eps[0], `,"start":120,"paused":true,"audio":2,"audioLang":"jpn"`))
+		if w.Code != 200 {
+			r.Fatalf("play: %d %s", w.Code, w.Body)
+		}
+		r.until("paused", func(v screenPlayView) bool { return v.State == "paused" })
+		if st, _, _ := r.tv.Now(); st != "paused" || math.Abs(r.last().Start-120) > 1 {
+			r.Errorf("the TV is %s, started at %v", st, r.last().Start)
+		}
+		if v, _ := playingNow(r.T, r.h, r.token); v.AudioTrack != 2 {
+			r.Errorf("plays track %d", v.AudioTrack)
+		}
+		// The next episode plays, and isn't tied to the track's number.
+		r.control(`{"action":"next"}`, 200)
+		r.until("the second", func(v screenPlayView) bool { return v.ItemID == r.eps[1] && v.State == "playing" })
+	})
+}
+
+// A TV found before is played on without searching the network again.
+func TestScreenKnownWithoutSearch(t *testing.T) {
+	r := newRemoteTest(t, fcast4)
+	at := time.Now().Add(-time.Hour)
+	r.s.screens.mu.Lock()
+	r.s.screens.foundAt = at
+	r.s.screens.mu.Unlock()
+	r.play(r.eps[0], "")
+	r.s.screens.mu.Lock()
+	defer r.s.screens.mu.Unlock()
+	if !r.s.screens.foundAt.Equal(at) {
+		t.Error("it searched")
 	}
 }

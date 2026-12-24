@@ -73,6 +73,15 @@ func (s *Server) findScreens(fresh bool) []screens.Device {
 	return s.withSeen(screens.Merge(s.searchScreens(fresh), s.addedScreens()))
 }
 
+// knownScreens are the TVs known without a search, however long ago they were
+// found. One that moved is searched for once it doesn't answer.
+func (s *Server) knownScreens() []screens.Device {
+	s.screens.mu.Lock()
+	found := s.screens.found
+	s.screens.mu.Unlock()
+	return s.withSeen(screens.Merge(found, s.addedScreens()))
+}
+
 func (s *Server) searchScreens(fresh bool) []screens.Device {
 	p := &s.screens
 	asked := time.Now()
@@ -150,6 +159,11 @@ type screenReq struct {
 	FileID   int64   `json:"fileId"`
 	Start    float64 `json:"start"`
 	Subtitle int     `json:"subtitle"` // stream index, -1 = none
+	// Audio is the index of the audio track to play. Without it the language
+	// below picks one.
+	Audio *int `json:"audio,omitempty"`
+	// Paused: only show the picture at Start, for now.
+	Paused bool `json:"paused,omitempty"`
 	// The viewer's preferences, which also apply to the next episodes.
 	AudioLang    string `json:"audioLang"`
 	VoiceBoost   bool   `json:"voiceBoost"`
@@ -177,7 +191,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	is := func(d screens.Device) bool { return d.ID == id }
-	list := s.findScreens(false)
+	list := s.knownScreens()
 	i := slices.IndexFunc(list, is)
 	if i < 0 {
 		list = s.findScreens(true)
@@ -186,7 +200,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p := &screenPlay{s: s, dev: list[i], user: u.ID, token: s.token(r), key: rand.Text(), req: req, screenRemote: screenRemote{audio: -1, inside: -1}, state: "starting",
+	p := &screenPlay{s: s, dev: list[i], user: u.ID, token: s.token(r), key: rand.Text(), req: req, screenRemote: screenRemote{audio: -1, inside: -1, hold: req.Paused}, state: "starting",
 		signal: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
 	s.screens.startMu.Lock()
 	defer s.screens.startMu.Unlock()
@@ -382,7 +396,9 @@ func (p *screenPlay) end(give bool) {
 	p.once.Do(func() {
 		p.mu.Lock()
 		p.give = give
-		asking, conn := p.state == "waiting", p.conn
+		// Only after a few seconds is it known that the TV asks.
+		asking := p.state == "waiting" || p.state == "starting" && p.dev.Kind == screens.FCast
+		conn := p.conn
 		p.mu.Unlock()
 		close(p.quit)
 		if asking {
@@ -573,7 +589,7 @@ func (p *screenPlay) next() bool {
 	if err != nil || len(files) == 0 {
 		return false
 	}
-	req.ItemID, req.FileID, req.Start, req.Subtitle = it.ID, files[0].ID, 0, -1
+	req.ItemID, req.FileID, req.Start, req.Subtitle, req.Audio = it.ID, files[0].ID, 0, -1, nil
 	if it.UserData != nil { // finishing one clears its position
 		req.Start = it.UserData.Position
 	}
