@@ -253,7 +253,8 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   Lex cancels the automatic copy. Manual and shared copies continue. When space
   runs low, Lex keeps copies used in the last four hours and prefers to
   keep titles with a resume point updated in the last seven days.
-- Sustained server load delays periodic scans, cache copies and new analysis
+- Sustained server load delays periodic scans, cache copies (except of what
+  you're watching) and new analysis
   and metadata jobs. Tasks & logs shows when Lex is waiting for recovery.
   Manual scans remain available. Cache cleanup and periodic scans wait for
   playback to finish.

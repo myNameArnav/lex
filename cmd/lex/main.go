@@ -241,8 +241,9 @@ Server and maintenance flags:`)
 	// The copy waits while another file plays from the hard drive, and
 	// follows the position of a remux or HLS stream of the file it copies.
 	mediaCache.Contended = func(fileID int64) bool {
-		return pressure.High() || sessions.DiskBound(fileID, func(id int64) bool { return !mediaCache.IsCached(id) })
+		return sessions.DiskBound(fileID, func(id int64) bool { return !mediaCache.IsCached(id) })
 	}
+	mediaCache.Overloaded = pressure.High
 	mediaCache.Playing = sessions.Playing
 	mediaCache.RequireSeparateDisk = true
 	// A burst of imports only needs one background pass. Resume outstanding
