@@ -69,6 +69,9 @@ type Session struct {
 	// Cast: a Google Cast device plays the stream; the browser that sent it
 	// there reports progress.
 	Cast bool `json:"cast"`
+	// Screen: this server plays it on a TV itself. TVs don't say how much
+	// they have buffered, so BufferAhead stays 0.
+	Screen bool `json:"screen"`
 	// Live is Live TV: tuning in mid-program says nothing about what the
 	// viewer has watched, so it saves no resume position or watched mark.
 	// Set from the id (LivePrefix), so a session re-opened after a server
@@ -194,7 +197,7 @@ func (m *Manager) Open(s *Session) (*Session, error) {
 		// Plan changed mid-playback (quality/audio switch): keep counters.
 		old.Method, old.Reasons, old.VideoOut, old.AudioOut, old.OutBitrate = s.Method, s.Reasons, s.VideoOut, s.AudioOut, s.OutBitrate
 		old.FileID, old.VideoIn, old.AudioIn, old.Container, old.SrcBitrate = s.FileID, s.VideoIn, s.AudioIn, s.Container, s.SrcBitrate
-		old.Cached, old.HLS, old.Extra, old.Cast = s.Cached, s.HLS, s.Extra, s.Cast
+		old.Cached, old.HLS, old.Extra, old.Cast, old.Screen = s.Cached, s.HLS, s.Extra, s.Cast, s.Screen
 		// Sent to a Cast device, or back from one.
 		if s.Client != "" {
 			old.Client = s.Client
@@ -739,7 +742,7 @@ func (m *Manager) Snapshot() []Session {
 			Method: s.Method, Reasons: s.Reasons, VideoIn: s.VideoIn, AudioIn: s.AudioIn, VideoOut: s.VideoOut, AudioOut: s.AudioOut,
 			Container: s.Container, SrcBitrate: s.SrcBitrate, OutBitrate: s.OutBitrate, Client: s.Client, IP: s.IP, Remote: s.Remote,
 			StartedAt: s.StartedAt, LastSeen: s.LastSeen, Position: s.Position, Duration: s.Duration, Paused: s.Paused,
-			Bytes: s.bytes, Rate: s.Rate, DiskWait: s.DiskWait, Watched: s.Watched, Client_: s.Client_, Restarts: s.Restarts, Cached: s.Cached, HLS: s.HLS, Cast: s.Cast, Live: s.Live,
+			Bytes: s.bytes, Rate: s.Rate, DiskWait: s.DiskWait, Watched: s.Watched, Client_: s.Client_, Restarts: s.Restarts, Cached: s.Cached, HLS: s.HLS, Cast: s.Cast, Live: s.Live, Screen: s.Screen,
 		}
 		c.Job = s.progress()
 		out = append(out, c)

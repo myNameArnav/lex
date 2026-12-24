@@ -255,6 +255,7 @@ function sessionCard(s0, refresh) {
       startup.replaceChildren(startupDetails(c.startup, s.title, 'Startup · '));
       hasStartup = true;
     }
+    startup.hidden = s.screen && !hasStartup; // only browsers time it
     const j = s.job;
     setText(title, s.title);
     setText(sub, [s.subtitle, s.live ? 'Live TV' : '', s.userName, s.client, s.remote ? 'remote' : 'local'].filter(Boolean).join(' · '));
@@ -271,7 +272,7 @@ function sessionCard(s0, refresh) {
     // Sub-second stalls (a seek's refill) are listed but not flagged.
     const stalled = c.bufferSeconds || 0;
     [
-      [secs(buf), buf < 3 ? 'bad' : buf < 10 ? 'warn' : ''],
+      s.screen ? ['Not reported', 'none'] : [secs(buf), buf < 3 ? 'bad' : buf < 10 ? 'warn' : ''],
       [bps(s.rate), ''],
       [c.bufferEvents ? `${c.bufferEvents} · ${secs(stalled)}` : 'none', stalled >= 1 ? 'warn' : ''],
       [s.cached ? 'SSD cache' : 'Library disk', ''],

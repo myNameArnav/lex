@@ -195,6 +195,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .health b { font-size: 13.5px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .health b.warn { color: var(--warn); }
 .health b.bad { color: var(--bad); }
+.health b.none { color: var(--text3); font-weight: 400; }
 .dash-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 14px; }
 .dash-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .panel .panel-title { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--text); }

@@ -60,7 +60,7 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 	state := func(op string) {
 		st, pos, _ := tv.Now()
 		send(2, flat.Table{seconds(pos), seconds(100)})
-		n := map[string]uint8{"": 0, "playing": 2, "paused": 3}[st]
+		n := map[string]uint8{"": 0, "buffering": 1, "playing": 2, "paused": 3}[st]
 		if op == "finished" {
 			n = 4
 		}
