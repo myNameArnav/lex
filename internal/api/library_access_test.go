@@ -254,6 +254,7 @@ func TestRestrictedUserCannotReachOtherLibrariesByID(t *testing.T) {
 		}, private: privateMovie, allowed: familyMovie, missing: missingItem},
 		fileEP("direct", "GET", "/direct", ""),
 		fileEP("direct HEAD", "HEAD", "/direct", ""),
+		fileEP("download", "GET", "/download/a.mp4", ""),
 		fileEP("stream", "GET", "/stream?video=copy&audio=copy", ""),
 		fileEP("HLS playlist", "GET", "/hls/index.m3u8?sid=x&video=copy", ""),
 		fileEP("HLS init", "GET", "/hls/init.mp4?sid=x&video=copy", ""),

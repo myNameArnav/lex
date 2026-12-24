@@ -1254,6 +1254,7 @@ export type ApiRoutes = [
   ["GET", `/api/tv/${string}/stream/info`, { host: string; playing: boolean; bytes?: number; seconds?: number; convert?: boolean; warning?: string; video?: string; audio?: string; width?: number; height?: number; videoProfile?: string; audioProfile?: string; fps?: number; interlaced?: boolean; hdr?: string; dvProfile?: number; sampleRate?: number; channels?: number; bitrate?: number; }, any],
   ["GET", `/api/files/${string}/direct/${string}`, any, any],
   ["HEAD", `/api/files/${string}/direct/${string}`, any, any],
+  ["GET", `/api/files/${string}/download/${string}`, any, any],
   ["GET", `/api/files/${string}/fonts/${string}`, any, any],
   ["OPTIONS", `/api/files/${string}/hls/${string}`, any, any],
   ["DELETE", `/api/files/${string}/subs/${string}`, { ok: boolean; }, any],
