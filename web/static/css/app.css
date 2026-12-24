@@ -1234,8 +1234,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 @media (max-width: 480px) { .edit-pair { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Play on TV (tv-remote.js): the picker and the remote ---------- */
-.tvr-pick { display: grid; gap: 14px; min-height: 132px; align-content: start; }
-.tvr-start { height: 44px; }
+.tvr-pick { display: flex; flex-direction: column; gap: 14px; min-height: 132px; }
+.tvr-list { display: flex; flex-direction: column; flex: 1; }
+.tvr-start { flex: none; height: 44px; }
 .tvr-start .seg-btn { flex: 1; }
 .tvr-item { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); }
 .tvr-item:first-child { border-top: 0; }
@@ -1247,8 +1248,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .tvr-row svg { width: 22px; height: 22px; display: block; color: var(--text2); }
 .tvr-row-text { display: grid; min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .tvr-row-sub { font-size: 13px; font-weight: 400; color: var(--text2); }
-.tvr-wait { display: flex; align-items: center; gap: 12px; min-height: 60px; color: var(--text2); }
-.tvr-wait .spinner { margin: 0; }
+.tvr-wait { display: flex; flex: 1; align-items: center; justify-content: center; gap: 12px; min-height: 60px; color: var(--text2); }
+.tvr-wait .loading { padding: 0; }
 /* Room for a line of error, so the buttons stay put. */
 .tvr-add { display: grid; gap: 12px; }
 .tvr-add .err { min-height: 3em; }
