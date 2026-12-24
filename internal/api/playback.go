@@ -246,8 +246,9 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 	if v.screen {
 		if plan.Method == "direct" {
 			plan.Reasons = nil // the TV's player takes the file as it is
+		} else {
+			plan.Reasons = append([]string{"played on a TV"}, plan.Reasons...)
 		}
-		plan.Reasons = append([]string{"played on a TV"}, plan.Reasons...)
 	}
 	// Every transcode slot is taken by someone else: say so now, rather
 	// than let the stream request fail, and leave the session unopened
@@ -286,7 +287,7 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 		ID: plan.SessionID, UserID: u.ID, UserName: u.Name, ItemID: it.ID, FileID: f.ID, Title: title, Subtitle: sub,
 		Method: plan.Method, Reasons: plan.Reasons, VideoIn: vin, AudioIn: ain, VideoOut: plan.VideoOut, AudioOut: plan.AudioOut,
 		Container: stream.ContainerKey(f.Path), SrcBitrate: int(f.Info.Bitrate / 1000), OutBitrate: plan.Bitrate,
-		Client: client, Cast: cast != nil || v.screen, IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
+		Client: client, Cast: cast != nil || v.screen, Screen: v.screen, IP: ip, Remote: remote, Duration: f.Info.Duration, Position: req.Start,
 		CreditsAt: credits,
 		AuthToken: v.token, Extra: f.Extra != "",
 	})

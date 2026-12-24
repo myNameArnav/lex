@@ -67,7 +67,7 @@ type TV struct {
 	muted     bool
 	conns     map[net.Conn]func(op string)
 	loads     []Load
-	state     string // "", playing, paused
+	state     string // "", playing, paused, buffering
 	pos       float64
 	media     int
 	ours      bool // the media player is on screen
@@ -129,6 +129,17 @@ func (tv *TV) Turn(level float64, muted bool) {
 func (tv *TV) At(pos float64) {
 	tv.mu.Lock()
 	tv.pos = pos
+	tv.mu.Unlock()
+	tv.tell("status")
+}
+
+// Buffer runs out of video, until Resume.
+func (tv *TV) Buffer() { tv.become("buffering") }
+func (tv *TV) Resume() { tv.become("playing") }
+
+func (tv *TV) become(state string) {
+	tv.mu.Lock()
+	tv.state = state
 	tv.mu.Unlock()
 	tv.tell("status")
 }
@@ -374,7 +385,7 @@ func (tv *TV) cast(c net.Conn) {
 	}
 	media := func(id any, idle string) {
 		tv.mu.Lock()
-		st := msg{"mediaSessionId": tv.media, "playerState": map[string]string{"": "IDLE", "playing": "PLAYING", "paused": "PAUSED"}[tv.state], "currentTime": tv.pos}
+		st := msg{"mediaSessionId": tv.media, "playerState": map[string]string{"": "IDLE", "playing": "PLAYING", "paused": "PAUSED", "buffering": "BUFFERING"}[tv.state], "currentTime": tv.pos}
 		if idle != "" {
 			st["idleReason"] = idle
 		}

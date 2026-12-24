@@ -458,6 +458,7 @@ func (p *screenPlay) control(action string, value float64) error {
 			p.mu.Unlock()
 		}
 	case "seek":
+		p.touch()
 		value = max(0, value)
 		if d := cur.plan.Duration; d > 0 {
 			value = min(value, max(0, d-1))
@@ -468,8 +469,10 @@ func (p *screenPlay) control(action string, value float64) error {
 			p.mu.Unlock()
 		}
 	case "subtitle":
+		p.touch()
 		err = p.setSubtitle(conn, cur, int(value))
 	case "audio":
+		p.touch()
 		err = p.setAudio(cur, int(value))
 	case "next":
 		err = p.playNext()
@@ -876,6 +879,7 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 	skip := time.NewTicker(screenSkipCheck)
 	defer skip.Stop()
 	played, was := false, ""
+	var stalls screenStalls
 	for {
 		var end *screens.Status
 		save := false
@@ -905,6 +909,7 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 			if st.State == screens.Paused && p.state == string(screens.Playing) {
 				p.alone = 0 // someone used the TV's own remote
 			}
+			stalls.see(st.State, p.askedLocked(st), time.Now())
 			p.setLocked(string(st.State), st.Position)
 		}
 		p.mu.Unlock()
@@ -927,7 +932,7 @@ func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 			pos = cur.plan.Duration
 		}
 		if save {
-			_, err := p.s.Sess.Heartbeat(cur.plan.SessionID, p.user, pos, paused, stream.ClientStats{Buffering: buffering})
+			_, err := p.s.Sess.Heartbeat(cur.plan.SessionID, p.user, pos, paused, stalls.stats(buffering, time.Now()))
 			if errors.Is(err, stream.ErrStopped) && end == nil {
 				p.stopped = true
 				return screens.Status{State: screens.Failed, Position: pos, Reason: err.Error()}

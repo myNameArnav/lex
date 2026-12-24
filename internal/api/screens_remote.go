@@ -47,6 +47,7 @@ type screenRemote struct {
 	hold                  bool // it was paused: pause again once it is reloaded
 	advance               bool // go on to the next episode now
 	skipped               screenSkipped
+	touched               time.Time   // when a seek or another track was last asked for
 	following             *store.Item // the episode after this one
 }
 
@@ -254,6 +255,7 @@ func (p *screenPlay) autoSkip(conn screens.Conn, cur *openedPlan) {
 	if d := cur.plan.Duration; d > 0 {
 		to = min(to, d-1)
 	}
+	p.touched = time.Now()
 	p.mu.Unlock()
 	err := conn.Seek(to)
 	p.mu.Lock()

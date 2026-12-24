@@ -635,6 +635,7 @@ export interface Session {
   cached: boolean;
   hls: boolean;
   cast: boolean;
+  screen: boolean;
   live: boolean;
   extra: boolean;
 }
