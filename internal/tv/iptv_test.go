@@ -176,6 +176,7 @@ func TestChannelAPI(t *testing.T) {
 	}
 	var progs []GuideProgram
 	for deadline := time.Now().Add(5 * time.Second); len(progs) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		g.RefreshGuides()
 		progs = g.StreamPrograms(chs[0], now.Add(-3*time.Hour), now.Add(3*time.Hour))
 	}
 	if len(progs) != 2 || progs[0].Title != "Morning Show" || progs[0].Description != "Talk." || !progs[0].Start.Equal(now.Add(-time.Hour)) {

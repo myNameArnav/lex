@@ -410,11 +410,9 @@ type epg struct {
 }
 
 // guideFor returns a stream's guide programs in [from, to). The guides are
-// read in the background, every six hours or when the streams change, so
-// this never waits on them.
+// read in the background, so this never waits on them; callers ask for
+// that with RefreshGuides.
 func (g *Guide) guideFor(st *store.TVStream, from, to time.Time) []GuideProgram {
-	cfg := g.St.Config()
-	g.refreshGuides(cfg)
 	if st.GuideID == "" {
 		return nil
 	}
@@ -436,9 +434,9 @@ func (g *Guide) GuideStatus() (time.Time, error) {
 	return g.epg.at, g.epg.err
 }
 
-// RefreshGuides starts reading the guides now, if the playlists or the
-// channels picked from them changed (after a save, rather than on the
-// next look at the guide).
+// RefreshGuides starts reading the guides if they're over six hours old, or
+// the playlists or the channels picked from them changed. It goes through
+// every stream, so call it once per request, not per channel.
 func (g *Guide) RefreshGuides() { g.refreshGuides(g.St.Config()) }
 
 func (g *Guide) refreshGuides(cfg store.Config) {
