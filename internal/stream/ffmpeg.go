@@ -92,7 +92,7 @@ type Progress struct {
 }
 
 type Job struct {
-	slot    string // transcode slot held until ffmpeg exits
+	release func() // frees its transcode or remux slot
 	Params  Params
 	Args    []string
 	Started time.Time

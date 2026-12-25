@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -357,5 +358,13 @@ func TestBitrateLimitUsesSentStreams(t *testing.T) {
 				t.Fatalf("video copy %v, want %v (%s, %v)", p.VideoCopy, c.copy, p.Method, p.Reasons)
 			}
 		})
+	}
+}
+
+func TestParseParamsStart(t *testing.T) {
+	for in, want := range map[string]float64{"12.5": 12.5, "-3": 0, "NaN": 0, "Inf": 0, "-Inf": 0, "1e999": 0, "": 0} {
+		if got := ParseParams(1, url.Values{"t": {in}}).Start; got != want {
+			t.Errorf("t=%s starts at %v, want %v", in, got, want)
+		}
 	}
 }

@@ -713,7 +713,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 			return stream.StartJob(s.FF.Path, args, p, cfg.FFmpegNice)
 		})
 		if job = j; err != nil {
-			if errors.Is(err, stream.ErrLimit) {
+			if errors.Is(err, stream.ErrLimit) || errors.Is(err, stream.ErrRemuxLimit) {
 				writeErr(w, 503, err.Error())
 				return 0, false, nil, false
 			}

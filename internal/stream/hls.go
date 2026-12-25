@@ -60,13 +60,15 @@ type HLS struct {
 	log    *logx.Logger
 	// Slots enforces the transcode limit together with MSE sessions.
 	Slots *Transcodes
+	// Remuxes caps the runs that copy the video, together with MSE sessions.
+	Remuxes *Remuxes
 	// Resolve maps a file to the path to read its keyframe index from: the
 	// SSD copy when there is one, so planning doesn't wake the hard drive.
 	Resolve func(*store.File) string
 
 	mu   sync.Mutex
 	jobs map[string]*hlsJob
-	runs int // numbers ffmpeg runs, for transcode slot owners
+	runs int // numbers ffmpeg runs, for slot owners
 
 	kfMu sync.Mutex
 	kf   map[string][]float64 // recent keyframe indexes, per file version
@@ -96,7 +98,7 @@ type hlsJob struct {
 func NewHLS(root, ffmpeg string, log *logx.Logger) *HLS {
 	os.RemoveAll(root)
 	os.MkdirAll(root, 0o755)
-	h := &HLS{root: root, ffmpeg: ffmpeg, log: log, Slots: &Transcodes{}, jobs: map[string]*hlsJob{}}
+	h := &HLS{root: root, ffmpeg: ffmpeg, log: log, Slots: &Transcodes{}, Remuxes: &Remuxes{}, jobs: map[string]*hlsJob{}}
 	go h.janitor()
 	return h
 }
@@ -550,20 +552,18 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		}
 	}
 	j.cmd, j.cancel, j.done, j.paused = nil, nil, nil, false
-	slot := ""
+	h.mu.Lock()
+	h.runs++
+	slot := fmt.Sprintf("hls:%s:%d", j.sid, h.runs)
+	h.mu.Unlock()
+	release := func() { h.Remuxes.Release(slot) }
 	if !j.copy {
-		h.mu.Lock()
-		h.runs++
-		slot = fmt.Sprintf("hls:%s:%d", j.sid, h.runs)
-		h.mu.Unlock()
+		release = func() { h.Slots.Release(slot) }
 		if !h.Slots.Acquire(slot, cfg.MaxTranscodes) {
 			return ErrLimit
 		}
-	}
-	release := func() {
-		if slot != "" {
-			h.Slots.Release(slot)
-		}
+	} else if !h.Remuxes.Acquire(slot, p.UserID) {
+		return ErrRemuxLimit
 	}
 	os.RemoveAll(j.dir)
 	if err := os.MkdirAll(j.dir, 0o755); err != nil {

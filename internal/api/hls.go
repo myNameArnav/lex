@@ -151,6 +151,7 @@ func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sess.Touch(sess, 1)
 	defer s.Sess.Touch(sess, -1)
+	p.UserID = sess.UserID
 	p.HW = cfg.HWDecode && s.FF.HEVCHWDecode
 	p.Input = s.Cache.Resolve(f)
 	if !s.FF.V4L2Device && cfg.VideoEncoder == "h264_v4l2m2m" {
@@ -161,7 +162,7 @@ func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		if errors.Is(err, stream.ErrLimit) {
+		if errors.Is(err, stream.ErrLimit) || errors.Is(err, stream.ErrRemuxLimit) {
 			writeErr(w, 503, err.Error())
 			return
 		}

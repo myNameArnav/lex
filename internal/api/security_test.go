@@ -242,13 +242,13 @@ func TestJSONLimitsAndTrailingData(t *testing.T) {
 func TestLoginLimiterIsBounded(t *testing.T) {
 	s, _ := securityServer(t)
 	for i := 0; i < 1100; i++ {
-		s.loginFailed(time.Unix(int64(i), 0).String())
+		s.loginAttempt(time.Unix(int64(i), 0).String())
 	}
 	if len(s.loginFail) > 1000 {
 		t.Fatalf("limiter grew to %d", len(s.loginFail))
 	}
 	for i := 0; i < 10; i++ {
-		s.loginFailed("127.0.0.1")
+		s.loginAttempt("127.0.0.1")
 	}
 	if s.loginAllowed("127.0.0.1") {
 		t.Fatal("failed logins were not limited")
