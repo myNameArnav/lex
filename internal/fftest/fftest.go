@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// Suffix ends the name of every test that calls Need, so CI's ffmpeg job can
-// select them with -run without a list of names.
+// Suffix ends the name of every test that calls Need, so -run can select them
+// without a list of names.
 const Suffix = "_FFmpeg"
 
-// RequireEnv makes these tests fail instead of skip. CI's ffmpeg job sets it.
+// RequireEnv makes these tests fail instead of skip. CI sets it.
 const RequireEnv = "LEX_REQUIRE_FFMPEG"
 
 // Need skips t when ffmpeg or ffprobe isn't installed. With RequireEnv set
@@ -20,7 +20,7 @@ const RequireEnv = "LEX_REQUIRE_FFMPEG"
 func Need(t *testing.T) {
 	t.Helper()
 	if name, _, _ := strings.Cut(t.Name(), "/"); !strings.HasSuffix(name, Suffix) {
-		t.Fatalf("%s needs FFmpeg, so its name must end in %s: CI finds these tests by name", name, Suffix)
+		t.Fatalf("%s needs FFmpeg, so its name must end in %s: -run finds these tests by name", name, Suffix)
 	}
 	required := os.Getenv(RequireEnv) != ""
 	for _, bin := range []string{"ffmpeg", "ffprobe"} {

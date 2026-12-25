@@ -35,9 +35,8 @@ python3 scripts/check-publication.py
 CI runs these plus secret and vulnerability scans on every pull request.
 
 Tests that run the real FFmpeg skip when it isn't installed. They call
-`fftest.Need(t)` and their names end in `_FFmpeg`, which is how CI's `ffmpeg`
-job finds them. It sets `LEX_REQUIRE_FFMPEG=1`, so there they fail instead of
-skipping. To run just these: `go test -run '_FFmpeg$' ./...`.
+`fftest.Need(t)` and their names end in `_FFmpeg`. CI installs FFmpeg and sets
+`LEX_REQUIRE_FFMPEG=1`, so there they fail instead of skipping. To run just these: `go test -run '_FFmpeg$' ./...`.
 
 - Describe the problem, the new behavior and how you checked it.
 - Add regression tests for changes to authentication, authorization, file

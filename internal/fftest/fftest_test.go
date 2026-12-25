@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// A test that looks for ffmpeg itself and skips would be missed by CI's
-// ffmpeg job: they all go through Need.
+// A test that looks for ffmpeg itself and skips would be skipped in CI too,
+// unnoticed: they all go through Need.
 func TestOnlyNeedLooksForFFmpeg(t *testing.T) {
 	seen := 0
 	for _, root := range []string{"../../internal", "../../cmd"} {
