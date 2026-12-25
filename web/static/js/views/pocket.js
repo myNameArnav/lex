@@ -5,9 +5,10 @@ import { episodeArt, protectedEpisode, revealButton, episodeLabel, streamName } 
 // Routes live under #/pocket; app.js hands the whole page over to start().
 
 import { prefs } from '../prefs.js';
-import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, datedEpisode, fmtAirDate, timeLeft, toggle, plural, debounce } from '../ui.js';
+import { h, clear, icons, toast, spinner, emptyState, popupMenu, fmtTime, fmtBytes, resLabel, langName, fmtEpisode, datedEpisode, fmtAirDate, timeLeft, toggle, plural, debounce, run } from '../ui.js';
 import { connectionButton } from '../connection.js';
 import { libraryPage, pageSize } from '../pocket-library.js';
+import { startShuffle, shuffleAround, shuffleHref } from '../pocket-shuffle.js';
 import { transition } from '../motion.js';
 import { api, img } from '../api.js';
 import { downloadFile } from '../download.js';
@@ -118,7 +119,7 @@ async function render(dir = '') {
   const spin = setTimeout(() => { if (token === ctxToken) clear(main).appendChild(spinner()); }, 150);
   let view;
   try {
-    if (parts[0] === 'item') view = await itemView(+parts[1], token);
+    if (parts[0] === 'item') view = await itemView(+parts[1], token, query);
     else if (parts[0] === 'lib') view = await libView(+parts[1], query);
     else if (parts[0] === 'search') view = await searchView(query.get('q') || '');
     else view = await homeView();
@@ -219,11 +220,25 @@ function backLink(href) {
 
 // ---------- a show or season ----------
 
-async function itemView(id, token) {
+async function itemView(id, token, query) {
   const d = await api(`/api/items/${id}`);
   const it = d.item;
   if (it.kind === 'show' || it.kind === 'season') return showView(d, token);
-  return playView(d);
+  return playView(d, query.has('shuffle') ? shuffleAround(it.id) : null);
+}
+
+// Draws a random order and opens its first episode, ready to play.
+/** @param {Item} it a show or a season */
+function shuffleButton(it, label) {
+  return h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+    const token = ctxToken;
+    await run(e.currentTarget, async () => {
+      const first = startShuffle(await api(`/api/items/${it.id}/shuffle`), fmtEpisode);
+      if (token !== ctxToken) return;
+      if (first) location.hash = first;
+      else toast('Nothing to shuffle yet');
+    });
+  } }, h('span', { html: icons.shuffle }), ` ${label}`);
 }
 
 async function showView(d, token) {
@@ -236,6 +251,8 @@ async function showView(d, token) {
   let cur = list.find((s) => s.id === want) || list.find((s) => (s.unplayedCount || 0) > 0 && s.season > 0) || list[0];
   const eps = h('div', { class: 'pk-list' });
   const tabs = h('div', { class: 'pk-segs scroll', role: 'tablist' });
+  const seasonName = (s) => (s.season === 0 ? 'Specials' : `Season ${s.season}`);
+  const shuffles = h('div', { class: 'pk-shuffle' });
   let currentEpisodes = [];
   const redraw = () => eps.replaceChildren(...currentEpisodes.map(e => seasonRow(e)));
   const load = async (s) => {
@@ -243,6 +260,10 @@ async function showView(d, token) {
     cur = s;
     /** @type {HTMLElement[]} */ ([...tabs.children]).forEach((b) => { b.classList.toggle('on', +b.dataset.id === s.id); b.setAttribute('aria-selected', String(+b.dataset.id === s.id)); });
     history.replaceState(history.state, '', `#/pocket/item/${show.id}?season=${s.id}`);
+    shuffles.replaceChildren(...[
+      show.childCount > 1 ? shuffleButton(show, list.length > 1 ? 'Shuffle all' : 'Shuffle') : null,
+      list.length > 1 && s.childCount > 1 ? shuffleButton(s, `Shuffle ${seasonName(s)}`) : null,
+    ].filter(Boolean));
     currentEpisodes = [];
     eps.replaceChildren(spinner());
     let children;
@@ -273,13 +294,13 @@ async function showView(d, token) {
     r.querySelector('.pk-row-sub')?.remove();
     return r;
   }
-  for (const s of list) tabs.append(h('button', { class: 'pk-seg', role: 'tab', type: 'button', 'data-id': s.id, onclick: () => load(s) }, s.season === 0 ? 'Specials' : `Season ${s.season}`));
+  for (const s of list) tabs.append(h('button', { class: 'pk-seg', role: 'tab', type: 'button', 'data-id': s.id, onclick: () => load(s) }, seasonName(s)));
   // The list must have its full height before Back restores scroll.
   if (cur) await load(cur);
   return h('div', null,
     h('div', { class: 'pk-head' }, backLink('#/pocket'), h('h1', null, show.title)),
     show.overview ? h('p', { class: 'pk-overview' }, show.overview) : null,
-    list.length > 1 ? tabs : null, eps);
+    list.length > 1 ? tabs : null, shuffles, eps);
 }
 
 // ---------- play ----------
@@ -302,7 +323,8 @@ function subLabel(s) {
 // player sees the tracks inside the video, but not these.
 const sidecarSubs = (f) => f.subtitles.filter((s) => (s.external || s.downloaded) && !/pgs|dvd_sub|dvb_sub|vobsub/i.test(s.codec || ''));
 
-function playView(d) {
+// shuffle: the episode's neighbors in a shuffled order, instead of the show's.
+function playView(d, shuffle = null) {
   const it = d.item;
   const files = (d.files || []).filter(Boolean);
   const back = it.kind === 'episode' && d.show ? `#/pocket/item/${d.show.id}?season=${it.parentId}` : '#/pocket';
@@ -432,7 +454,11 @@ function playView(d) {
   const copyBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const link = await ready(); if (link) copy(link.video, 'Video link'); } }, h('span', { html: icons.link }), ' Copy link');
   build();
 
-  const nav = it.kind === 'episode' ? h('div', { class: 'pk-prevnext' },
+  const nav = shuffle ? h('nav', { class: 'pk-prevnext', 'aria-label': 'Shuffled episodes' },
+    shuffle.prev ? h('a', { class: 'btn ghost', href: shuffleHref(shuffle.prev.id) }, h('span', { html: icons.chevL }), ` ${shuffle.prev.label}`) : h('span'),
+    h('span', { class: 'muted small' }, `Shuffle · ${shuffle.place}`),
+    shuffle.next ? h('a', { class: 'btn ghost', href: shuffleHref(shuffle.next.id) }, `${shuffle.next.label} `, h('span', { html: icons.chevR })) : h('span'))
+    : it.kind === 'episode' ? h('div', { class: 'pk-prevnext' },
     d.prev ? h('a', { class: 'btn ghost', href: `#/pocket/item/${d.prev.id}` }, h('span', { html: icons.chevL }), ` E${d.prev.episode}`) : h('span'),
     d.next ? h('a', { class: 'btn ghost', href: `#/pocket/item/${d.next.id}` }, `E${d.next.episode} `, h('span', { html: icons.chevR })) : h('span')) : null;
   const body = h('div', { class: 'pk-play' }, fields, playBtn, note, actions, nav, details);
