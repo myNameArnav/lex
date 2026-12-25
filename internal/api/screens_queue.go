@@ -15,7 +15,7 @@ import (
 )
 
 // What a TV shows around a title: a picture, chapters to skip to, and the
-// episode after it. A player that takes a queue can go on to that by itself.
+// title after it. A player that takes a queue can go on to that by itself.
 // It is then on the original file for a moment, until it is sent a plan.
 
 // screenNearEnd is how close to the end, in seconds, a title counts as over
@@ -27,12 +27,52 @@ func hides(req screenReq, it *store.Item) bool {
 	return req.HideSpoilers && it.Kind == "episode" && (it.UserData == nil || !it.UserData.Played)
 }
 
+// follows returns the title after cur, or nil, and the queue that is left once
+// it plays. Titles of the queue that are gone by then are passed over.
+func (p *screenPlay) follows(req screenReq, cur *openedPlan) (*store.Item, []int64) {
+	if cur.file.Extra != "" {
+		return nil, nil
+	}
+	if req.Queue == nil {
+		if cur.item.Kind != "episode" {
+			return nil, nil
+		}
+		_, next, _ := p.s.St.AdjacentEpisodes(cur.item, p.user)
+		return next, nil
+	}
+	for i, id := range req.Queue {
+		it, err := p.s.St.ItemForUser(id, p.user)
+		if err != nil {
+			continue
+		}
+		if files, err := p.s.St.ItemFiles(id); err == nil && len(files) > 0 {
+			return it, req.Queue[i+1:]
+		}
+	}
+	return nil, nil
+}
+
+// nextNameLocked is what the remote calls the title after cur: the episode's
+// number, with its show if that is another one.
+func (p *screenPlay) nextNameLocked() string {
+	it := p.following
+	switch {
+	case it == nil:
+		return ""
+	case it.Kind != "episode":
+		return it.Title
+	case it.ShowID != p.cur.item.ShowID && it.ShowTitle != "":
+		return it.ShowTitle + " " + episodeCode(it)
+	}
+	return episodeCode(it)
+}
+
 // address is where the TV gets a file or picture of an item from.
 func (p *screenPlay) address(base, what string, item int64) string {
 	return base + "/api/screens/" + what + "/" + strconv.FormatInt(item, 10) + "?k=" + p.key
 }
 
-// nextMedia is the episode after cur, if the TV can play its original file.
+// nextMedia is the title after cur, if the TV can play its original file.
 func (p *screenPlay) nextMedia(cur *openedPlan, base string, formats screens.Formats) *screens.Next {
 	p.mu.Lock()
 	it, req := p.following, p.req
@@ -58,7 +98,7 @@ func (p *screenPlay) nextMedia(cur *openedPlan, base string, formats screens.For
 	return &screens.Next{URL: p.address(base, "file", it.ID), Mime: videoMime(files[0].Path), Title: title, Art: p.address(base, "art", it.ID)}
 }
 
-// advancedAt takes note that the TV went on to the next episode when it was
+// advancedAt takes note that the TV went on to the next title when it was
 // at pos, and returns the position to save.
 func (p *screenPlay) advancedAt(pos, duration float64) float64 {
 	p.mu.Lock()

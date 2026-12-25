@@ -5,7 +5,7 @@
 
 /**
  * skipNow is what to skip at t: the intro, or the end credits. With an
- * episode after them the credits lead to it (next), as Up next does in the
+ * title after them the credits lead to it (next), as Up next does in the
  * browser; else `to` is where to go on. null when there is nothing to skip.
  * @param {Pick<Play, 'skips' | 'next' | 'duration'>} p @param {number} t
  */

@@ -30,7 +30,7 @@ type screenExtras struct {
 	AudioTrack int            `json:"audioTrack"`
 	// Skips are the intro and the end credits, those that are known.
 	Skips []intro.Segment `json:"skips"`
-	// Next names the episode that follows ("S01E02"), or is "".
+	// Next names the title that follows ("S01E02"), or is "".
 	Next string `json:"next"`
 	// Volume is null when it can only be changed on the TV.
 	Volume *screens.Volume `json:"volume"`
@@ -45,10 +45,10 @@ type screenRemote struct {
 	// subtitles, inside a file.
 	audioApart, subsApart bool
 	hold                  bool // it was paused: pause again once it is reloaded
-	advance               bool // go on to the next episode now
+	advance               bool // go on to the next title now
 	skipped               screenSkipped
 	touched               time.Time   // when a seek or another track was last asked for
-	following             *store.Item // the episode after this one
+	following             *store.Item // the title after this one
 }
 
 // screenSkipped is what was skipped automatically in this title. Going back
@@ -75,9 +75,7 @@ func (p *screenPlay) extrasLocked() screenExtras {
 			v.Skips = append(v.Skips, *seg)
 		}
 	}
-	if p.following != nil {
-		v.Next = episodeCode(p.following)
-	}
+	v.Next = p.nextNameLocked()
 	return v
 }
 
@@ -192,7 +190,7 @@ func (p *screenPlay) setAudio(cur *openedPlan, idx int) error {
 	return nil
 }
 
-// playNext goes on to the next episode before this one ends.
+// playNext goes on to the next title before this one ends.
 func (p *screenPlay) playNext() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -200,7 +198,7 @@ func (p *screenPlay) playNext() error {
 	case p.state == "starting" || p.state == "waiting":
 		return errStarting
 	case p.following == nil:
-		return errors.New("no episode follows this one")
+		return errors.New("nothing follows this one")
 	}
 	p.advance = true
 	p.setLocked("starting", p.positionLocked())
@@ -221,7 +219,7 @@ func setMuted(conn screens.Conn, muted bool) error {
 }
 
 // autoSkip skips the intro and the credits for viewers who want that, once
-// each. With an episode after it the credits lead there, if that is wanted
+// each. With a title after it the credits lead there, if that is wanted
 // too; without autoplay they play.
 func (p *screenPlay) autoSkip(conn screens.Conn, cur *openedPlan) {
 	p.mu.Lock()

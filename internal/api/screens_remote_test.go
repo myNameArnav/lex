@@ -22,11 +22,12 @@ type remoteTest struct {
 	token string
 	tv    *screenstest.TV
 	eps   []int64
+	movie int64
 }
 
 func newRemoteTest(t *testing.T, kind string) *remoteTest {
-	s, h, token, _, tv := screenServer(t, kind)
-	r := &remoteTest{T: t, s: s, h: h, token: token, tv: tv, eps: surroundEpisodes(t, s, 3)}
+	s, h, token, movie, tv := screenServer(t, kind)
+	r := &remoteTest{T: t, s: s, h: h, token: token, tv: tv, movie: movie, eps: surroundEpisodes(t, s, 3)}
 	info := &store.MediaInfo{Duration: 1000, Bitrate: 4_000_000, Streams: []store.Stream{
 		{Index: 0, Type: "video", Codec: "h264", Width: 1280, Height: 720, BitDepth: 8, CodecString: "avc1.640028", Default: true},
 		{Index: 1, Type: "audio", Codec: "aac", Channels: 2, CodecString: "mp4a.40.2", Language: "jpn", Default: true},
