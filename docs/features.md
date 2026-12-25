@@ -205,8 +205,9 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
 - A show's page opens the episode you are on with **Continue**. Back from the
   player, the page picks up the new resume point and watched marks by itself.
 - **Shuffle**, on a show's page, opens a random episode of the show or the chosen
-  season. Player apps get one file at a time, so come back and tap the next
-  episode under Play to go on.
+  season. Playlists and collections play in order. Player apps get one file at
+  a time, so come back and tap the next title under Play to go on.
+- **My list** has your Watchlist, favorites and playlists.
 - Lex estimates progress from the bytes a player requests. Once the player
   caches the rest, Lex cannot see further playback. You may need to mark
   the title watched yourself.

@@ -228,6 +228,15 @@ func TestDirectRespectsRemoteLimit(t *testing.T) {
 		{"203.0.113.5:1", 403},
 		{"192.168.1.5:1", 200},
 	} {
+		// A play link is refused up front too, while the app can still say why.
+		l := httptest.NewRequest("POST", "http://lex.test/api/files/"+strconv.FormatInt(fileID, 10)+"/link", nil)
+		l.RemoteAddr = tc.peer
+		l.AddCookie(&http.Cookie{Name: "lex_token", Value: token})
+		lw := httptest.NewRecorder()
+		h.ServeHTTP(lw, l)
+		if lw.Code != tc.want {
+			t.Errorf("link from %s: %d, want %d", tc.peer, lw.Code, tc.want)
+		}
 		r := httptest.NewRequest("GET", "http://lex.test/api/files/"+strconv.FormatInt(fileID, 10)+"/direct", nil)
 		r.RemoteAddr = tc.peer
 		r.AddCookie(&http.Cookie{Name: "lex_token", Value: token})

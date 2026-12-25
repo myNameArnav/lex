@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"lex/internal/store"
+	"lex/internal/stream"
 )
 
 // Play links let a media player outside the browser (mpv, VLC, ...) fetch a
@@ -31,6 +32,11 @@ func playSig(key string, fileID, exp int64) string {
 func (s *Server) playLink(w http.ResponseWriter, r *http.Request) {
 	f, ok := s.pathFile(w, r)
 	if !ok {
+		return
+	}
+	// The player would be refused later, with nothing to say why.
+	if stream.OverRemoteLimit(s.St.Config(), f.Info, s.remote(r)) {
+		writeErr(w, http.StatusForbidden, "This file is over the limit for streaming away from home")
 		return
 	}
 	tok := s.token(r)

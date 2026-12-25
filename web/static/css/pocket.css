@@ -72,7 +72,13 @@
 .pk-shuffle { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .pk-shuffle:empty { display: none; }
 .pk-shuffle .btn { flex: 1; min-height: 44px; }
-.pk-prevnext { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.pk-go[hidden] { display: none; }
+.pk-more { width: 100%; min-height: 44px; margin-top: 10px; }
+.pk-collection { align-self: flex-start; max-width: 100%; min-height: 44px; }
+.pk-prevnext { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; margin-top: 12px; }
+.pk-prevnext p { grid-column: 1 / -1; margin: 0; text-align: center; }
+.pk-prevnext .btn { justify-self: start; max-width: 100%; }
+.pk-prevnext .btn:last-child { justify-self: end; }
 
 /* Keep the header in the same stationary layer as the full app's top bar. */
 .pk-top { view-transition-name: topbar; }
