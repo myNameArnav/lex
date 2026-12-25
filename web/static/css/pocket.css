@@ -67,6 +67,8 @@
 .pk-actions .btn { height: 42px; padding: 0 10px; }
 .pk-actions .pk-tv { grid-column: 1 / -1; }
 .pk-actions .btn[hidden] { display: none; }
+.pk-continue { margin: 0 0 12px; }
+.pk-continue:empty { display: none; }
 .pk-shuffle { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .pk-shuffle:empty { display: none; }
 .pk-shuffle .btn { flex: 1; min-height: 44px; }
