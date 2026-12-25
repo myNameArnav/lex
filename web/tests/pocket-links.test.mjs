@@ -4,6 +4,9 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import * as links from '../static/js/play-links.js';
 
+globalThis.document = { addEventListener() {} };
+const versions = await import('../static/js/versions.js');
+
 // Drive the actual version picker and Copy action with controlled replies.
 async function fixture() {
   const requests = [], copied = [], errors = [];
@@ -24,7 +27,7 @@ async function fixture() {
   const source = await readFile(new URL('../static/js/views/pocket.js', import.meta.url), 'utf8');
   const mod = new vm.SourceTextModule(source + '\nexport { playView };', { context });
   await mod.link(async spec => {
-    const dep = spec.endsWith('/spoilers.js') ? { streamName: (_, name) => name } : spec.endsWith('/play-links.js') ? links : { h, api, icons: {}, toast: (msg) => errors.push(msg) };
+    const dep = spec.endsWith('/spoilers.js') ? { streamName: (_, name) => name } : spec.endsWith('/versions.js') ? versions : spec.endsWith('/play-links.js') ? links : { h, api, icons: {}, toast: (msg) => errors.push(msg) };
     const names = source.match(/import \{[^}]+\} from '[^']+';/g).find(line => line.includes("'" + spec + "'")).split(/[{}]/)[1].split(',').map(s => s.trim());
     return new vm.SyntheticModule(names, function () {
       for (const name of names) this.setExport(name, dep[name] ?? (() => ''));
