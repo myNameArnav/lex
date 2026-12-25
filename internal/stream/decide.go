@@ -5,6 +5,7 @@ package stream
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -124,6 +125,7 @@ type Params struct {
 	Voice     bool   // centre-weighted stereo downmix (VoiceDownmix)
 	HW        bool   // use hardware decoding (set by the server, not the URL)
 	Input     string // path to read (SSD cache copy or original)
+	UserID    int64  // who plays it, for the remux cap (not from the URL)
 	// Silence: the audio track has ended before Start, so send silence for
 	// it (see silenceInput). Not part of a plan's URL: streamFile
 	// sets it, or the player (silence=1) after a stream without audio.
@@ -164,7 +166,7 @@ func ParseParams(fileID int64, q url.Values) Params {
 		return d
 	}
 	start, _ := strconv.ParseFloat(q.Get("t"), 64)
-	if start < 0 {
+	if !(start > 0) || math.IsInf(start, 0) { // NaN too
 		start = 0
 	}
 	return Params{

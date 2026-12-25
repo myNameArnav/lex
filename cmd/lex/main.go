@@ -206,6 +206,7 @@ Server and maintenance flags:`)
 	hls.Resolve = mediaCache.Peek
 	sessions.OnEnd = hls.Stop
 	hls.Slots = sessions.Slots // one transcode limit across MSE and HLS
+	hls.Remuxes = sessions.Remuxes
 	tricks := trickplay.New(st, log, *ffmpeg, filepath.Join(abs, "trickplay"))
 	tricks.Resolve = mediaCache.Peek
 	tricks.Busy = func() bool { return sessions.Active() > 0 }

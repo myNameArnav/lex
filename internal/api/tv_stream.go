@@ -185,7 +185,7 @@ func (s *Server) probeStream(ctx context.Context, st store.TVStream) (streamProb
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		msg := ffmpegMsg(lastLine(stderr.String()), err)
+		msg := ffmpegMsg(streamError(stderr.String(), st), err)
 		if ctx.Err() != nil {
 			msg = "the stream didn't answer in time"
 		}
@@ -429,9 +429,9 @@ func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool)
 	if n == 0 {
 		cancel()
 		_ = cmd.Wait()
-		msg := ffmpegMsg(lastLine(stderr.String()), nil)
+		msg := streamError(stderr.String(), st)
 		if msg == "" {
-			msg = ffmpegMsg(lastLine(rs.stderr.String()), rerr)
+			msg = ffmpegMsg(streamError(rs.stderr.String(), st), rerr)
 		}
 		writeErr(w, 502, "The stream stopped: "+msg)
 		return
@@ -456,7 +456,7 @@ func (s *Server) tvStreamOnce(w http.ResponseWriter, r *http.Request, last bool)
 	stopped := r.Context().Err() != nil
 	cancel()
 	_ = cmd.Wait()
-	if msg := strings.TrimSpace(lastLine(stderr.String())); msg != "" && !stopped {
+	if msg := streamError(stderr.String(), st); msg != "" && !stopped {
 		s.Log.Warnf("Live TV: %s ended for %s: %s", st.Name, userOf(r).Name, msg)
 	}
 	return false
@@ -527,9 +527,9 @@ func (s *Server) tvStreamInfo(w http.ResponseWriter, r *http.Request) {
 		out["bytes"] = ls.bytes.Load()
 		out["seconds"] = time.Since(ls.start).Seconds()
 		out["convert"] = ls.convert
-		if msg := strings.TrimSpace(lastLine(ls.ingest.String())); msg != "" {
+		if msg := streamError(ls.ingest.String(), *ch.Stream); msg != "" {
 			out["warning"] = msg
-		} else if msg := strings.TrimSpace(lastLine(ls.stderr.String())); msg != "" {
+		} else if msg := streamError(ls.stderr.String(), *ch.Stream); msg != "" {
 			out["warning"] = msg
 		}
 	} else {

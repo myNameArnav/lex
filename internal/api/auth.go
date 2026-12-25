@@ -136,11 +136,44 @@ func loginNameKey(name string) string {
 func (s *Server) loginAllowed(key string) bool {
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
+	return s.loginAllowedLocked(key)
+}
+
+func (s *Server) loginAllowedLocked(key string) bool {
 	f := s.loginFail[key]
-	if f == nil || time.Since(f.start) > loginWindow {
-		return true
+	return f == nil || time.Since(f.start) > loginWindow || f.n < loginKeyLimit(key)
+}
+
+// loginAttempt counts a sign-in for these keys before its password is
+// checked, so guesses sent at once can't all pass the limit; a right
+// password takes it back (loginCleared, loginUncount). ok is false, with
+// nothing counted, when any key is at its limit. reached reports whether
+// this one brought the last key to it.
+func (s *Server) loginAttempt(keys ...string) (ok, reached bool) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	for _, k := range keys {
+		if !s.loginAllowedLocked(k) {
+			return false, false
+		}
 	}
-	return f.n < loginKeyLimit(key)
+	for _, k := range keys {
+		reached = s.countLoginLocked(k)
+	}
+	return true, reached
+}
+
+// loginUncount takes back one attempt that turned out right.
+func (s *Server) loginUncount(keys ...string) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	for _, k := range keys {
+		if f := s.loginFail[k]; f != nil {
+			if f.n--; f.n <= 0 {
+				delete(s.loginFail, k)
+			}
+		}
+	}
 }
 
 // loginCleared forgets failures for these keys after a successful sign-in.
@@ -152,10 +185,9 @@ func (s *Server) loginCleared(keys ...string) {
 	}
 }
 
-// loginFailed records a failure and reports whether it just reached the limit.
-func (s *Server) loginFailed(key string) bool {
-	s.loginMu.Lock()
-	defer s.loginMu.Unlock()
+// countLoginLocked counts an attempt and reports whether it just reached the
+// limit (loginMu held).
+func (s *Server) countLoginLocked(key string) bool {
 	f := s.loginFail[key]
 	if f == nil || time.Since(f.start) > loginWindow {
 		f = &failWindow{start: time.Now()}
@@ -199,14 +231,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	// Unknown names are counted too, so the response never reveals which exist.
 	account := loginNameKey(req.Name)
-	if !s.loginAllowed(account) {
+	ok, last := s.loginAttempt(ip, account)
+	if !ok {
 		writeErr(w, 429, "too many failed attempts; try again in a few minutes")
 		return
 	}
 	u, err := s.St.Authenticate(req.Name, req.Password)
 	if err != nil {
-		s.loginFailed(ip)
-		if s.loginFailed(account) {
+		if last {
 			s.Log.Warnf("sign-in for %q paused for %s after %d failed attempts", req.Name, loginWindow, accountLoginLimit)
 		}
 		s.Log.Warnf("failed login for %q from %s", req.Name, ip)
@@ -262,17 +294,16 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	// Share the login limiter so a stolen session can't brute-force the
 	// current password. Keyed per account as well as per address.
 	ip, account := s.clientIP(r), "user:"+strconv.FormatInt(u.ID, 10)
-	if !s.loginAllowed(ip) || !s.loginAllowed(account) {
+	if ok, _ := s.loginAttempt(ip, account); !ok {
 		writeErr(w, 429, "too many failed attempts; try again in a few minutes")
 		return
 	}
 	if _, err := s.St.Authenticate(u.Name, req.Current); err != nil {
-		s.loginFailed(ip)
-		s.loginFailed(account)
 		s.Log.Warnf("failed password change for %q from %s", u.Name, ip)
 		writeErr(w, 403, "current password is incorrect")
 		return
 	}
+	s.loginUncount(ip, account)
 	if err := s.St.SetPassword(u.ID, req.New); err != nil {
 		writeErr(w, 400, err.Error())
 		return

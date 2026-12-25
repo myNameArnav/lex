@@ -593,7 +593,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Cache-Control", "no-store")
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	enc.Encode(v)
+	// Encode writes nothing when v can't be encoded, so say so rather than
+	// answer 200 with an empty body.
+	var bad *json.UnsupportedValueError
+	if err := enc.Encode(v); errors.As(err, &bad) {
+		writeErr(w, 500, "could not encode the answer: "+err.Error())
+	}
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {

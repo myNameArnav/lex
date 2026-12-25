@@ -140,10 +140,12 @@ type Manager struct {
 	OnPreviewEnd func(fileID int64, ended <-chan struct{})
 	// Slots enforces the transcode limit together with HLS jobs.
 	Slots *Transcodes
-	st    *store.Store
-	log   *logx.Logger
-	mu    sync.Mutex
-	m     map[string]*Session
+	// Remuxes caps the jobs that copy the video, together with HLS runs.
+	Remuxes *Remuxes
+	st      *store.Store
+	log     *logx.Logger
+	mu      sync.Mutex
+	m       map[string]*Session
 	// killed remembers sessions an admin stopped, so the player's next media
 	// request or heartbeat can't quietly re-open them.
 	killed map[string]time.Time
@@ -167,7 +169,7 @@ var ErrStopped = errors.New("Playback was stopped by the server admin")
 const killedTTL = 10 * time.Minute
 
 func NewManager(st *store.Store, log *logx.Logger) *Manager {
-	mgr := &Manager{st: st, log: log, m: map[string]*Session{}, killed: map[string]time.Time{}, Slots: &Transcodes{}}
+	mgr := &Manager{st: st, log: log, m: map[string]*Session{}, killed: map[string]time.Time{}, Slots: &Transcodes{}, Remuxes: &Remuxes{}}
 	go mgr.loop()
 	return mgr
 }
@@ -249,7 +251,7 @@ func (m *Manager) Find(id string, uid, fileID int64) (*Session, error) {
 var ErrLimit = errors.New("transcode limit reached: too many simultaneous transcodes on this server")
 
 // AttachJob replaces the session's ffmpeg job (e.g. after a seek), enforcing
-// the concurrent-transcode limit for video transcodes.
+// the concurrent-transcode limit for video transcodes and the cap on remuxes.
 func (m *Manager) AttachJob(s *Session, maxTranscodes int, transcode bool, start func() (*Job, error)) (*Job, error) {
 	s.jobMu.Lock()
 	defer s.jobMu.Unlock()
@@ -263,8 +265,8 @@ func (m *Manager) AttachJob(s *Session, maxTranscodes int, transcode bool, start
 		case <-old.Done():
 		case <-time.After(3 * time.Second):
 		}
-		if old.slot != "" {
-			m.Slots.Release(old.slot)
+		if old.release != nil {
+			old.release()
 		}
 	}
 	m.mu.Lock()
@@ -277,25 +279,28 @@ func (m *Manager) AttachJob(s *Session, maxTranscodes int, transcode bool, start
 	if m.Slots == nil {
 		m.Slots = &Transcodes{}
 	}
-	slots, slot := m.Slots, ""
+	if m.Remuxes == nil {
+		m.Remuxes = &Remuxes{}
+	}
+	m.jobSeq++
+	slot := fmt.Sprintf("mse:%s:%d", s.ID, m.jobSeq)
+	slots, remuxes := m.Slots, m.Remuxes
+	release := func() { remuxes.Release(slot) }
 	if transcode {
-		m.jobSeq++
-		slot = fmt.Sprintf("mse:%s:%d", s.ID, m.jobSeq)
+		release = func() { slots.Release(slot) }
 		if !slots.Acquire(slot, maxTranscodes) {
 			return nil, ErrLimit
 		}
+	} else if !remuxes.Acquire(slot, s.UserID) {
+		return nil, ErrRemuxLimit
 	}
 	j, err := start()
 	if err != nil {
-		if slot != "" {
-			slots.Release(slot)
-		}
+		release()
 		return nil, err
 	}
-	if slot != "" {
-		j.slot = slot
-		go func() { <-j.Done(); slots.Release(slot) }()
-	}
+	j.release = release
+	go func() { <-j.Done(); release() }()
 	if old != nil {
 		s.Restarts++
 	}

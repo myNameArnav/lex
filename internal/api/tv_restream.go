@@ -55,6 +55,7 @@ type restreams struct {
 type restream struct {
 	key     string
 	name    string // the channel's, for the log
+	stream  store.TVStream
 	probe   streamProbe
 	convert bool
 	stderr  lockedBuffer
@@ -188,7 +189,7 @@ func (s *Server) joinRestream(channel string, st store.TVStream, p streamProbe) 
 	if len(s.live.m) >= maxLiveStreams {
 		return nil, nil, false, errTooManyLive
 	}
-	rs := &restream{key: key, name: st.Name, probe: p, convert: p.Video != "" && p.Video != "h264",
+	rs := &restream{key: key, name: st.Name, stream: st, probe: p, convert: p.Video != "" && p.Video != "h264",
 		ready: make(chan struct{}), viewers: map[*restreamViewer]bool{}}
 	slot := ""
 	if rs.convert && s.Sess != nil && s.Sess.Slots != nil {
@@ -233,7 +234,7 @@ func (s *Server) joinRestream(channel string, st store.TVStream, p streamProbe) 
 			delete(s.live.m, key)
 		}
 		s.live.mu.Unlock()
-		msg := strings.TrimSpace(lastLine(rs.stderr.String()))
+		msg := streamError(rs.stderr.String(), st)
 		if rs.err != nil || (msg != "" && ctx.Err() == nil) {
 			s.Log.Warnf("Live TV: %s ended: %s", st.Name, msg)
 		}
@@ -350,7 +351,7 @@ func (rs *restream) pump(out io.Reader) {
 	}
 	rs.mu.Unlock()
 	if !got {
-		rs.err = errors.New(ffmpegMsg(lastLine(rs.stderr.String()), errors.New("no output")))
+		rs.err = errors.New(ffmpegMsg(streamError(rs.stderr.String(), rs.stream), errors.New("no output")))
 		close(rs.ready)
 	}
 }
