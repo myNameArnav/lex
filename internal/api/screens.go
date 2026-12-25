@@ -171,6 +171,10 @@ type screenReq struct {
 	HideSpoilers bool   `json:"hideSpoilers"`
 	SkipIntro    bool   `json:"autoSkipIntro"`
 	SkipCredits  bool   `json:"autoSkipCredits"`
+	// Queue is what plays after this title, in order: the rest of a shuffle,
+	// a playlist or a collection. Without one (null) an episode leads to the
+	// next of its show.
+	Queue []int64 `json:"queue,omitempty"`
 	// Replace: go ahead although the TV is showing something else.
 	Replace bool `json:"replace"`
 }
@@ -316,7 +320,7 @@ func (s *Server) StopScreens() {
 	}
 }
 
-// screenPlay is one TV playing a title, and the episodes after it.
+// screenPlay is one TV playing a title, and those after it.
 type screenPlay struct {
 	s     *Server
 	dev   screens.Device
@@ -342,7 +346,7 @@ type screenPlay struct {
 	posAt   time.Time
 	stopped bool // an admin stopped it, or the TV didn't allow it
 	reload  bool // play again from here: subtitles have to be burned in
-	alone   int  // episodes since anyone used the remote
+	alone   int  // titles since anyone used the remote
 	screenRemote
 }
 
@@ -530,7 +534,7 @@ func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) er
 	return nil
 }
 
-// run plays the title, then the next episodes.
+// run plays the title, then the next ones.
 func (p *screenPlay) run() {
 	defer close(p.done)
 	for {
@@ -564,12 +568,12 @@ func (p *screenPlay) run() {
 	}
 }
 
-// next moves on to the following episode, if that is wanted.
+// next moves on to the following title, if that is wanted.
 func (p *screenPlay) next() bool {
 	p.mu.Lock()
 	req, cur := p.req, p.cur
 	p.alone++
-	ok := (req.Autoplay || p.advance) && p.alone <= unattendedMax && cur != nil && cur.item.Kind == "episode" && cur.file.Extra == ""
+	ok := (req.Autoplay || p.advance) && p.alone <= unattendedMax && cur != nil
 	var sub *store.Stream
 	for i := range p.tracks {
 		if p.tracks[i].Index == req.Subtitle {
@@ -581,15 +585,15 @@ func (p *screenPlay) next() bool {
 	if !ok {
 		return false
 	}
-	_, it, err := p.s.St.AdjacentEpisodes(cur.item, p.user)
-	if err != nil || it == nil {
+	it, queue := p.follows(req, cur)
+	if it == nil {
 		return false
 	}
 	files, err := p.s.St.ItemFiles(it.ID)
 	if err != nil || len(files) == 0 {
 		return false
 	}
-	req.ItemID, req.FileID, req.Start, req.Subtitle, req.Audio = it.ID, files[0].ID, 0, -1, nil
+	req.ItemID, req.FileID, req.Start, req.Subtitle, req.Audio, req.Queue = it.ID, files[0].ID, 0, -1, nil, queue
 	if it.UserData != nil { // finishing one clears its position
 		req.Start = it.UserData.Position
 	}
@@ -780,10 +784,7 @@ func (p *screenPlay) open(try screenTry, direct bool, prof *stream.CastProfile) 
 	if hides(r, cur.item) {
 		cur.subtitle, _, _ = strings.Cut(cur.subtitle, " · ")
 	}
-	var next *store.Item
-	if cur.item.Kind == "episode" && cur.file.Extra == "" {
-		_, next, _ = s.St.AdjacentEpisodes(cur.item, u.ID)
-	}
+	next, _ := p.follows(r, cur)
 	subs := p.connection().Subtitles()
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -792,7 +793,6 @@ func (p *screenPlay) open(try screenTry, direct bool, prof *stream.CastProfile) 
 	if subs {
 		p.tracks = s.subtitleStreams(cur.file)
 	}
-	p.reports = nil
 	p.setLocked("starting", r.Start)
 	return cur, nil
 }
@@ -870,8 +870,13 @@ func videoMime(path string) string {
 // progress. proven is called once it has played for a few seconds.
 func (p *screenPlay) playPlan(cur *openedPlan, proven func()) screens.Status {
 	conn := p.connection()
-	start := p.req.Start
-	if err := conn.Load(p.media(cur, conn)); err != nil {
+	start, media := p.req.Start, p.media(cur, conn)
+	// What came in until now is about the title before: a TV that went on by
+	// itself just now mustn't take this one along.
+	p.mu.Lock()
+	p.reports = nil
+	p.mu.Unlock()
+	if err := conn.Load(media); err != nil {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
 		}

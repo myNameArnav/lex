@@ -234,7 +234,7 @@ function bar(first, owner) {
   toggle.classList.add('tvr-toggle');
   const back = btn('back10', 'Back 10 seconds', () => seek(now() - 10));
   const fwd = btn('fwd30', 'Forward 30 seconds', () => seek(now() + 30));
-  const next = btn('next', 'Next episode', () => control('next'));
+  const next = btn('next', 'Next', () => control('next'));
   // One menu for both kinds of track: a phone has no room for two buttons.
   const tracks = btn('cc', '', () => popupMenu(tracks, trackItems()));
   const trackItems = () => {
@@ -264,7 +264,7 @@ function bar(first, owner) {
   const range = h('input', { type: 'range', class: 'tvr-range', min: 0, step: 1, 'aria-label': 'Position' });
   const cur = h('span', { class: 'tvr-time' }), left = h('span', { class: 'tvr-time' });
   const line = h('div', { class: 'tvr-line' }, cur, range, left);
-  // Skip intro, Skip credits, or on to the next episode, while it applies.
+  // Skip intro, Skip credits, or on to the next title, while it applies.
   const skipLabel = h('span');
   const skip = h('button', { type: 'button', class: 'btn tvr-skip', hidden: true, onclick: () => {
     const s = skipNow(p, now());
@@ -372,7 +372,7 @@ function bar(first, owner) {
       stop.setAttribute('aria-label', 'Dismiss');
     }
     // Kept for the last episode, so nothing moves on arriving there.
-    next.hidden = !p.showId;
+    next.hidden = !p.showId && !p.next;
     const subs = p.tracks.length > 0, auds = p.audio.length > 1;
     const what = subs && auds ? 'Audio and subtitles' : auds ? 'Audio' : 'Subtitles';
     tracks.hidden = !subs && !auds;

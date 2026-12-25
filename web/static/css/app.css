@@ -1262,7 +1262,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* The Skip button takes room from the title only, so nothing else moves. */
 .tvr-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .tvr-text { flex: 1; min-width: 0; }
-.tvr-skip { flex: none; }
+.tvr-skip { flex: none; max-width: 50%; }
+.tvr-skip > span:first-child { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tvr-here { flex: none; width: 44px; height: 44px; }
 .tvr-here svg { width: 22px; height: 22px; }
 .tvr-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

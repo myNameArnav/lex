@@ -78,8 +78,9 @@ export const toTv = {
     try {
       const sent = await sendToTV(tv, {
         itemId: this.item.id, fileId: this.file.id, start: at, paused, audio: this.audio, audioLang: audio?.language || this.tracks?.audioLang || '', subtitle: this.subtitle,
-        // The TV knows the order of a show, not of a playlist or a shuffle.
-        autoplay: !this.queue && !!prefs.get('autoplayNext'),
+        // The TV goes on in the order of the show, unless it is told another.
+        queue: this.queue ? this.queue.items.slice(this.queue.pos + 1).map((it) => it.id) : undefined,
+        autoplay: !!prefs.get('autoplayNext'),
       }, { parent: this.root });
       m.sent = sent;
       // Called off before the TV had been told to start. If it is starting

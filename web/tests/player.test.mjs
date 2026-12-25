@@ -1437,6 +1437,24 @@ test('moving to a TV closes the player once the TV plays, and remembers the TV',
   assert.equal(prefValues.lastTv.name, 'Den');
 });
 
+test('a TV gets what is left of a shuffle, and autoplay as it is set', async () => {
+  const { player, tv } = await moving([{ state: 'playing' }], { prefValues: { autoplayNext: true } });
+  player.queue = { items: [{ id: 3 }, { id: 9 }, { id: 4 }, { id: 7 }], pos: 1, label: 'Shuffle' };
+  await player.moveTo(den);
+  assert.deepEqual([...tv.sent[0].queue], [4, 7]);
+  assert.equal(tv.sent[0].autoplay, true);
+});
+
+test('the last of a shuffle leaves nothing to follow; without one the TV decides', async () => {
+  const last = await moving([{ state: 'playing' }]);
+  last.player.queue = { items: [{ id: 3 }], pos: 0, label: 'Shuffle' };
+  await last.player.moveTo(den);
+  assert.deepEqual([...last.tv.sent[0].queue], []);
+  const alone = await moving([{ state: 'playing' }]);
+  await alone.player.moveTo(den);
+  assert.equal(alone.tv.sent[0].queue, undefined);
+});
+
 test('a TV that fails leaves the player as it was', async () => {
   const { player, f, tv, toasts, video, requests, prefValues } = await moving([{ state: 'failed', error: 'Den couldn’t play this' }]);
   await player.moveTo(den);

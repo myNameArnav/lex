@@ -169,3 +169,49 @@ func TestScreenKeepsVolumeAndSpeed(t *testing.T) {
 		t.Errorf("volume %v, speed %v", l.Volume, l.Speed)
 	}
 }
+
+// A shuffle or a playlist goes on in its own order on the TV: at the end, at
+// the credits when those are skipped, and with the remote.
+func TestScreenOwnOrder(t *testing.T) {
+	eachScreen(t, func(r *remoteTest) {
+		for _, id := range r.eps {
+			r.segment(id, "credits", 900, 1000)
+		}
+		movie, _ := r.s.St.Item(r.movie)
+		// The second is gone by the time it would play.
+		queue := `,"queue":[` + itoa(r.eps[0]) + `,99999,` + itoa(r.eps[1]) + `,` + itoa(r.movie) + `]`
+		if v := r.play(r.eps[2], queue+`,"autoplay":true,"autoSkipCredits":true`); v.Next != "S01E01" {
+			r.Errorf("first: next is %q", v.Next)
+		}
+		r.tv.At(901)
+		r.onEpisode(0)
+		r.tv.At(901)
+		if v := r.onEpisode(1); v.Next != movie.Title {
+			r.Errorf("third: next is %q", v.Next)
+		}
+		r.control(`{"action":"next"}`, 200)
+		if v := r.until("the movie", func(v screenPlayView) bool { return v.ItemID == r.movie && v.State == "playing" }); v.Next != "" {
+			r.Errorf("last: next is %q", v.Next)
+		}
+		r.tv.Finish()
+		eventually(r.T, "the end", func() bool { _, on := playingNow(r.T, r.h, r.token); return !on })
+		if n := len(r.tv.Loads()); n != 4 {
+			r.Errorf("%d loads", n)
+		}
+	})
+}
+
+// Without credits to skip, the end of a title leads on. The last of a shuffle
+// doesn't go on in the order of the show.
+func TestScreenOwnOrderEnds(t *testing.T) {
+	r := newRemoteTest(t, "fcast")
+	r.play(r.eps[1], `,"queue":[`+itoa(r.eps[0])+`],"autoplay":true`)
+	r.tv.At(999)
+	r.tv.Finish()
+	if v := r.onEpisode(0); v.Next != "" {
+		t.Errorf("next is %q", v.Next)
+	}
+	r.tv.At(999)
+	r.tv.Finish()
+	eventually(t, "the end", func() bool { _, on := playingNow(t, r.h, r.token); return !on })
+}

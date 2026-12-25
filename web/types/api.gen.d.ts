@@ -1139,6 +1139,7 @@ export interface screenReq {
   hideSpoilers: boolean;
   autoSkipIntro: boolean;
   autoSkipCredits: boolean;
+  queue?: number[];
   replace: boolean;
 }
 
