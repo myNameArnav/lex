@@ -92,6 +92,7 @@ export function start(app, state) {
     render(samePage ? '' : lastDepth > from ? 'forward' : lastDepth < from ? 'back' : '');
   };
   window.onpopstate = null;
+  document.addEventListener('visibilitychange', refresh);
   try { history.replaceState({ ...history.state, pk: 0 }, ''); } catch {}
   const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q');
   if (q) search.value = q;
@@ -110,19 +111,52 @@ function parse() {
   return { parts: path.split('/').filter(Boolean), query: new URLSearchParams(qs || '') };
 }
 
+function loadView(token) {
+  const { parts, query } = parse();
+  if (parts[0] === 'item') return itemView(+parts[1], token, query);
+  if (parts[0] === 'lib') return libView(+parts[1], query);
+  if (parts[0] === 'search') return searchView(query.get('q') || '');
+  return homeView();
+}
+
+// Pages that update themselves, keeping what the viewer chose on them (the
+// version, revealed episodes). The others are loaded again and swapped in.
+/** @type {WeakMap<Element, (current: () => boolean) => Promise<void>>} */
+const refreshers = new WeakMap();
+
+// Coming back from the player app: resume points and watched marks moved on.
+async function refresh() {
+  const view = main.firstElementChild, token = ctxToken;
+  if (document.hidden || !view) return;
+  const current = () => token === ctxToken && main.firstElementChild === view;
+  try {
+    const own = refreshers.get(view);
+    if (own) { await own(current); return; }
+    const next = await loadView(token);
+    if (!current() || next.isEqualNode(view)) return;
+    const y = scrollY;
+    main.replaceChildren(next);
+    centerTab();
+    window.scrollTo(0, y);
+  } catch {} // Keep the page as it was: the connection may still be waking up.
+}
+
+// A show with many seasons opens on one whose tab may be out of sight.
+function centerTab() {
+  const tab = /** @type {HTMLElement | null} */ (main.querySelector('.pk-seg[aria-selected=true]'));
+  const bar = tab?.parentElement;
+  if (bar) bar.scrollLeft = tab.offsetLeft - bar.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2;
+}
+
 // Only history navigation supplies a direction. Initial load, search
 // refinements and retries replace the content in place.
 async function render(dir = '') {
   const token = ++ctxToken;
-  const { parts, query } = parse();
   const restoreY = positions.get(lastDepth) || 0;
   const spin = setTimeout(() => { if (token === ctxToken) clear(main).appendChild(spinner()); }, 150);
   let view;
   try {
-    if (parts[0] === 'item') view = await itemView(+parts[1], token, query);
-    else if (parts[0] === 'lib') view = await libView(+parts[1], query);
-    else if (parts[0] === 'search') view = await searchView(query.get('q') || '');
-    else view = await homeView();
+    view = await loadView(token);
   } catch (e) {
     view = emptyState({ title: 'Couldn’t load this', text: e.message, alert: true, actions: [h('button', { class: 'btn primary', onclick: () => render() }, 'Try again')] });
   }
@@ -131,6 +165,7 @@ async function render(dir = '') {
   const swap = () => {
     if (token !== ctxToken) return;
     main.replaceChildren(view);
+    centerTab();
     window.scrollTo(0, restoreY);
   };
   if (dir) transition(swap, { dir });
@@ -243,9 +278,9 @@ function shuffleButton(it, label) {
 
 async function showView(d, token) {
   const it = d.item;
-  const show = it.kind === 'show' ? it : d.show || it;
-  const seasons = (it.kind === 'show' ? d.children : null) || (d.show ? (await api(`/api/items/${d.show.id}`)).children : []) || [];
-  const list = seasons.filter(Boolean);
+  const detail = it.kind === 'season' && d.show ? await api(`/api/items/${d.show.id}`) : d;
+  const show = detail.item;
+  const list = ((show.kind === 'show' && detail.children) || []).filter(Boolean);
   const want = it.kind === 'season' ? it.id : +(new URLSearchParams(location.hash.split('?')[1] || '').get('season') || 0);
   // The season with the next unwatched episode, else the first.
   let cur = list.find((s) => s.id === want) || list.find((s) => (s.unplayedCount || 0) > 0 && s.season > 0) || list[0];
@@ -254,7 +289,11 @@ async function showView(d, token) {
   const seasonName = (s) => (s.season === 0 ? 'Specials' : `Season ${s.season}`);
   const shuffles = h('div', { class: 'pk-shuffle' });
   let currentEpisodes = [];
+  const revealed = new Set();
   const redraw = () => eps.replaceChildren(...currentEpisodes.map(e => seasonRow(e)));
+  const resume = h('div', { class: 'pk-continue' });
+  const setResume = (d) => resume.replaceChildren(...[continueLink(d)].filter(Boolean));
+  setResume(detail);
   const load = async (s) => {
     if (token !== ctxToken) return;
     cur = s;
@@ -265,6 +304,7 @@ async function showView(d, token) {
       list.length > 1 && s.childCount > 1 ? shuffleButton(s, `Shuffle ${seasonName(s)}`) : null,
     ].filter(Boolean));
     currentEpisodes = [];
+    revealed.clear();
     eps.replaceChildren(spinner());
     let children;
     try { children = (await api(`/api/items/${s.id}/children`)).filter(Boolean); }
@@ -279,17 +319,18 @@ async function showView(d, token) {
     currentEpisodes = children;
     redraw();
   };
-  function seasonRow(e, revealed = false) {
-    if (protectedEpisode(e) && !revealed) {
+  function seasonRow(e) {
+    if (protectedEpisode(e) && !revealed.has(e.id)) {
       const box = h('div', { class: 'pk-protected' }, row({ ...e, showTitle: '' }, { wide: true }),
         revealButton(fmtEpisode(e), () => {
-          const next = seasonRow(e, true);
+          revealed.add(e.id);
+          const next = seasonRow(e);
           box.replaceWith(next);
           next.focus({ preventScroll: true });
         }));
       return box;
     }
-    const r = row({ ...e, showTitle: '' }, { wide: true, revealed });
+    const r = row({ ...e, showTitle: '' }, { wide: true, revealed: revealed.has(e.id) });
     r.querySelector('.pk-row-title').textContent = `${e.episode}. ${e.title}`;
     r.querySelector('.pk-row-sub')?.remove();
     return r;
@@ -297,10 +338,29 @@ async function showView(d, token) {
   for (const s of list) tabs.append(h('button', { class: 'pk-seg', role: 'tab', type: 'button', 'data-id': s.id, onclick: () => load(s) }, seasonName(s)));
   // The list must have its full height before Back restores scroll.
   if (cur) await load(cur);
-  return h('div', null,
+  const view = h('div', null,
     h('div', { class: 'pk-head' }, backLink('#/pocket'), h('h1', null, show.title)),
     show.overview ? h('p', { class: 'pk-overview' }, show.overview) : null,
-    list.length > 1 ? tabs : null, shuffles, eps);
+    resume, list.length > 1 ? tabs : null, shuffles, eps);
+  refreshers.set(view, async (current) => {
+    const s = cur;
+    const [fresh, children] = await Promise.all([api(`/api/items/${show.id}`), s ? api(`/api/items/${s.id}/children`) : []]);
+    if (!current()) return;
+    setResume(fresh);
+    if (cur !== s) return; // another season was opened meanwhile
+    currentEpisodes = children.filter(Boolean);
+    redraw();
+  });
+  return view;
+}
+
+// The way back into a show: the page of the episode the viewer is on.
+function continueLink({ item: show, nextEpisode: next }) {
+  if (!next) return null;
+  const left = show.unplayedCount || 0;
+  const started = left < show.childCount || next.userData?.position > 0;
+  const label = !left && show.childCount > 0 ? 'Watch again from' : started ? 'Continue' : 'Start';
+  return h('a', { class: 'btn primary lg pk-go', href: `#/pocket/item/${next.id}` }, h('span', { html: icons.play }), ` ${label} ${fmtEpisode(next)}`);
 }
 
 // ---------- play ----------
@@ -331,7 +391,8 @@ function playView(d, shuffle = null) {
   const head = h('div', { class: 'pk-hero' });
   const details = h('div');
   // Redraw metadata alone so Reveal keeps the selected file and resume point.
-  function metadata(revealed = false) {
+  let revealed = false;
+  function metadata() {
     const hidden = !revealed && protectedEpisode(it);
     const title = it.kind === 'episode' && d.show ? d.show.title : hidden ? fmtEpisode(it) : it.title;
     const sub = hidden ? fmtEpisode(it) : it.kind === 'episode' ? `${fmtEpisode(it)} · ${it.title}` : [it.year, it.runtime ? `${it.runtime} min` : ''].filter(Boolean).join(' · ');
@@ -339,20 +400,20 @@ function playView(d, shuffle = null) {
     if (!hidden) head.append(h('img', { class: 'pk-hero-img', src: img(it, it.kind === 'episode' ? 'thumb' : 'backdrop', 640), alt: '', onerror: e => e.target.remove() }));
     head.append(h('div', { class: 'pk-hero-text' }, backLink(back), h('h1', null, title), sub ? h('div', { class: 'pk-row-sub' }, sub) : null));
     details.replaceChildren();
-    if (hidden) details.append(revealButton(fmtEpisode(it), () => metadata(true), 'btn'));
+    if (hidden) details.append(revealButton(fmtEpisode(it), () => { revealed = true; metadata(); }, 'btn'));
     else if (it.overview) details.append(h('p', { class: 'pk-overview' }, it.overview));
   }
   metadata();
   if (!files.length) return h('div', null, head, details, emptyState({ title: 'No file', text: 'This title has no playable file.', level: 'h2' }));
 
   let file = files[0];
-  const ud = it.userData;
-  const resumeAt = ud?.position > 30 ? ud.position : 0;
+  const resumePoint = () => (it.userData?.position > 30 ? it.userData.position : 0);
+  let resumeAt = resumePoint();
   // Only Android's Play can start the player at a time (playIntent); a
   // shared or copied link starts at 0:00, so elsewhere the note says where
   // the viewer stopped instead of offering Resume.
-  const canResume = platform === 'android' && resumeAt > 0;
-  let fromStart = !canResume;
+  const canResume = () => platform === 'android' && resumeAt > 0;
+  let fromStart = !canResume();
   // Share a prefetch with taps on the same version. A completed request
   // must leave the pending map so expiry and failed requests can retry.
   const links = new Map(), pending = new Map();
@@ -414,7 +475,7 @@ function playView(d, shuffle = null) {
       out.push(field('Version', sel, 'pk-file'));
     }
     out.push(h('div', { class: 'pk-file' }, fileSummary(file)));
-    if (canResume) {
+    if (canResume()) {
       const opt = (v, label) => h('button', { type: 'button', class: 'pk-seg' + (fromStart === v ? ' on' : ''), 'aria-pressed': String(fromStart === v), onclick: () => { fromStart = v; build(); } }, label);
       out.push(h('div', { class: 'pk-segs' }, opt(false, `Resume ${fmtTime(resumeAt)}`), opt(true, 'From start')));
     }
@@ -434,7 +495,7 @@ function playView(d, shuffle = null) {
     Promise.resolve(getLink(file.id)).catch(() => {});
   };
 
-  let played = !!ud?.played;
+  let played = !!it.userData?.played;
   const watchedBtn = h('button', { class: 'btn', type: 'button' });
   const setWatchedLabel = () => watchedBtn.replaceChildren(h('span', { html: icons.check }), played ? ' Watched' : ' Mark watched');
   setWatchedLabel();
@@ -442,7 +503,7 @@ function playView(d, shuffle = null) {
     try {
       await api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } });
       played = !played;
-      it.userData = { ...ud, played };
+      it.userData = { ...it.userData, played };
       setWatchedLabel();
       if (it.kind === 'episode') metadata();
       toast(played ? 'Marked watched' : 'Marked unwatched');
@@ -462,7 +523,23 @@ function playView(d, shuffle = null) {
     d.prev ? h('a', { class: 'btn ghost', href: `#/pocket/item/${d.prev.id}` }, h('span', { html: icons.chevL }), ` E${d.prev.episode}`) : h('span'),
     d.next ? h('a', { class: 'btn ghost', href: `#/pocket/item/${d.next.id}` }, `E${d.next.episode} `, h('span', { html: icons.chevR })) : h('span')) : null;
   const body = h('div', { class: 'pk-play' }, fields, playBtn, note, actions, nav, details);
-  return h('div', null, head, body);
+  const view = h('div', null, head, body);
+  refreshers.set(view, async (current) => {
+    const { userData } = (await api(`/api/items/${it.id}`)).item;
+    if (!current()) return;
+    it.userData = userData;
+    if (played !== !!userData?.played) {
+      played = !played;
+      setWatchedLabel();
+      if (it.kind === 'episode') metadata();
+    }
+    if (resumeAt === resumePoint()) return;
+    // Offer the new point even if the last play was from the start.
+    resumeAt = resumePoint();
+    fromStart = !canResume();
+    build();
+  });
+  return view;
 }
 
 function field(label, control, id) {
