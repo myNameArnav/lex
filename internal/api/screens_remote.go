@@ -16,8 +16,8 @@ import (
 // rules are the browser player's (player/skip-segments.js, up-next.js).
 
 // screenSkipCheck is how often the position is compared with the intro and
-// the credits, for skipping them automatically.
-const screenSkipCheck = time.Second
+// the credits, for skipping them automatically. A variable for the tests.
+var screenSkipCheck = time.Second
 
 var errStarting = errors.New("still starting on the TV")
 
