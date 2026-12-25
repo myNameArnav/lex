@@ -82,6 +82,7 @@ func (s *Server) tvGuide(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	from, to, ranged := guideRange(r, now)
 	u := userOf(r)
+	s.TV.RefreshGuides()
 	out := []channelView{}
 	for _, ch := range chs {
 		if ok, err := s.canWatch(u, ch); err != nil {

@@ -88,6 +88,7 @@ func (s *Server) tuneStream(w http.ResponseWriter, ch tv.Channel, now time.Time)
 		"url":  "/api/tv/" + ch.ID + "/stream",
 		"logo": logoSrc(ch.Stream.Logo),
 	}}
+	s.TV.RefreshGuides()
 	// Now is the guide's program airing now (none in a gap of the guide);
 	// next is the one after.
 	for _, p := range s.TV.StreamPrograms(ch, now, now.Add(12*time.Hour)) {

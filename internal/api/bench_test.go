@@ -307,3 +307,42 @@ func BenchmarkLibraryStats(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkLiveTVGuide: the guide of a lineup of internet channels, whose
+// cost must grow with the channels, not their square.
+func BenchmarkLiveTVGuide(b *testing.B) {
+	for _, n := range []int{50, 500, 2000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			s, h := cacheServer(b)
+			u, err := s.St.CreateUser("viewer", "test-password-123", false)
+			if err != nil {
+				b.Fatal(err)
+			}
+			token, err := s.St.CreateToken(u.ID, "", "")
+			if err != nil {
+				b.Fatal(err)
+			}
+			if _, err := s.St.UpdateConfig(func(c *store.Config) error {
+				c.LiveTV = true
+				for i := range n {
+					id := fmt.Sprint(i)
+					c.TVStreams = append(c.TVStreams, store.TVStream{ID: id, Name: "Channel " + id, GuideID: "g" + id,
+						URL: "http://tv.test/" + id + ".m3u8", Logo: "http://tv.test/" + id + ".png"})
+				}
+				return nil
+			}); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				r := httptest.NewRequest("GET", "http://lex.test/api/tv", nil)
+				r.AddCookie(&http.Cookie{Name: "lex_token", Value: token})
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if w.Code != 200 {
+					b.Fatalf("%d %s", w.Code, w.Body)
+				}
+			}
+		})
+	}
+}
