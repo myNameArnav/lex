@@ -206,6 +206,9 @@ func TestScreenAudioLabel(t *testing.T) {
 	label("AC3 2ch eng", "AC3 stereo (copy)")
 	r.control(`{"action":"audio","value":3}`, 200)
 	label("AAC 2ch fra", "AAC stereo (copy)")
+	// The label can change before the TV does, whose switch would then undo
+	// the choice below.
+	eventually(t, "French on the TV", func() bool { return r.tv.Audio() == 1 })
 	r.tv.PickAudio(0) // with the TV's own remote
 	label("AC3 2ch eng", "AC3 stereo (copy)")
 	r.whole(1)
