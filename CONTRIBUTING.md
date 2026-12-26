@@ -25,7 +25,7 @@ then flags the UI code that reads a field the server no longer sends.
 ## Before opening a pull request
 
 ```sh
-go test -race ./...
+scripts/test.sh
 go vet ./...
 node --experimental-vm-modules --test web/tests/*.test.mjs
 bun check -p web/tsconfig.json && bun check -p web/tsconfig.worker.json
@@ -33,6 +33,11 @@ python3 scripts/check-publication.py
 ```
 
 CI runs these plus secret and vulnerability scans on every pull request.
+
+`scripts/test.sh` is `go test -race ./...` with the flags CI uses, which leave
+SQLite and the image libraries out of the race detector. It waits while another
+run is going on the same machine, and takes the same arguments as `go test`:
+`scripts/test.sh ./internal/api -run TestScreen`.
 
 Tests that run the real FFmpeg skip when it isn't installed. They call
 `fftest.Need(t)` and their names end in `_FFmpeg`. CI installs FFmpeg and sets
