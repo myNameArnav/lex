@@ -296,13 +296,14 @@ class MainActivity : Activity() {
     }
 
     /** Fills a page's empty space: waiting, nothing there, or an error with another try. */
-    private fun note(into: LinearLayout, text: String, retry: (() -> Unit)?) {
+    private fun note(into: LinearLayout, text: String, more: View? = null, retry: (() -> Unit)? = null) {
         into.removeAllViews()
+        val side = if (into.paddingStart > 0) 0 else dp(SIDE)
         val words = if (text.isEmpty()) ProgressBar(this).apply { indeterminateTintList = getColorStateList(R.color.quiet) } else body(text, 18f)
-        into.addView(words, LinearLayout.LayoutParams(if (text.isEmpty()) dp(40) else dp(620), WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(48), 0, 0) })
+        into.addView(words, LinearLayout.LayoutParams(if (text.isEmpty()) dp(40) else dp(620), WRAP_CONTENT).apply { setMargins(side, dp(48), 0, 0) })
         if (retry == null) return
-        val again = button("Try again") { note(into, "", null); retry() }
-        into.addView(again, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(20), 0, 0) })
+        val again = button("Try again") { note(into, ""); retry() }
+        into.addView(if (more == null) line(12, again) else line(12, again, more), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(side, dp(20), 0, 0) })
         if (into.rootView.findFocus() == null) again.requestFocus()
     }
 
@@ -422,7 +423,7 @@ class MainActivity : Activity() {
         val content = column()
         shelves.list.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val rows = LinkedHashMap<String, HorizontalGridView>()
-        note(content, "", null)
+        note(content, "")
         shelves.list.addView(content)
         // Back goes to the top first, and only leaves from there.
         s.back = back@{
@@ -473,7 +474,7 @@ class MainActivity : Activity() {
             } else if (fresh || held || view.findFocus() == null) shelves.list.getChildAt(1).requestFocus()
         }
         s.refresh = {
-            Lex.get("/api/home", { if (rows.isEmpty()) note(content, it) { s.refresh() } else Toast.makeText(this, it, Toast.LENGTH_LONG).show() }, ::fill)
+            Lex.get("/api/home", { if (rows.isEmpty()) note(content, it, button("Other server") { Lex.signOut(false); start("") }) { s.refresh() } else Toast.makeText(this, it, Toast.LENGTH_LONG).show() }, ::fill)
         }
         s.refresh()
     }
@@ -521,7 +522,7 @@ class MainActivity : Activity() {
         fun load(from: Int, count: Int, focus: Boolean, keep: Boolean = false) {
             val t = ++turn
             loading = true
-            if (from == 0 && cards.items.isEmpty()) note(empty, "", null)
+            if (from == 0 && cards.items.isEmpty()) note(empty, "")
             Lex.get("/api/items?library=${l.getLong("id")}&sort=$sort&filter=$filter&limit=$count&offset=$from", {
                 if (t != turn) return@get
                 loading = false
@@ -535,7 +536,7 @@ class MainActivity : Activity() {
                 if (rest.isEmpty()) more = got.size == count
                 cards.submit(if (from == 0) got + rest else cards.items + got)
                 empty.removeAllViews()
-                if (cards.items.isEmpty()) note(empty, if (filter.isEmpty()) "Nothing here yet." else "You’ve watched everything here.", null)
+                if (cards.items.isEmpty()) note(empty, if (filter.isEmpty()) "Nothing here yet." else "You’ve watched everything here.")
                 head.text = l.text("name")
                 if (focus && top(s)) grid.requestFocus()
             }
@@ -672,7 +673,7 @@ class MainActivity : Activity() {
         view.addView(shelves)
         val head = column().apply { setPadding(dp(SIDE), dp(56), 0, 0) }
         shelves.list.addView(head)
-        note(head, "", null)
+        note(head, "")
         var buttons: LinearLayout? = null
         var seasons: Picks? = null
         var picked = season
