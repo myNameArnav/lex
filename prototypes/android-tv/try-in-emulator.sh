@@ -121,6 +121,12 @@ key BACK; sleep 3; shot 25-home-resume
 list '' | jq -e '.items[]|select(.title|contains("Direct")).userData.position>=32' >/dev/null || bad 'no resume point'
 play "$(id 'Hevc Clip' '')"; sleep 4; keep 26-hevc
 get '/api/items?limit=20&kind=episode' | jq -c '.items[]|[.title,.userData]'
+# Someone who presses anything. This may sign out, so it signs in again after.
+adb logcat -b crash -c
+adb shell monkey -p lex.prototype.tv --pct-touch 0 --pct-motion 0 --pct-trackball 0 --pct-appswitch 0 --pct-anyevent 0 --pct-rotation 0 --pct-pinchzoom 0 --pct-flip 0 --pct-nav 55 --pct-majornav 30 --pct-syskeys 15 --throttle 50 -s 7 2500 >out/monkey.log 2>&1 || bad 'random keys'
+grep -E 'CRASH|NOT RESPONDING' out/monkey.log && bad 'random keys broke it'
+adb logcat -b crash -d >out/crash.log; grep -q 'Process: lex' out/crash.log && bad 'crashed'
+play "$(id 'Direct Clip' '')" --ei from 5; sleep 2; key BACK; sleep 1; key BACK; sleep 1
 # The server goes away.
 adb shell am start -S -n $A >/dev/null; logged 'home: [1-9]' 20; sleep 3
 kill "$LEXPID"; sleep 1
