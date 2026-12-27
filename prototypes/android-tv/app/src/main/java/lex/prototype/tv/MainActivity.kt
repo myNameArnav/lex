@@ -72,11 +72,11 @@ class MainActivity : Activity() {
     class Attempt(val title: String, val mode: String) {
         var source = ""; var plan = ""; var reasons = ""
         var video = ""; var audio = ""; var videoDecoder = "none"; var audioDecoder = "none (passthrough?)"
-        var firstFrameMs = -1L; var dropped = 0; var rebuffers = 0; var state = "planning"; var error = ""
+        var firstFrameMs = -1L; var dropped = 0; var rendered = 0; var rebuffers = 0; var state = "planning"; var error = ""
         override fun toString() = listOf(
             "$title [$mode] -> $state", "file: $source", "plan: $plan", "why: ${reasons.ifEmpty { "-" }}",
             "video: $video via $videoDecoder", "audio: $audio via $audioDecoder",
-            "first frame: ${if (firstFrameMs < 0) "-" else "$firstFrameMs ms"}, dropped: $dropped, rebuffers: $rebuffers",
+            "first frame: ${if (firstFrameMs < 0) "-" else "$firstFrameMs ms"}, dropped: $dropped of ${dropped + rendered}, rebuffers: $rebuffers",
         ).joinToString("\n") + if (error.isEmpty()) "" else "\nERROR: $error"
     }
 
@@ -340,7 +340,6 @@ class MainActivity : Activity() {
             override fun onAudioDecoderInitialized(e: AnalyticsListener.EventTime, decoderName: String, at: Long, took: Long) { a.audioDecoder = decoderName; show() }
             override fun onVideoInputFormatChanged(e: AnalyticsListener.EventTime, format: Format, reuse: DecoderReuseEvaluation?) { a.video = "${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height}"; show() }
             override fun onAudioInputFormatChanged(e: AnalyticsListener.EventTime, format: Format, reuse: DecoderReuseEvaluation?) { a.audio = "${format.sampleMimeType} ${format.channelCount}ch"; show() }
-            override fun onDroppedVideoFrames(e: AnalyticsListener.EventTime, count: Int, ms: Long) { a.dropped += count; show() }
             override fun onRenderedFirstFrame(e: AnalyticsListener.EventTime, output: Any, at: Long) {
                 if (a.firstFrameMs < 0) { a.firstFrameMs = SystemClock.elapsedRealtime() - began; log() }
             }
@@ -366,6 +365,7 @@ class MainActivity : Activity() {
         val beat = object : Runnable {
             override fun run() {
                 if (player !== p) return
+                count(p, a); log()
                 val body = JSONObject().put("sessionId", sid).put("fileId", fileId(plan)).put("method", plan.getString("method"))
                     .put("position", p.currentPosition / 1000.0).put("paused", !p.isPlaying)
                 api("POST", "/api/playback/progress", body, fail = { })
@@ -382,12 +382,21 @@ class MainActivity : Activity() {
         show()
     }
 
+    // From the decoder itself: ExoPlayer's callback only reports drops 50 at a time.
+    private fun count(p: ExoPlayer, a: Attempt) {
+        val c = p.videoDecoderCounters ?: return
+        c.ensureUpdated()
+        a.dropped = c.droppedBufferCount
+        a.rendered = c.renderedOutputBufferCount
+    }
+
     private var closing: ((Double) -> Unit)? = null
 
     private fun fileId(plan: JSONObject) = Regex("/api/files/(\\d+)/").find(plan.getString("url"))?.groupValues?.get(1)?.toLong() ?: 0
 
     private fun stopPlayer() {
         val p = player ?: return
+        attempt?.let { count(p, it) }
         player = null
         closing?.invoke(p.currentPosition / 1000.0)
         closing = null
