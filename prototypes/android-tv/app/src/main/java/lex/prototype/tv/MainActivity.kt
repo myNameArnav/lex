@@ -318,10 +318,6 @@ class MainActivity : Activity() {
             col.addView(title(head), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (typing) 8 else 14) })
             col.addView(body(help), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2); bottomMargin = dp(if (typing) 0 else 8) })
         }
-        fun spoken(box: EditText, ask: String, said: (String) -> Unit) = line(0, box).apply {
-            (box.layoutParams as LinearLayout.LayoutParams).apply { width = 0; weight = 1f }
-            mic(ask) { said(it); box.setSelection(box.text.length); box.requestFocus() }?.let { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) }) }
-        }
         fun add(v: View) = col.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
 
         lateinit var servers: () -> Unit
@@ -357,8 +353,7 @@ class MainActivity : Activity() {
                 pass.setSelection(pass.text.length)
                 show.text = if (on) "Hide password" else "Show password"
             }
-            add(spoken(name, "Say your name") { name.setText(it) })
-            listOf(pass, wrong).forEach(::add)
+            listOf(name, pass, wrong).forEach(::add)
             col.addView(line(12, go, show, button("Other server") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
             name.requestFocus()
         }
@@ -367,8 +362,7 @@ class MainActivity : Activity() {
             s.back = { servers(); true }
             lateinit var at: EditText
             at = field("Address", false, EditorInfo.IME_ACTION_DONE, true) { if (at.text.isNotBlank()) account(at.text.toString()) }
-            // "one ninety two dot one..." comes out as numbers with stray spaces.
-            add(spoken(at, "Say the address") { at.setText(it.lowercase().replace(" dot ", ".").replace(" point ", ".").replace(" ", "")) })
+            add(at)
             col.addView(line(12, button("Continue") { if (at.text.isNotBlank()) account(at.text.toString()) }, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
             // Most likely it is on the same network as the TV.
             at.setText(Lex.nearby())
