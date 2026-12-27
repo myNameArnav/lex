@@ -73,7 +73,16 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Lex.load(this)
-        root = FrameLayout(this)
+        root = object : FrameLayout(this) {
+            // Left and right stay in their row. At its end, Android would look for something further up or down.
+            override fun focusSearch(from: View?, way: Int): View? {
+                val to = super.focusSearch(from, way)
+                if (from == null || to == null || (way != View.FOCUS_LEFT && way != View.FOCUS_RIGHT)) return to
+                val a = IntArray(2).also(from::getLocationInWindow)[1]
+                val b = IntArray(2).also(to::getLocationInWindow)[1]
+                return if (a < b + to.height && b < a + from.height) to else from
+            }
+        }
         busy = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(150, 0, 0, 0))
             addView(ProgressBar(this@MainActivity).apply { indeterminateTintList = getColorStateList(R.color.text) }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
