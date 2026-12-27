@@ -263,7 +263,7 @@ class MainActivity : Activity() {
             val at = data?.optDouble("position", 0.0) ?: 0.0
             add(if (at > 0) "Resume" else "Play", R.drawable.play) { play(id) }
             if (at > 0) add("From the start") { play(id, 0.0) }
-            add(if (kind == "episode") "About this episode" else "About this film") { detail(id) }
+            add(if (kind == "episode") "About this episode" else "About this movie") { detail(id) }
             val show = i.optLong("showId")
             if (show > 0 && screens.none { it.item == show }) add("All episodes") { detail(show, i.optInt("season"), episode = id) }
             val seen = data?.optBoolean("played") == true
@@ -332,15 +332,18 @@ class MainActivity : Activity() {
             lateinit var name: EditText
             lateinit var pass: EditText
             lateinit var go: TextView
+            var sending = false
             fun send() {
-                if (!go.isEnabled) return
-                go.isEnabled = false
+                if (sending) return
+                sending = true
+                wrong.visibility = View.GONE
                 go.text = "Signing in…"
                 Lex.signIn(server, name.text.toString(), pass.text.toString(), {
-                    go.isEnabled = true
+                    sending = false
                     go.text = "Sign in"
-                    wrong.text = it
+                    wrong.text = if (it.startsWith("Invalid username")) "That name and password don’t go together." else it
                     wrong.visibility = View.VISIBLE
+                    if (go.isFocused) pass.requestFocus()
                 }) { start(server) }
             }
             name = field("Name", false, EditorInfo.IME_ACTION_NEXT) {}
@@ -561,8 +564,8 @@ class MainActivity : Activity() {
         val shelves = Shelves(this)
         view.addView(shelves)
         lateinit var found: () -> Unit
-        val box = field("Film, show or episode", false, EditorInfo.IME_ACTION_SEARCH) { found() }
-        val speak = mic("Say a film, show or episode") { box.setText(it); found() }
+        val box = field("Movie, show or episode", false, EditorInfo.IME_ACTION_SEARCH) { found() }
+        val speak = mic("Say a movie, show or episode") { box.setText(it); found() }
         shelves.list.addView(LinearLayout(this).apply {
             setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8))
             gravity = Gravity.CENTER_VERTICAL
@@ -582,7 +585,7 @@ class MainActivity : Activity() {
             if (q.isEmpty()) return tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
             Lex.get("/api/search?q=${Lex.encode(q)}", { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
                 if (t != turn) return@get
-                val all = listOf("movies" to "Films", "shows" to "Shows", "episodes" to "Episodes").filter { r.optJSONArray(it.first).objects().isNotEmpty() }
+                val all = listOf("movies" to "Movies", "shows" to "Shows", "episodes" to "Episodes").filter { r.optJSONArray(it.first).objects().isNotEmpty() }
                 if (again && rows.isNotEmpty() && all.map { it.first } == rows.keys.toList()) {
                     for ((key, _) in all) rows[key]?.update(r.optJSONArray(key).objects())
                     return@get
