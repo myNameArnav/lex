@@ -203,12 +203,13 @@ object Session : Host {
         val n = now ?: return
         if (n.upNext == null || advancing) return
         advancing = true
+        say("Starting the next episode…")
         if (byItself) {
-            say("Starting the next episode…")
             // First tell Lex that this one is over, then ask for the next.
             finish(n)
         }
         play(n.nextId, null, byItself) {
+            say(null)
             Toast.makeText(App.running, it, Toast.LENGTH_LONG).show()
             // At its end there is nothing left to show.
             if (byItself) playback.stop()

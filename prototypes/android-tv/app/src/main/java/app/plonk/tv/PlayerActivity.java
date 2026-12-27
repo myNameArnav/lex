@@ -61,7 +61,7 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   private LookCard lookCard;
   private View next, question, timing, panel, header, error, cover, buffering, info;
   private ImageView flash;
-  private TextView audio, subtitle, more, skip, offer;
+  private TextView audio, subtitle, more, skip, offer, nextEpisode;
   private View menuFrom;
   /** Where the arrow keys have got to, or -1. */
   private long target = -1;
@@ -113,6 +113,8 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
     restyle();
     skip = findViewById(R.id.skip);
     offer = findViewById(R.id.offer);
+    nextEpisode = findViewById(R.id.next_episode);
+    nextEpisode.setOnClickListener(v -> playback.skip(1));
     skip.setOnClickListener(v -> skipChapter());
     audio.setOnClickListener(v -> openTracks(MediaTrackType.Audio, v));
     subtitle.setOnClickListener(v -> openTracks(MediaTrackType.Subtitle, v));
@@ -235,6 +237,8 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   }
 
   @Override public void onMediaItemTransition(androidx.media3.common.MediaItem item, int reason) {
+    // Subtitles were added to what is playing. The picture can stay.
+    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && cover.getVisibility() == View.GONE && playback.current() == artFor) return;
     cover.animate().cancel();
     cover.setAlpha(1);
     cover.setVisibility(View.VISIBLE);
@@ -280,12 +284,20 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
     times();
   }
 
-  /** Up and down go from the timeline to the first button there is. */
+  /** Down goes from the timeline to the first button there is. */
   private void focusOrder() {
-    int next = R.id.timeline;
-    for (View v : new View[] {more, subtitle, audio, skip}) if (v.getVisibility() == View.VISIBLE) next = v.getId();
-    timeline.setNextFocusDownId(next);
-    timeline.setNextFocusUpId(next);
+    // Not next to the button that skips an intro, which is easy to mistake for it.
+    boolean show = playback.host.next() != null && skip.getVisibility() != View.VISIBLE;
+    if (!show && nextEpisode.isFocused()) timeline.requestFocus();
+    nextEpisode.setVisibility(show ? View.VISIBLE : View.GONE);
+    int first = R.id.timeline;
+    for (View v : new View[] {nextEpisode, more, subtitle, audio, skip}) if (v.getVisibility() == View.VISIBLE) first = v.getId();
+    timeline.setNextFocusDownId(first);
+    timeline.setNextFocusUpId(R.id.timeline);
+    for (View v : new View[] {nextEpisode, more, subtitle, audio, skip}) {
+      v.setNextFocusUpId(R.id.timeline);
+      v.setNextFocusDownId(v.getId());
+    }
   }
 
   private boolean music() { return playback.choices(MediaTrackType.Video).isEmpty() && !playback.choices(MediaTrackType.Audio).isEmpty(); }
@@ -575,7 +587,7 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   private void trackButton(TextView button, int name, int type, int atLeast) {
     List<Playback.Choice> tracks = playback.choices(type);
     List<Host.Extra> extras = playback.host.extras(type);
-    String value = getString(R.string.off);
+    String value = getString(type == MediaTrackType.Subtitle ? R.string.subtitles_off : R.string.off);
     for (int i = 0; i < tracks.size(); i++) if (tracks.get(i).selected() && tracks.get(i).supported()) value = TrackNames.title(this, tracks.get(i).format(), i);
     if (type == MediaTrackType.Audio && playback.host.converted()) for (Host.Extra x : extras) if (x.selected()) value = x.title();
     text(button.getId(), value);

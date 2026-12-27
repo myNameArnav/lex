@@ -9,11 +9,13 @@ import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewOutlineProvider
+import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -53,6 +55,23 @@ fun Context.line(gap: Int, vararg views: View) = LinearLayout(this).apply {
     views.forEach { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(gap) }) }
 }
 
+/** Buttons of which one is chosen. Whoever comes from elsewhere lands on that one. */
+class Picks(c: Context) : LinearLayout(c) {
+    var chosen: View? = null
+
+    init {
+        gravity = Gravity.CENTER_VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
+
+    override fun addFocusables(views: ArrayList<View>, direction: Int, mode: Int) {
+        val c = chosen
+        if (hasFocus() || c == null || descendantFocusability == FOCUS_BLOCK_DESCENDANTS) super.addFocusables(views, direction, mode)
+        else c.addFocusables(views, direction, mode)
+    }
+}
+
 fun View.below(top: Int): View { (layoutParams as ViewGroup.MarginLayoutParams).topMargin = context.dp(top); return this }
 
 fun Context.field(hint: String, secret: Boolean, action: Int, done: () -> Unit) = EditText(this).apply {
@@ -68,7 +87,15 @@ fun Context.field(hint: String, secret: Boolean, action: Int, done: () -> Unit) 
     fun box(on: Boolean) = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(28, 31, 38)); setStroke(dp(2), context.getColor(if (on) R.color.brand else R.color.control)) }
     background = box(false)
     setOnFocusChangeListener { _, on -> background = box(on) }
-    setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_DONE || a == EditorInfo.IME_ACTION_SEARCH) done(); false }
+    setOnEditorActionListener { v, a, e ->
+        // A keyboard's Enter counts too. It must not reach whatever gets focus next.
+        val enter = a == EditorInfo.IME_NULL && e != null && action != EditorInfo.IME_ACTION_NEXT
+        if (a == EditorInfo.IME_ACTION_DONE || a == EditorInfo.IME_ACTION_SEARCH || enter) {
+            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0)
+            done()
+            true
+        } else false
+    }
 }
 
 /** Shelves under each other. The one with focus comes fully into view, with its title. */
@@ -110,9 +137,10 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
     private val picture = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val stand = c.title("", 15f).apply { gravity = Gravity.CENTER; setPadding(c.dp(10), 0, c.dp(10), 0); maxLines = 4 }
     private val badge = c.title("", 12f).apply { setTextColor(c.getColor(R.color.ground)); gravity = Gravity.CENTER; setPadding(c.dp(7), c.dp(2), c.dp(7), c.dp(2)); background = GradientDrawable().apply { cornerRadius = c.dp(9).toFloat(); setColor(c.getColor(R.color.brand)) } }
-    private val track = View(c).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)) }
-    private val bar = View(c).apply { setBackgroundColor(c.getColor(R.color.brand)); pivotX = 0f }
-    private val name = c.title("", 14f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; alpha = 0.85f }
+    private fun pill(color: Int) = GradientDrawable().apply { cornerRadius = context.dp(2).toFloat(); setColor(color) }
+    private val track = View(c).apply { background = pill(Color.argb(170, 60, 62, 68)) }
+    private val bar = View(c).apply { background = pill(c.getColor(R.color.brand)); pivotX = 0f }
+    private val name = c.title("", 14f).apply { isSingleLine = true; marqueeRepeatLimit = -1; ellipsize = TextUtils.TruncateAt.END; alpha = 0.85f }
     private val about = c.body("", 13f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
 
     init {
@@ -125,8 +153,8 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
         frame.addView(stand, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(picture, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, c.dp(7), c.dp(7), 0) })
-        frame.addView(track, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM))
-        frame.addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM))
+        frame.addView(track, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM).apply { setMargins(c.dp(9), 0, c.dp(9), c.dp(9)) })
+        frame.addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM).apply { setMargins(c.dp(9), 0, c.dp(9), c.dp(9)) })
         addView(frame, LayoutParams(w, h))
         addView(name, LayoutParams(w, WRAP_CONTENT).apply { topMargin = c.dp(8) })
         addView(about, LayoutParams(w, WRAP_CONTENT))
@@ -134,6 +162,9 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
         setOnFocusChangeListener { _, on ->
             frame.foreground = if (on) ring else null
             name.alpha = if (on) 1f else 0.85f
+            // A title that doesn't fit moves past.
+            name.ellipsize = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
+            name.isSelected = on
             animate().scaleX(if (on) 1.07f else 1f).scaleY(if (on) 1.07f else 1f).setDuration(130)
         }
     }
@@ -177,7 +208,7 @@ fun minutes(s: Double): String {
     return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
 }
 
-class Cards(private val wide: Boolean, private val inShow: Boolean, private val open: (JSONObject) -> Unit) : RecyclerView.Adapter<Cards.Holder>() {
+class Cards(private val wide: Boolean, private val inShow: Boolean, private val play: (JSONObject) -> Unit, private val open: (JSONObject) -> Unit) : RecyclerView.Adapter<Cards.Holder>() {
     class Holder(val card: Card) : RecyclerView.ViewHolder(card)
     var items: List<JSONObject> = emptyList(); private set
 
@@ -196,6 +227,13 @@ class Cards(private val wide: Boolean, private val inShow: Boolean, private val 
     override fun getItemId(p: Int) = items[p].getLong("id")
     override fun onCreateViewHolder(parent: ViewGroup, type: Int) = Holder(Card(parent.context, wide)).also { h ->
         h.card.setOnClickListener { items.getOrNull(h.bindingAdapterPosition)?.let(open) }
+        // The remote's Play button goes on right from the list.
+        h.card.setOnKeyListener { _, key, e ->
+            val i = items.getOrNull(h.bindingAdapterPosition)
+            if ((key != KeyEvent.KEYCODE_MEDIA_PLAY && key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) || i == null) return@setOnKeyListener false
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) if (i.text("kind") == "show") open(i) else play(i)
+            true
+        }
     }
     override fun onBindViewHolder(h: Holder, p: Int) = h.card.fill(items[p], inShow)
     override fun onViewRecycled(h: Holder) = h.card.clear()

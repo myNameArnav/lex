@@ -48,6 +48,7 @@ wait $a; wait $b; wait $c
 
 LEX=$(find "$RUNNER_TEMP/lex" -type f -name lex -perm -u+x | head -1)
 LEX_FFMPEG=$RUNNER_TEMP/lex/bin/ffmpeg LEX_FFPROBE=$RUNNER_TEMP/lex/bin/ffprobe LEX_ADDR=0.0.0.0:8420 LEX_DATA=$RUNNER_TEMP/data nohup "$LEX" >out/lex.log 2>&1 &
+LEXPID=$!
 U=http://127.0.0.1:8420
 PASS=$(openssl rand -hex 12)
 T=$(curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -H 'Content-Type: application/json' -d "{\"name\":\"demo\",\"password\":\"$PASS\"}" $U/api/setup | jq -r .token)
@@ -119,7 +120,12 @@ play "$(id 'Direct Clip' '')" --ei from 32; sleep 4; keep 25-direct
 key BACK; sleep 3; shot 25-home-resume
 list '' | jq -e '.items[]|select(.title|contains("Direct")).userData.position>=32' >/dev/null || bad 'no resume point'
 play "$(id 'Hevc Clip' '')"; sleep 4; keep 26-hevc
-adb shell dumpsys meminfo lex.prototype.tv | grep -E 'TOTAL|Graphics|Native Heap' | head -4
 get '/api/items?limit=20&kind=episode' | jq -c '.items[]|[.title,.userData]'
+# The server goes away.
+adb shell am start -S -n $A >/dev/null; logged 'home: [1-9]' 20; sleep 3
+kill "$LEXPID"; sleep 1
+key DPAD_CENTER; sleep 4; shot 27-page-offline
+adb shell am start -S -n $A >/dev/null; sleep 6; keep 28-home-offline
+adb shell dumpsys meminfo lex.prototype.tv | grep -E 'TOTAL|Graphics|Native Heap' | head -4
 grep -E 'play:|WARN|ERROR' out/lex.log | tail -20 || true
 exit $fail

@@ -34,23 +34,24 @@
   <TextView android:id="@+id/offer" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="end|bottom" android:layout_marginEnd="56dp" android:layout_marginBottom="56dp" android:maxWidth="440dp" android:drawableStart="@drawable/skip" android:visibility="gone"/>
 
   <LinearLayout android:id="@+id/panel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false"
-      android:background="@drawable/scrim" android:paddingStart="56dp" android:paddingEnd="56dp" android:paddingTop="96dp" android:paddingBottom="36dp" android:visibility="invisible">
+      android:background="@drawable/scrim" android:paddingStart="56dp" android:paddingEnd="56dp" android:paddingTop="96dp" android:paddingBottom="28dp" android:visibility="invisible">
     <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="bottom" android:orientation="horizontal" android:clipChildren="false">
-      <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="32dp" android:orientation="vertical">
+      <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
         <TextView android:id="@+id/title" style="@style/Title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end"/>
         <TextView android:id="@+id/about" style="@style/Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end"/>
         <TextView android:id="@+id/notice" style="@style/Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/problem" android:maxLines="1" android:ellipsize="end" android:visibility="gone"/>
       </LinearLayout>
-      <TextView android:id="@+id/skip" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="260dp" android:drawableStart="@drawable/skip" android:visibility="gone"/>
-      <TextView android:id="@+id/audio" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:maxWidth="220dp" android:drawableStart="@drawable/audio"/>
-      <TextView android:id="@+id/subtitle" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:maxWidth="220dp" android:drawableStart="@drawable/captions"/>
-      <TextView android:id="@+id/more" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/more" android:drawableStart="@drawable/more"/>
     </LinearLayout>
     <app.plonk.tv.Timeline android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="10dp"/>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal" android:clipChildren="false">
       <ImageView android:id="@+id/paused" android:layout_width="15dp" android:layout_height="15dp" android:layout_marginEnd="8dp" android:src="@drawable/pause" android:contentDescription="@string/paused"/>
       <TextView android:id="@+id/position" style="@style/Body" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/text" android:fontFeatureSettings="tnum"/>
-      <TextView android:id="@+id/remaining" style="@style/Body" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFeatureSettings="tnum"/>
+      <TextView android:id="@+id/skip" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="200dp" android:drawableStart="@drawable/skip" android:visibility="gone"/>
+      <TextView android:id="@+id/audio" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:maxWidth="190dp" android:drawableStart="@drawable/audio"/>
+      <TextView android:id="@+id/subtitle" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:maxWidth="190dp" android:drawableStart="@drawable/captions"/>
+      <TextView android:id="@+id/more" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/more" android:drawableStart="@drawable/more"/>
+      <TextView android:id="@+id/next_episode" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/next_episode" android:drawableStart="@drawable/skip" android:visibility="gone"/>
+      <TextView android:id="@+id/remaining" style="@style/Body" android:layout_width="0dp" android:layout_weight="1" android:gravity="end" android:layout_height="wrap_content" android:fontFeatureSettings="tnum"/>
     </LinearLayout>
   </LinearLayout>
 

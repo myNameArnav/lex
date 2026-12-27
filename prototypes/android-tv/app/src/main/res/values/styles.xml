@@ -13,6 +13,7 @@
   <style name="Screen" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <item name="android:windowBackground">@color/ground</item>
     <item name="android:textColorPrimary">@color/text</item>
+    <item name="android:colorAccent">@color/brand</item>
     <item name="android:defaultFocusHighlightEnabled">false</item>
     <item name="android:fontFamily">@font/ui</item>
   </style>
@@ -49,6 +50,7 @@
     <item name="android:focusable">true</item>
     <item name="android:clickable">true</item>
     <item name="android:singleLine">true</item>
+    <item name="android:ellipsize">end</item>
     <item name="android:ellipsize">end</item>
   </style>
 </resources>
