@@ -51,6 +51,8 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   private final Handler main = new Handler(Looper.getMainLooper());
   private final Runnable wait = () -> this.buffering.setVisibility(View.VISIBLE), hide = this::hidePanel, seek = this::commitSeek, clock = this::clock;
   private Playback playback;
+  /** For voice commands, and for remotes and phones that talk to the TV and not to this app. */
+  private android.media.session.MediaSession session;
   private Player shown;
   private SurfaceView surface;
   private SubtitleView subtitles;
@@ -137,7 +139,45 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
       finish();
       return;
     }
+    listen();
     attach();
+  }
+
+  private void listen() {
+    session = new android.media.session.MediaSession(this, "Lex");
+    session.setCallback(new android.media.session.MediaSession.Callback() {
+      private void run(Runnable r) { if (shown != null) { r.run(); showPanel(); } }
+      @Override public void onPlay() { run(() -> playback.play()); }
+      @Override public void onPause() { run(() -> shown.pause()); }
+      @Override public void onStop() { if (shown != null) playback.stop(); }
+      @Override public void onSkipToNext() { run(() -> playback.skip(1)); }
+      @Override public void onSkipToPrevious() { run(() -> playback.skip(-1)); }
+      @Override public void onFastForward() { run(() -> go(shown.getCurrentPosition() + 30_000)); }
+      @Override public void onRewind() { run(() -> go(shown.getCurrentPosition() - 30_000)); }
+      @Override public void onSeekTo(long ms) { run(() -> go(ms)); }
+    }, main);
+    session.setActive(true);
+  }
+
+  private void go(long ms) {
+    long end = shown.getDuration();
+    if (shown.isCurrentMediaItemSeekable()) shown.seekTo(Math.max(0, end == C.TIME_UNSET ? ms : Math.min(ms, end)));
+  }
+
+  /** Tells the TV what is playing, and where it is. */
+  private void announce() {
+    if (session == null || shown == null) return;
+    Media m = playback.current();
+    int state = playback.state();
+    session.setMetadata(new android.media.MediaMetadata.Builder()
+        .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, m == null || m.title() == null ? "" : m.title())
+        .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, Math.max(-1, shown.getDuration())).build());
+    session.setPlaybackState(new android.media.session.PlaybackState.Builder()
+        .setActions(android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE | android.media.session.PlaybackState.ACTION_PLAY_PAUSE
+            | android.media.session.PlaybackState.ACTION_STOP | android.media.session.PlaybackState.ACTION_SEEK_TO | android.media.session.PlaybackState.ACTION_FAST_FORWARD
+            | android.media.session.PlaybackState.ACTION_REWIND | android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT | android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+        .setState(state == PlaybackState.Playing ? android.media.session.PlaybackState.STATE_PLAYING : state == PlaybackState.Buffering ? android.media.session.PlaybackState.STATE_BUFFERING : android.media.session.PlaybackState.STATE_PAUSED,
+            shown.getCurrentPosition(), state == PlaybackState.Playing ? shown.getPlaybackParameters().speed : 0).build());
   }
 
   /** The player is a new one after each stop, and this screen may outlive it for a moment. */
@@ -161,6 +201,8 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   @Override protected void onStop() {
     super.onStop();
     main.removeCallbacksAndMessages(null);
+    if (session != null) session.release();
+    session = null;
     if (shown != null) shown.removeListener(this);
     shown = null;
     if (playback != null) playback.hide(this, surface);
@@ -251,10 +293,12 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
 
   @Override public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int reason) {
     if (reason == Player.DISCONTINUITY_REASON_SEEK) wentTo = to.positionMs;
+    announce();
   }
 
   @Override public void refresh() {
     if (shown == null || playback.exo != shown) return;
+    announce();
     Media m = playback.current();
     int state = playback.state();
     boolean moving = state == PlaybackState.Playing || state == PlaybackState.Buffering;

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -15,6 +16,7 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewOutlineProvider
+import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -74,7 +76,27 @@ class Picks(c: Context) : LinearLayout(c) {
 
 fun View.below(top: Int): View { (layoutParams as ViewGroup.MarginLayoutParams).topMargin = context.dp(top); return this }
 
-fun Context.field(hint: String, secret: Boolean, action: Int, done: () -> Unit) = EditText(this).apply {
+/** A text box whose arrow keys move on while the TV's keyboard is away. That keyboard keeps them to itself even then. */
+class Field(c: Context) : EditText(c) {
+    @SuppressLint("DiscouragedPrivateApi")
+    private fun typing(): Boolean = if (Build.VERSION.SDK_INT >= 30) rootWindowInsets?.isVisible(WindowInsets.Type.ime()) ?: true
+        else runCatching { InputMethodManager::class.java.getMethod("getInputMethodWindowVisibleHeight").invoke(context.getSystemService(InputMethodManager::class.java)) as Int > 0 }.getOrDefault(true)
+
+    override fun onKeyPreIme(key: Int, e: KeyEvent): Boolean {
+        val way = when (key) {
+            KeyEvent.KEYCODE_DPAD_UP -> FOCUS_UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> FOCUS_DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> FOCUS_LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> FOCUS_RIGHT
+            else -> return super.onKeyPreIme(key, e)
+        }
+        if (typing()) return super.onKeyPreIme(key, e)
+        if (e.action == KeyEvent.ACTION_DOWN) focusSearch(way)?.requestFocus(way)
+        return true
+    }
+}
+
+fun Context.field(hint: String, secret: Boolean, action: Int, done: () -> Unit) = Field(this).apply {
     this.hint = hint
     textSize = 18f
     setTextColor(context.getColor(R.color.text))
@@ -208,7 +230,7 @@ fun minutes(s: Double): String {
     return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
 }
 
-class Cards(private val wide: Boolean, private val inShow: Boolean, private val play: (JSONObject) -> Unit, private val open: (JSONObject) -> Unit) : RecyclerView.Adapter<Cards.Holder>() {
+class Cards(private val wide: Boolean, private val inShow: Boolean, private val play: (JSONObject) -> Unit, private val hold: (JSONObject) -> Unit, private val open: (JSONObject) -> Unit) : RecyclerView.Adapter<Cards.Holder>() {
     class Holder(val card: Card) : RecyclerView.ViewHolder(card)
     var items: List<JSONObject> = emptyList(); private set
 
@@ -227,9 +249,14 @@ class Cards(private val wide: Boolean, private val inShow: Boolean, private val 
     override fun getItemId(p: Int) = items[p].getLong("id")
     override fun onCreateViewHolder(parent: ViewGroup, type: Int) = Holder(Card(parent.context, wide)).also { h ->
         h.card.setOnClickListener { items.getOrNull(h.bindingAdapterPosition)?.let(open) }
+        h.card.setOnLongClickListener { items.getOrNull(h.bindingAdapterPosition)?.let(hold); true }
         // The remote's Play button goes on right from the list.
         h.card.setOnKeyListener { _, key, e ->
             val i = items.getOrNull(h.bindingAdapterPosition)
+            if (key == KeyEvent.KEYCODE_MENU && i != null) {
+                if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) hold(i)
+                return@setOnKeyListener true
+            }
             if ((key != KeyEvent.KEYCODE_MEDIA_PLAY && key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) || i == null) return@setOnKeyListener false
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) if (i.text("kind") == "show") open(i) else play(i)
             true

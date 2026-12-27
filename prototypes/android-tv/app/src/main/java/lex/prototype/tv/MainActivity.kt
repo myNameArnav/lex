@@ -3,10 +3,13 @@
 package lex.prototype.tv
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -41,6 +44,7 @@ class MainActivity : Activity() {
     private class Screen(val view: View) {
         var focus: View? = null
         var stale = false
+        var search = false
         var refresh: () -> Unit = {}
         /** The title this page is about, and how to show one of its seasons. */
         var item = 0L
@@ -53,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var busy: View
     private val screens = ArrayList<Screen>()
     private var resumed = false
+    private var heard: (String) -> Unit = {}
 
     private val signedOut: () -> Unit = {
         Lex.signOut(false)
@@ -118,6 +123,34 @@ class MainActivity : Activity() {
         screens.clear()
         root.removeAllViews()
         if (Lex.signedIn) home() else signIn(url)
+    }
+
+    // Voice
+
+    /** A button to speak instead of typing, on TVs that can listen. The TV's own voice window does the work. */
+    private fun mic(ask: String, said: (String) -> Unit): TextView? {
+        val listen = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, ask)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        if (listen.resolveActivity(packageManager) == null) return null
+        return button("", R.drawable.mic) {
+            heard = said
+            try { startActivityForResult(listen, LISTEN) } catch (e: ActivityNotFoundException) { Toast.makeText(this, "This TV can’t listen right now.", Toast.LENGTH_LONG).show() }
+        }.apply { compoundDrawablePadding = 0; contentDescription = "Speak" }
+    }
+
+    @Deprecated("The way that works on every Android version")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        val said = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
+        if (request == LISTEN && result == RESULT_OK && said.isNotEmpty()) heard(said)
+    }
+
+    /** The search key some remotes have. */
+    override fun onSearchRequested(): Boolean {
+        if (Lex.signedIn && screens.isNotEmpty() && busy.visibility != View.VISIBLE && !screens.last().search) search()
+        return true
     }
 
     // Pages
@@ -210,6 +243,39 @@ class MainActivity : Activity() {
         no.requestFocus()
     }
 
+    /** What holding OK on a card offers. */
+    private fun options(i: JSONObject) {
+        val id = i.getLong("id")
+        val kind = i.text("kind")
+        val data = i.optJSONObject("userData")
+        val col = column(title(if (kind == "episode") i.text("showTitle").ifEmpty { i.text("title") } else i.text("title")).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+        if (kind == "episode") col.addView(body("S${i.optInt("season")} E${i.optInt("episode")}  ·  ${i.text("title")}").apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        fun add(text: String, icon: Int = 0, act: () -> Unit) = col.addView(button(text, icon) { onBackPressed(); act() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (col.childCount < 3) 14 else 10) })
+        if (kind == "show") add("Open") { detail(id) }
+        else {
+            val at = data?.optDouble("position", 0.0) ?: 0.0
+            add(if (at > 0) "Resume" else "Play", R.drawable.play) { play(id) }
+            if (at > 0) add("From the start") { play(id, 0.0) }
+            add(if (kind == "episode") "About this episode" else "About this film") { detail(id) }
+            val show = i.optLong("showId")
+            if (show > 0 && screens.none { it.item == show }) add("All episodes") { detail(show, i.optInt("season"), episode = id) }
+            val seen = data?.optBoolean("played") == true
+            add(if (seen) "Mark not watched" else "Mark watched", if (seen) 0 else R.drawable.check) { tell(id, "played", "played", !seen) }
+        }
+        if (kind != "episode") {
+            val listed = data?.optBoolean("watchlist") == true
+            add(if (listed) "Remove from watchlist" else "Add to watchlist") { tell(id, "watchlist", "watchlist", !listed) }
+        }
+        open(FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(235, 12, 13, 16))
+            addView(col, FrameLayout.LayoutParams(dp(380), WRAP_CONTENT, Gravity.CENTER))
+        })
+        (0 until col.childCount).map(col::getChildAt).first { it.isFocusable }.requestFocus()
+    }
+
+    /** Marks a title, and brings the pages up to date. */
+    private fun tell(id: Long, path: String, key: String, on: Boolean) = Lex.post("/api/items/$id/$path", JSONObject().put(key, on), { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) { Session.changed() }
+
     private fun problem(text: String) {
         val ok = button("Close") { onBackPressed() }
         open(FrameLayout(this).apply {
@@ -245,6 +311,10 @@ class MainActivity : Activity() {
             col.addView(title(head), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (typing) 8 else 14) })
             col.addView(body(help), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2); bottomMargin = dp(if (typing) 0 else 8) })
         }
+        fun spoken(box: EditText, ask: String, said: (String) -> Unit) = line(0, box).apply {
+            (box.layoutParams as LinearLayout.LayoutParams).apply { width = 0; weight = 1f }
+            mic(ask) { said(it); box.setSelection(box.text.length); box.requestFocus() }?.let { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) }) }
+        }
         fun add(v: View) = col.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
 
         lateinit var servers: () -> Unit
@@ -277,7 +347,8 @@ class MainActivity : Activity() {
                 pass.setSelection(pass.text.length)
                 show.text = if (on) "Hide password" else "Show password"
             }
-            listOf(name, pass, wrong).forEach(::add)
+            add(spoken(name, "Say your name") { name.setText(it) })
+            listOf(pass, wrong).forEach(::add)
             col.addView(line(12, go, show, button("Other server") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
             name.requestFocus()
         }
@@ -286,7 +357,8 @@ class MainActivity : Activity() {
             s.back = { servers(); true }
             lateinit var at: EditText
             at = field("Address", false, EditorInfo.IME_ACTION_DONE) { if (at.text.isNotBlank()) account(at.text.toString()) }
-            add(at)
+            // "one ninety two dot one..." comes out as numbers with stray spaces.
+            add(spoken(at, "Say the address") { at.setText(it.lowercase().replace(" dot ", ".").replace(" point ", ".").replace(" ", "")) })
             col.addView(line(12, button("Continue") { if (at.text.isNotBlank()) account(at.text.toString()) }, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
             at.requestFocus()
         }
@@ -332,11 +404,8 @@ class MainActivity : Activity() {
         shelves.list.addView(content)
         // Back goes to the top first, and only leaves from there.
         s.back = back@{
-            val first = rows.values.firstOrNull() ?: return@back false
-            if (tabs.hasFocus() || first.hasFocus() && first.selectedPosition <= 0) return@back false
-            first.selectedPosition = 0
-            first.requestFocus()
-            true
+            if (tabs.hasFocus()) return@back false
+            places.getChildAt(0)?.requestFocus() == true
         }
 
         fun fill(r: JSONObject) {
@@ -367,7 +436,7 @@ class MainActivity : Activity() {
                 return note(content, "Nothing here yet. Titles appear once Lex has found them.") { s.refresh() }
             }
             for (row in found) {
-                val cards = Cards(row.text("kind") == "landscape", false, { play(it.getLong("id")) }) { detail(it.getLong("id")) }
+                val cards = Cards(row.text("kind") == "landscape", false, { play(it.getLong("id")) }, ::options) { detail(it.getLong("id")) }
                 cards.submit(row.getJSONArray("items").objects())
                 val grid = strip(cards)
                 rows[row.text("id")] = grid
@@ -388,14 +457,14 @@ class MainActivity : Activity() {
 
     private fun account() {
         val out = button("Sign out") { Lex.signOut(true); start(Lex.base) }
-        val close = button("Back") { onBackPressed() }
+        val close = button("Cancel") { onBackPressed() }
         val words = body("Connected to ${Lex.base.substringAfter("://")}", 18f)
         open(FrameLayout(this).apply {
             setBackgroundColor(Color.argb(235, 12, 13, 16))
             addView(column(title("Account"), words, line(12, close, out)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
         })
         close.requestFocus()
-        Lex.get("/api/me", {}) { words.text = "Signed in as ${it.optJSONObject("user")?.text("name")}\n${it.text("serverName").ifEmpty { "Lex" }} ${it.text("version")} at ${Lex.base.substringAfter("://")}" }
+        Lex.get("/api/me", {}) { words.text = "Signed in as ${it.optJSONObject("user")?.text("name")}\n${it.text("serverName").ifEmpty { "Lex" }} ${it.text("version")} at ${Lex.base.substringAfter("://")}\n\nTip: hold OK on a poster for more choices." }
     }
 
     // A library
@@ -415,7 +484,7 @@ class MainActivity : Activity() {
             clipToPadding = false
             itemAnimator = null
         }
-        val cards = Cards(false, false, { play(it.getLong("id")) }) { detail(it.getLong("id")) }
+        val cards = Cards(false, false, { play(it.getLong("id")) }, ::options) { detail(it.getLong("id")) }
         grid.adapter = cards
         view.addView(column(line(28, head, sorts).apply { setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8)) }, empty).apply {
             // In a frame of its own, so that it scrolls away under the buttons and not over them.
@@ -478,14 +547,17 @@ class MainActivity : Activity() {
     private fun search() {
         val view = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.ground)) }
         val s = open(view)
+        s.search = true
         val shelves = Shelves(this)
         view.addView(shelves)
         lateinit var found: () -> Unit
         val box = field("Film, show or episode", false, EditorInfo.IME_ACTION_SEARCH) { found() }
+        val speak = mic("Say a film, show or episode") { box.setText(it); found() }
         shelves.list.addView(LinearLayout(this).apply {
             setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8))
             gravity = Gravity.CENTER_VERTICAL
             addView(title("Search"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(28) })
+            if (speak != null) addView(speak, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
             addView(box, LinearLayout.LayoutParams(dp(520), WRAP_CONTENT))
         })
         var turn = 0
@@ -497,7 +569,7 @@ class MainActivity : Activity() {
             val t = ++turn
             fun clear() { rows.clear(); while (shelves.list.childCount > 1) shelves.list.removeViewAt(1) }
             fun tell(text: String) { clear(); shelves.list.addView(body(text, 18f).apply { setPadding(dp(SIDE), dp(32), dp(SIDE), 0) }) }
-            if (q.isEmpty()) return tell("Type part of a title. Results appear as you type.")
+            if (q.isEmpty()) return tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
             Lex.get("/api/search?q=${Lex.encode(q)}", { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
                 if (t != turn) return@get
                 val all = listOf("movies" to "Films", "shows" to "Shows", "episodes" to "Episodes").filter { r.optJSONArray(it.first).objects().isNotEmpty() }
@@ -509,7 +581,7 @@ class MainActivity : Activity() {
                 clear()
                 for ((key, name) in all) {
                     val found = r.optJSONArray(key).objects()
-                    val cards = Cards(key == "episodes", false, { play(it.getLong("id")) }) { detail(it.getLong("id")) }
+                    val cards = Cards(key == "episodes", false, { play(it.getLong("id")) }, ::options) { detail(it.getLong("id")) }
                     cards.submit(found)
                     val grid = strip(cards)
                     rows[key] = grid
@@ -534,8 +606,11 @@ class MainActivity : Activity() {
             override fun afterTextChanged(t: Editable?) { eager = false; box.removeCallbacks(soon); box.postDelayed(soon, 350) }
         })
         s.refresh = { look(true) }
-        box.requestFocus()
-        box.post { getSystemService(InputMethodManager::class.java).showSoftInput(box, 0) }
+        if (speak != null) speak.requestFocus()
+        else {
+            box.requestFocus()
+            box.post { getSystemService(InputMethodManager::class.java).showSoftInput(box, 0) }
+        }
     }
 
     // One title
@@ -586,7 +661,7 @@ class MainActivity : Activity() {
             }) { r ->
                 if (t != turn) return@get
                 val list = r.optJSONArray("children").objects()
-                val grid = episodes ?: strip(Cards(true, true, { e -> play(e.getLong("id")) }) { e -> detail(e.getLong("id")) }).also { g ->
+                val grid = episodes ?: strip(Cards(true, true, { e -> play(e.getLong("id")) }, ::options) { e -> detail(e.getLong("id")) }).also { g ->
                     episodes = g
                     shelves.list.addView(g, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 }
@@ -655,9 +730,7 @@ class MainActivity : Activity() {
                 add("play", button("${if (at > 0) "Resume" else "Play"} S${n.optInt("season")} E${n.optInt("episode")}", R.drawable.play) { play(n.getLong("id")) })
             }
             val seen = if (children.isEmpty()) data?.optBoolean("played") == true else children.isNotEmpty() && children.all { c -> c.optInt("unplayedCount") == 0 }
-            fun toggle(path: String, key: String, on: Boolean) = Lex.post("/api/items/$id/$path", JSONObject().put(key, on), { m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show() }) {
-                Session.changed()
-            }
+            fun toggle(path: String, key: String, on: Boolean) = tell(id, path, key, on)
             add("seen", button(if (seen) "Watched" else "Mark watched", if (seen) R.drawable.check else 0) {
                 if (children.isEmpty()) toggle("played", "played", !seen)
                 else ask(if (seen) "Mark all of it as not watched?" else "Mark all of it as watched?", "This changes every episode of ${item.text("title")}${if (seen) "" else ", ${children.sumOf { c -> c.optInt("unplayedCount") }} in all"}.", if (seen) "Mark not watched" else "Mark watched") { toggle("played", "played", !seen) }

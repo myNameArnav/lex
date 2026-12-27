@@ -4,11 +4,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- To know whether the TV can listen. -->
+    <queries><intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent></queries>
     <!-- Cleartext: most Lex servers are plain HTTP on the home network. -->
     <application
         android:name="app.plonk.tv.App"
         android:label="Lex"
-        android:icon="@drawable/banner"
+        android:icon="@mipmap/icon"
         android:banner="@drawable/banner"
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
