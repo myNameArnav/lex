@@ -111,6 +111,8 @@ class MainActivity : Activity() {
         resumed = true
         waiting(false)
         refreshTop()
+        // The screensaver came on over a paused film, and someone is back.
+        if (Lex.signedIn) Session.dozed?.let { (id, at) -> play(id, at, true) }
     }
 
     override fun onPause() {
@@ -239,9 +241,9 @@ class MainActivity : Activity() {
 
     private fun waiting(on: Boolean) { busy.visibility = if (on) View.VISIBLE else View.GONE }
 
-    private fun play(id: Long, from: Double? = null) {
+    private fun play(id: Long, from: Double? = null, paused: Boolean = false) {
         waiting(true)
-        Session.play(id, from) {
+        Session.play(id, from, paused) {
             waiting(false)
             Log.w(TAG, "can't start item $id: $it")
             problem(plainly(it))

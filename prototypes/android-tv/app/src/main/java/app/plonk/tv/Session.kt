@@ -54,6 +54,9 @@ object Session : Host {
 
     private class Ready(val detail: JSONObject, val file: JSONObject, val answer: JSONObject, val start: Double)
 
+    /** What was paused when the screensaver came on, and where in seconds. */
+    var dozed: Pair<Long, Double>? = null
+
     private var now: Now? = null
     /** Counts requests, so that an answer nobody waits for any more is dropped. */
     private var asked = 0
@@ -67,10 +70,11 @@ object Session : Host {
 
     // Starting
 
-    fun play(id: Long, from: Double?, failed: (String) -> Unit) = play(id, from, false, failed)
+    fun play(id: Long, from: Double?, paused: Boolean, failed: (String) -> Unit) = play(id, from, false, paused, failed)
 
-    private fun play(id: Long, from: Double?, byItself: Boolean, failed: (String) -> Unit) {
+    private fun play(id: Long, from: Double?, byItself: Boolean, paused: Boolean, failed: (String) -> Unit) {
         val turn = ++asked
+        dozed = null
         Lex.run({
             val d = Lex.request("GET", "/api/items/$id")
             val file = d.optJSONArray("files").objects().firstOrNull { !it.optBoolean("unreadable") } ?: throw Refusal(404, "There is no video for this title that Lex can read.")
@@ -88,7 +92,10 @@ object Session : Host {
             }
             Ready(d, file, r, start)
         }, { if (turn == asked) { advancing = false; failed(Lex.say(it)) } }, if (byItself) Lex.reports else Lex.net) {
-            if (turn == asked) begin(it, byItself)
+            if (turn == asked) {
+                begin(it, byItself)
+                if (paused) playback.exo?.pause()
+            }
             else close(it.answer.getJSONObject("plan").getString("sessionId"), -1.0)
         }
     }
@@ -208,7 +215,7 @@ object Session : Host {
             // First tell Lex that this one is over, then ask for the next.
             finish(n)
         }
-        play(n.nextId, null, byItself) {
+        play(n.nextId, null, byItself, false) {
             say(null)
             Toast.makeText(App.running, it, Toast.LENGTH_LONG).show()
             // At its end there is nothing left to show.
@@ -281,6 +288,7 @@ object Session : Host {
         Lex.ui.removeCallbacks(beat)
         val n = now ?: return
         Log.i(TAG, "stopped: item ${n.id} at ${position / 1000} s, dropped ${Stats.dropped(playback.exo)}")
+        if (App.running.dreaming && playback.failure == null) dozed = n.id to position / 1000.0
         finish(n)
         now = null
     }
