@@ -41,9 +41,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import org.json.JSONArray
@@ -229,7 +231,7 @@ class MainActivity : Activity() {
                 val at = it.optJSONObject("userData")?.optDouble("position", 0.0) ?: 0.0
                 val auto = button(if (at > 0) "Resume at ${clock(at)}" else "Play") { play(id, "auto") }
                 focus = auto
-                col.addView(row(auto, button("Force direct") { play(id, "direct") }, button("Force HLS") { play(id, "hls") }, button("From the start") { play(id, "auto", 0.0) }))
+                col.addView(row(auto, button("Force direct") { play(id, "direct") }, button("Force HLS") { play(id, "hls") }, button("No Dolby Vision") { play(id, "nodv") }, button("From the start") { play(id, "auto", 0.0) }))
             } else {
                 r.optJSONObject("nextEpisode")?.let { n -> focus = button("Play ${name(n)}") { play(n.getLong("id"), "auto") }.also(col::addView) }
                 for (c in children.objects()) {
@@ -330,7 +332,11 @@ class MainActivity : Activity() {
 
         val http = DefaultHttpDataSource.Factory().setUserAgent("Lex Android TV prototype").setReadTimeoutMs(30000)
             .setDefaultRequestProperties(mapOf("Authorization" to "Bearer $token"))
-        val p = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http)).build()
+        // "nodv" plays Dolby Vision profile 8 as the HDR10 HEVC it contains.
+        val renderers = DefaultRenderersFactory(this).setMediaCodecSelector { mime, secure, tunneling ->
+            if (a.mode == "nodv" && mime == MimeTypes.VIDEO_DOLBY_VISION) emptyList() else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+        }
+        val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http)).build()
         player = p
         val began = SystemClock.elapsedRealtime()
         fun show() { info.text = a.toString() }
