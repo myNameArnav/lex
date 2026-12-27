@@ -676,7 +676,8 @@ public final class Playback implements Player.Listener {
       // Subtitles that are only on for a moment still count as off, here and for senders.
       boolean hidden = type == MediaTrackType.Subtitle && peekUntil >= 0;
       for (int i = 0; i < n; i++)
-        found.add(new Choice(id++, type, g, i, g.getTrackFormat(i), g.isTrackSupported(i, true), !hidden && (n == 1 ? g.isSelected() : g.isTrackSelected(i))));
+        // Media3 supposes TV captions in every converted stream. Lex never sends any there.
+        if (!(host.converted() && MimeTypes.APPLICATION_CEA608.equals(g.getTrackFormat(i).sampleMimeType))) found.add(new Choice(id++, type, g, i, g.getTrackFormat(i), g.isTrackSupported(i, true), !hidden && (n == 1 ? g.isSelected() : g.isTrackSelected(i))));
     }
     if (resounding && found.stream().anyMatch(c -> c.type == MediaTrackType.Audio) && found.stream().noneMatch(c -> c.type == MediaTrackType.Audio && c.selected)) return;
     resounding = false;

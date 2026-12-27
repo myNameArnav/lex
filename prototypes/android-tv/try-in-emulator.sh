@@ -98,11 +98,12 @@ key DPAD_CENTER; sleep 2; keep 12-skipped
 key DPAD_DOWN; sleep 1; shot 13-controls
 key CAPTIONS; sleep 1; shot 14-subtitle-menu
 key DPAD_DOWN DPAD_DOWN DPAD_CENTER; sleep 6; keep 15-styled
-key BACK; sleep 1; key BACK; sleep 3; keep 16-after-playing
+key BACK; sleep 3; keep 16-after-playing
 key DPAD_DOWN DPAD_CENTER; sleep 4; shot 17-resume-page
-play "$E1" --ei from 46; sleep 2; shot 18-up-next
+play "$E1" --ei from 15; sleep 30; shot 18-up-next
 logged 'first frame.*' 5; timeout 45 bash -c 'until [ "$(adb logcat -d -s LexProto | grep -c "first frame")" -ge 2 ]; do sleep 1; done' || bad 'next episode'
 sleep 2; keep 19-next-episode
+list '&kind=episode' | jq -e '.items[]|select(.title|contains("Part 1")).userData.played' >/dev/null || bad 'Part 1 is not marked watched'
 key HOME; sleep 5; adb logcat -d -s LexProto | grep -q 'stopped:' || bad 'Home did not stop playback'
 
 # Converted by Lex: sound and subtitles come from the server.
@@ -114,7 +115,9 @@ key MEDIA_AUDIO_TRACK; sleep 1; shot 23-hls-sound
 key DPAD_DOWN DPAD_CENTER; sleep 8; keep 24-hls-other-sound
 [ "$(grep -c 'play:' out/24-hls-other-sound.log)" = 2 ] || bad 'sound was not switched'
 key BACK; sleep 1; key BACK; sleep 2
-play "$(id 'Direct Clip' '')"; sleep 4; keep 25-direct
+play "$(id 'Direct Clip' '')" --ei from 32; sleep 4; keep 25-direct
+key BACK; sleep 3; shot 25-home-resume
+list '' | jq -e '.items[]|select(.title|contains("Direct")).userData.position>=32' >/dev/null || bad 'no resume point'
 play "$(id 'Hevc Clip' '')"; sleep 4; keep 26-hevc
 adb shell dumpsys meminfo lex.prototype.tv | grep -E 'TOTAL|Graphics|Native Heap' | head -4
 get '/api/items?limit=20&kind=episode' | jq -c '.items[]|[.title,.userData]'
