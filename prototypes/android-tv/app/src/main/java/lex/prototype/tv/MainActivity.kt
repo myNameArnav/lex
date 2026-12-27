@@ -148,6 +148,12 @@ class MainActivity : Activity() {
         if (request == LISTEN && result == RESULT_OK && said.isNotEmpty()) heard(said)
     }
 
+    /** For tests over adb: --es said answers the last microphone button, as nobody can speak there. */
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        i.getStringExtra("said")?.let { heard(it) }
+    }
+
     /** The search key some remotes have. */
     override fun onSearchRequested(): Boolean {
         if (Lex.signedIn && screens.isNotEmpty() && busy.visibility != View.VISIBLE && !screens.last().search) search()
