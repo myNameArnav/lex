@@ -120,6 +120,7 @@ object Lex {
 
     fun get(path: String, failed: (String) -> Unit, done: (JSONObject) -> Unit) = run({ request("GET", path) }, { failed(say(it)) }, done = done)
     fun post(path: String, body: JSONObject, failed: (String) -> Unit, done: (JSONObject) -> Unit) = run({ request("POST", path, body) }, { failed(say(it)) }, done = done)
+    fun delete(path: String, failed: (String) -> Unit, done: (JSONObject) -> Unit) = run({ request("DELETE", path) }, { failed(say(it)) }, done = done)
 
     fun say(t: Throwable): String = when (t) {
         is Refusal -> t.message.orEmpty().replaceFirstChar { it.uppercase() }

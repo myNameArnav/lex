@@ -276,6 +276,7 @@ class MainActivity : Activity() {
             val show = i.optLong("showId")
             if (show > 0 && screens.none { it.item == show }) add("All episodes") { detail(show, i.optInt("season"), episode = id) }
             val seen = data?.optBoolean("played") == true
+            if (at > 0) add("Remove from Continue Watching") { Lex.delete("/api/items/$id/progress", { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) { Session.changed() } }
             add(if (seen) "Mark not watched" else "Mark watched", if (seen) 0 else R.drawable.check) { tell(id, "played", "played", !seen, if (seen) "Marked not watched" else "Marked watched") }
         }
         if (kind != "episode") {
