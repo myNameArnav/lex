@@ -201,6 +201,7 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
     onCues(shown.getCurrentCues());
     refresh();
     showPanel();
+    timeline.requestFocus();
     clock();
   }
 
@@ -296,6 +297,8 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
     forgetSkips();
     artwork();
     showPanel();
+    // OK pauses again. On "Next episode" it would skip this one too.
+    timeline.requestFocus();
   }
 
   @Override public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int reason) {
