@@ -201,6 +201,15 @@ class Cards(private val wide: Boolean, private val inShow: Boolean, private val 
     override fun onViewRecycled(h: Holder) = h.card.clear()
 }
 
+/** Brings a row up to date. Focus stays on the same title, also if that moved. */
+fun HorizontalGridView.update(items: List<JSONObject>) {
+    val cards = adapter as Cards
+    val held = cards.items.getOrNull(selectedPosition)?.getLong("id")
+    cards.submit(items)
+    val at = cards.items.indexOfFirst { it.getLong("id") == held }
+    if (at >= 0 && at != selectedPosition) selectedPosition = at
+}
+
 /** A row of cards that remembers where it was. */
 fun Context.strip(cards: Cards) = HorizontalGridView(this).apply {
     setNumRows(1)

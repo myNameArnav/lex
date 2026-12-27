@@ -11,6 +11,8 @@ android {
         versionName = "prototype"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") }
     }
+    // Signed with the debug key, but built as fast as a released app.
+    buildTypes { debug { isDebuggable = false } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

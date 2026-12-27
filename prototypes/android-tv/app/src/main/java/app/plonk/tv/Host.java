@@ -15,6 +15,8 @@ public interface Host {
   boolean fallback(Playback.Failure f, long position);
   /** Someone picked subtitles the player already has, or none. */
   void subtitlesChosen();
+  /** The screen went away. Whether playback should end at once. */
+  boolean hidden();
   Media next();
   void playNext(boolean byItself);
   List<Extra> extras(int type);

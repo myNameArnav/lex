@@ -54,7 +54,7 @@ T=$(curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -H 'Content-Type: a
 get() { curl -fsS -H "Authorization: Bearer $T" "$U$1"; }
 add() { curl -fsS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d "{\"name\":\"$1\",\"kind\":\"$2\",\"paths\":[\"$M/$3\"]}" $U/api/admin/libraries; echo; }
 add Films movies films; add Shows shows shows
-list() { get "/api/items?limit=20$1"; }
+list() { get "/api/items?limit=20${1-}"; }
 for _ in $(seq 60); do [ "$(list | jq '.items|length')" = 4 ] && [ "$(list '&kind=episode' | jq '.items|length')" = 3 ] && break; sleep 1; done
 { list; list '&kind=episode'; } | jq -c '.items[]|[.id,.kind,.title]'
 id() { list "$2" | jq --arg t "$1" '[.items[]|select(.title|contains($t))][0].id'; }

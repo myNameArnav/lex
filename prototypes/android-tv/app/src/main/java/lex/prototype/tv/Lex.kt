@@ -29,7 +29,7 @@ fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(ke
 
 object Lex {
     val ui = Handler(Looper.getMainLooper())
-    private val net = Executors.newFixedThreadPool(3)
+    val net: Executor = Executors.newFixedThreadPool(3)
     /** Reports about playback, which must arrive in order. */
     val reports = Executors.newSingleThreadExecutor()
     private lateinit var saved: SharedPreferences

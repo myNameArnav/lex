@@ -43,6 +43,8 @@ object Session : Host {
         val fileId = file.getLong("id")
         var began = SystemClock.elapsedRealtime()
         var fellBack = false
+        /** Its end was reported, so nothing more is. */
+        var over = false
         /** The subtitles Lex sent last, and all it sent for this load. */
         var sub: JSONObject? = null
         val added = HashSet<Int>()
@@ -56,6 +58,7 @@ object Session : Host {
     /** Counts requests, so that an answer nobody waits for any more is dropped. */
     private var asked = 0
     private var advancing = false
+    private var replanning = false
     private var watched: ExoPlayer? = null
     private val beat = Runnable { beat() }
     private val playback get() = App.running.playback
@@ -79,11 +82,12 @@ object Session : Host {
                 val all = file.optJSONObject("info")?.optJSONArray("streams").objects().filter { it.text("type") == "audio" }
                 val picked = r.getJSONObject("plan").optInt("audio", -1)
                 val better = all.firstOrNull { it.text("language") == usual }
+                // If that fails, the first answer still plays.
                 if (better != null && all.none { it.optInt("index") == picked && it.text("language") == usual })
-                    r = plan(id, file.getLong("id"), start, r.getJSONObject("plan").getString("sessionId"), better.getInt("index"), "", "auto")
+                    r = runCatching { plan(id, file.getLong("id"), start, r.getJSONObject("plan").getString("sessionId"), better.getInt("index"), "", "auto") }.getOrDefault(r)
             }
             Ready(d, file, r, start)
-        }, { if (turn == asked) { advancing = false; failed(Lex.say(it)) } }) {
+        }, { if (turn == asked) { advancing = false; failed(Lex.say(it)) } }, if (byItself) Lex.reports else Lex.net) {
             if (turn == asked) begin(it, byItself)
             else close(it.answer.getJSONObject("plan").getString("sessionId"), -1.0)
         }
@@ -159,15 +163,19 @@ object Session : Host {
     private fun replan(audio: Int, mode: String, position: Double, failed: (String) -> Unit) {
         val n = now ?: return
         val turn = ++asked
-        Lex.run({ plan(n.id, n.fileId, position, n.sid, audio, "", mode) }, { if (turn == asked) failed(Lex.say(it)) }, Lex.reports) {
+        replanning = true
+        Lex.run({ plan(n.id, n.fileId, position, n.sid, audio, "", mode) }, { if (turn == asked) { replanning = false; failed(Lex.say(it)) } }, Lex.reports) {
             // If it was stopped meanwhile, the stop went to the server after this plan and closed its session.
             if (turn != asked || now !== n) return@run
+            replanning = false
             n.plan = it.getJSONObject("plan")
             val exo = playback.exo ?: return@run
+            val sleepy = playback.sleepAtEnd()
             val (speed, timing, playing) = Triple(exo.playbackParameters.speed, playback.timing.get(), exo.playWhenReady)
             load(position, false)
             playback.setSpeed(speed)
             playback.timing.set(timing)
+            if (sleepy) playback.setSleepAtEnd(true)
             if (!playing) exo.pause()
         }
     }
@@ -195,13 +203,20 @@ object Session : Host {
         val n = now ?: return
         if (n.upNext == null || advancing) return
         advancing = true
-        if (byItself) say("Starting the next episode…")
+        if (byItself) {
+            say("Starting the next episode…")
+            // First tell Lex that this one is over, then ask for the next.
+            finish(n)
+        }
         play(n.nextId, null, byItself) {
             Toast.makeText(App.running, it, Toast.LENGTH_LONG).show()
             // At its end there is nothing left to show.
             if (byItself) playback.stop()
         }
     }
+
+    /** Whoever leaves while something is being prepared doesn't want it to come up later. */
+    override fun hidden(): Boolean = advancing || replanning
 
     // Reporting to the server
 
@@ -218,7 +233,7 @@ object Session : Host {
 
     private fun report(n: Now) {
         val exo = playback.exo ?: return
-        if (playback.failure != null || playback.working) return
+        if (n.over || playback.failure != null || playback.working) return
         val c = exo.videoDecoderCounters
         val stats = JSONObject().put("bufferAhead", exo.totalBufferedDuration / 1000.0).put("buffering", exo.playbackState == Player.STATE_BUFFERING)
             .put("droppedFrames", c?.droppedBufferCount ?: 0).put("totalFrames", (c?.renderedOutputBufferCount ?: 0) + (c?.droppedBufferCount ?: 0))
@@ -242,8 +257,10 @@ object Session : Host {
 
     /** Lex counts only time spent playing towards watched, so a film's end is reported before it is closed. */
     private fun finish(n: Now) {
+        if (n.over) return
         val exo = playback.exo
         if (exo != null && exo.playbackState == Player.STATE_ENDED) report(n)
+        n.over = true
         close(n.sid, if (exo == null || playback.failure != null || playback.working) -1.0 else playback.position() / 1000.0)
     }
 
@@ -258,6 +275,7 @@ object Session : Host {
     override fun stopped(position: Long) {
         asked++
         advancing = false
+        replanning = false
         watched = null
         Lex.ui.removeCallbacks(beat)
         val n = now ?: return

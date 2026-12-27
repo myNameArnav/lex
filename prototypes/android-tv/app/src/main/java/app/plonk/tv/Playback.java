@@ -555,7 +555,8 @@ public final class Playback implements Player.Listener {
     if (exo.isPlaying() && SystemClock.elapsedRealtime() - shownAt > SETTLED_MS) settled = true;
     exo.pause();
     exo.clearVideoSurfaceView(surface);
-    main.postDelayed(hidden, HIDDEN_MS);
+    if (host.hidden()) stop();
+    else main.postDelayed(hidden, HIDDEN_MS);
   }
 
   private void hidden() {
