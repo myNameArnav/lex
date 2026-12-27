@@ -2,19 +2,19 @@
 
 Not production code, and not meant to be merged. It answers one question:
 
-> Which files does a real Android TV play straight from Lex, and does HLS work for the rest?
+> Is a native Android TV app for Lex worth having, judged by using it on a real TV?
 
-Sign in, pick a title, and play it as Auto, forced Direct or forced HLS. Every
-attempt shows (and logs) the server's plan, the decoders used, the time to the
-first frame, dropped frames and errors. **Results** on Home lists them all.
-Nothing is stored on the TV: the sign-in and the results are gone when it closes.
-Playing does update resume points on the server, as any Lex player does.
+An earlier version showed that a real TV plays nearly every file straight from Lex, and the rest over HLS.
+This one can be used with the remote: find the server, sign in, browse, search and watch.
 
-Build it on a computer with the Android SDK, JDK 17+ and Gradle 9.1+ (not on the Pi):
+- `java/lex/prototype/tv`: browsing and talking to Lex.
+- `java/app/plonk/tv`: the player from [Plonk](https://github.com/myNameArnav/plonk) (MIT), changed a little.
+  `Session.kt` and `Host.java` there connect it to Lex.
+
+GitHub Actions builds the APK and tries it in an emulator (`try-in-emulator.sh`). By hand, on a computer
+with the Android SDK, JDK 17+ and Gradle 9.1+ (not on the Pi):
 
     gradle assembleDebug
-    adb connect <tv>:5555
     adb install -r app/build/outputs/apk/debug/app-debug.apk
-    adb shell am start -n lex.prototype.tv/.MainActivity --es url http://<lex>:8420
     adb logcat -s LexProto
     adb uninstall lex.prototype.tv     # when done

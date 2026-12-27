@@ -1,458 +1,555 @@
-// PROTOTYPE, throwaway: which files does this TV play straight from Lex, and
-// does HLS work for the rest? See ../../../../../../../README.md.
+// PROTOTYPE, throwaway: browsing Lex with a TV remote. Plonk's player does the playing.
+// See ../../../../../../../README.md.
 package lex.prototype.tv
 
 import android.app.Activity
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioFormat
-import android.media.MediaCodecInfo.CodecProfileLevel
-import android.media.MediaCodecList
-import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
-import android.text.InputType
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
 import android.util.Log
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowManager
-import android.widget.Button
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ProgressBar
+import android.widget.TextClock
 import android.widget.TextView
-import androidx.annotation.OptIn
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.Format
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DecoderReuseEvaluation
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioCapabilities
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
-import org.json.JSONArray
+import android.widget.Toast
+import androidx.leanback.widget.OnChildViewHolderSelectedListener
+import androidx.leanback.widget.VerticalGridView
+import androidx.recyclerview.widget.RecyclerView
+import app.plonk.tv.R
+import app.plonk.tv.Session
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.Executors
 
-private const val TAG = "LexProto"
-
-@OptIn(UnstableApi::class)
 class MainActivity : Activity() {
-    private val ui = Handler(Looper.getMainLooper())
-    private val net = Executors.newSingleThreadExecutor()
-    private val images = Executors.newFixedThreadPool(3)
-    private lateinit var root: FrameLayout
-    private var base = ""
-    private var token = ""
-    private val back = ArrayDeque<() -> Unit>() // screens under the current one
-    private var current: () -> Unit = {}
-    private val results = mutableListOf<Attempt>() // memory only
-    private var player: ExoPlayer? = null
-    private var attempt: Attempt? = null
-
-    /** One try at playing something: all we want to learn. */
-    class Attempt(val title: String, val mode: String) {
-        var source = ""; var plan = ""; var reasons = ""
-        var video = ""; var audio = ""; var videoDecoder = "none"; var audioDecoder = "none (passthrough?)"
-        var firstFrameMs = -1L; var dropped = 0; var rendered = 0; var rebuffers = 0; var state = "planning"; var error = ""
-        override fun toString() = listOf(
-            "$title [$mode] -> $state", "file: $source", "plan: $plan", "why: ${reasons.ifEmpty { "-" }}",
-            "video: $video via $videoDecoder", "audio: $audio via $audioDecoder",
-            "first frame: ${if (firstFrameMs < 0) "-" else "$firstFrameMs ms"}, dropped: $dropped of ${dropped + rendered}, rebuffers: $rebuffers",
-        ).joinToString("\n") + if (error.isEmpty()) "" else "\nERROR: $error"
+    /** A page that stays as it was while another is on top. */
+    private class Screen(val view: View) {
+        var focus: View? = null
+        var stale = false
+        var refresh: () -> Unit = {}
     }
+
+    private lateinit var root: FrameLayout
+    private lateinit var busy: View
+    private val screens = ArrayList<Screen>()
+    private var resumed = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(16, 18, 22)) }
-        setContentView(root)
+        Lex.load(this)
+        root = FrameLayout(this)
+        busy = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(150, 0, 0, 0))
+            addView(ProgressBar(this@MainActivity).apply { indeterminateTintList = getColorStateList(R.color.text) }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
+            visibility = View.GONE
+        }
+        setContentView(FrameLayout(this).apply { addView(root); addView(busy) })
         Log.i(TAG, "device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        Log.i(TAG, "caps: ${caps()}")
+        Lex.signedOut = {
+            Lex.signOut(false)
+            Toast.makeText(this, "Please sign in again.", Toast.LENGTH_LONG).show()
+            start(Lex.base)
+        }
+        Session.changed = {
+            screens.forEach { it.stale = true }
+            if (resumed) refreshTop()
+        }
+        // For tests over adb: --es url, name and password sign in, and --el item plays something.
         val name = intent.getStringExtra("name")
-        val pass = intent.getStringExtra("password")
         val url = intent.getStringExtra("url").orEmpty()
-        if (name != null && pass != null) signIn(url, name, pass) else open(remember = false) { loginScreen(url, "") }
-    }
-
-    // ---- network ----
-
-    private fun request(method: String, path: String, body: JSONObject?): JSONObject {
-        val c = URL(base + path).openConnection() as HttpURLConnection
-        c.requestMethod = method
-        c.connectTimeout = 8000
-        c.readTimeout = 30000
-        if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
-        if (body != null) {
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(body.toString().toByteArray()) }
-        }
-        val ok = c.responseCode in 200..299
-        val text = (if (ok) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
-        if (!ok) throw Exception("HTTP ${c.responseCode}: " + (runCatching { JSONObject(text).getString("error") }.getOrNull() ?: text.take(200)))
-        return if (text.trimStart().startsWith("{")) JSONObject(text) else JSONObject()
-    }
-
-    private fun api(method: String, path: String, body: JSONObject? = null, fail: (String) -> Unit = ::message, done: (JSONObject) -> Unit = {}) {
-        net.execute {
-            val r = runCatching { request(method, path, body) }
-            ui.post {
-                if (isDestroyed) return@post
-                r.fold(done) { Log.e(TAG, "$method $path failed: $it"); fail(it.message ?: it.toString()) }
-            }
-        }
-    }
-
-    // ---- screens ----
-
-    private fun open(remember: Boolean = true, screen: () -> Unit) {
-        if (remember) back.addLast(current)
-        current = screen
-        screen()
-    }
-
-    @Deprecated("fine for a prototype")
-    override fun onBackPressed() {
-        stopPlayer()
-        val previous = back.removeLastOrNull() ?: return finish()
-        current = previous
-        previous()
-    }
-
-    private fun page(): LinearLayout {
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), dp(27), dp(48), dp(27)) }
-        root.removeAllViews()
-        root.addView(ScrollView(this).apply { addView(col) }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        return col
-    }
-
-    private fun message(text: String) = open { page().apply { addView(label("Something went wrong", 26f)); addView(label(text, 18f)); addView(button("Back") { onBackPressed() }) } }
-
-    private fun loginScreen(url: String, error: String) {
-        val col = page()
-        col.addView(label("Lex prototype", 30f))
-        val server = field("Server, e.g. http://192.168.1.10:8420", url, InputType.TYPE_TEXT_VARIATION_URI)
-        val name = field("Name", "", InputType.TYPE_CLASS_TEXT)
-        val pass = field("Password", "", InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        listOf(server, name, pass).forEach(col::addView)
-        col.addView(button("Sign in") { signIn(server.text.toString(), name.text.toString(), pass.text.toString()) })
-        if (error.isNotEmpty()) col.addView(label(error, 18f).apply { setTextColor(Color.rgb(255, 130, 120)) })
-        (if (url.isEmpty()) server else name).requestFocus()
-    }
-
-    private fun signIn(url: String, name: String, pass: String) {
-        base = url.trim().trimEnd('/').let { if (it.contains("://")) it else "http://$it" }
-        token = ""
-        api("POST", "/api/auth/login", JSONObject().put("name", name.trim()).put("password", pass), fail = { loginScreen(url, it) }) { r ->
-            token = r.getString("token")
-            Log.i(TAG, "signed in")
-            back.clear()
-            open(remember = false, ::homeScreen)
-            // For trying it from adb: --el item <id> --es mode auto|direct|hls
+        if (name != null) Lex.signIn(url, name, intent.getStringExtra("password").orEmpty(), { Log.e(TAG, "sign-in failed: $it"); start(url) }) {
+            start(url)
             val item = intent.getLongExtra("item", 0)
-            if (item > 0) play(item, intent.getStringExtra("mode") ?: "auto")
+            if (item > 0) play(item, if (intent.hasExtra("from")) intent.getIntExtra("from", 0).toDouble() else null)
         }
+        else start(url)
     }
 
-    private fun homeScreen() {
-        val col = page()
-        col.addView(row(label("Lex", 30f), button("Results (${results.size})") { open(screen = ::resultsScreen) }, button("What this TV decodes") { open(screen = ::capsScreen) }))
-        api("GET", "/api/home") { r ->
-            if (player != null || !col.isAttachedToWindow) return@api
-            var first: View? = null
-            for (shelf in r.getJSONArray("rows").objects()) {
-                col.addView(label(shelf.getString("title"), 20f))
-                val strip = LinearLayout(this)
-                for (it in shelf.getJSONArray("items").objects()) strip.addView(card(it).also { c -> if (first == null) first = c })
-                col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
-            }
-            if (first == null) col.addView(label("No titles yet.", 18f))
-            first?.requestFocus()
-            Log.i(TAG, "home: ${r.getJSONArray("rows").length()} rows")
-        }
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        waiting(false)
+        refreshTop()
     }
 
-    private fun card(it: JSONObject): View {
-        val id = it.getLong("id")
-        val art = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(40, 44, 52)) }
-        images.execute {
-            val bmp = runCatching {
-                val c = URL("$base/api/items/$id/image/poster").openConnection()
-                c.setRequestProperty("Authorization", "Bearer $token")
-                c.connectTimeout = 8000; c.readTimeout = 15000
-                val bytes = c.getInputStream().use { s -> s.readBytes() }
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                o.inSampleSize = maxOf(1, o.outWidth / 300); o.inJustDecodeBounds = false
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-            }.getOrNull()
-            if (bmp != null) ui.post { art.setImageBitmap(bmp) }
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            focusable { open { detailScreen(id) } }
-            addView(art, LinearLayout.LayoutParams(dp(120), dp(180)))
-            addView(label(name(it), 14f).apply { maxLines = 2; width = dp(120) })
-        }
-    }
-
-    private fun detailScreen(id: Long) {
-        val col = page()
-        api("GET", "/api/items/$id") { r ->
-            if (player != null || !col.isAttachedToWindow) return@api
-            val it = r.getJSONObject("item")
-            col.addView(label(name(it), 30f))
-            col.addView(label(it.optString("overview"), 16f).apply { maxLines = 5 })
-            val children = r.optJSONArray("children")
-            var focus: View? = null
-            if (children == null) {
-                val at = it.optJSONObject("userData")?.optDouble("position", 0.0) ?: 0.0
-                val auto = button(if (at > 0) "Resume at ${clock(at)}" else "Play") { play(id, "auto") }
-                focus = auto
-                col.addView(row(auto, button("Force direct") { play(id, "direct") }, button("Force HLS") { play(id, "hls") }, button("No Dolby Vision") { play(id, "nodv") }, button("From the start") { play(id, "auto", 0.0) }))
-            } else {
-                r.optJSONObject("nextEpisode")?.let { n -> focus = button("Play ${name(n)}") { play(n.getLong("id"), "auto") }.also(col::addView) }
-                for (c in children.objects()) {
-                    val b = button(name(c)) { open { detailScreen(c.getLong("id")) } }
-                    if (focus == null) focus = b
-                    col.addView(b)
-                }
-            }
-            focus?.requestFocus()
-        }
-    }
-
-    private fun resultsScreen() {
-        val col = page()
-        col.addView(label("Results", 30f))
-        if (results.isEmpty()) col.addView(label("Nothing played yet.", 18f))
-        // Focusable so the remote can scroll through them.
-        results.asReversed().forEach { a -> col.addView(label(a.toString(), 15f).apply { setPadding(dp(12), dp(12), dp(12), dp(12)); focusable {} }) }
-    }
-
-    private fun capsScreen() {
-        val col = page()
-        col.addView(label("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", 26f))
-        val c = caps()
-        for (k in listOf("nativeVideo", "nativeAudio", "direct")) {
-            val m = c.getJSONObject(k)
-            val (yes, no) = m.keys().asSequence().toList().partition { m.getBoolean(it) }
-            col.addView(label("$k\n  yes: ${yes.joinToString()}\n  no: ${no.joinToString()}", 18f).apply { focusable {} })
-        }
-    }
-
-    // ---- what this TV decodes, in the keys Lex's planner uses ----
-
-    private fun caps(): JSONObject {
-        val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-        fun video(mime: String, profile: Int? = null): Boolean = runCatching {
-            val f = MediaFormat.createVideoFormat(mime, 1920, 1080)
-            if (profile != null) f.setInteger(MediaFormat.KEY_PROFILE, profile)
-            list.findDecoderForFormat(f) != null
-        }.getOrDefault(false)
-        fun audio(mime: String) = runCatching { list.findDecoderForFormat(MediaFormat.createAudioFormat(mime, 48000, 2)) != null }.getOrDefault(false)
-        val out = runCatching { AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null) }.getOrNull()
-        fun pass(encoding: Int) = out?.supportsEncoding(encoding) == true
-        val v = JSONObject()
-            .put("h264", video(MimeTypes.VIDEO_H264)).put("h264_10", video(MimeTypes.VIDEO_H264, CodecProfileLevel.AVCProfileHigh10))
-            .put("hevc", video(MimeTypes.VIDEO_H265)).put("hevc10", video(MimeTypes.VIDEO_H265, CodecProfileLevel.HEVCProfileMain10))
-            .put("av1", video(MimeTypes.VIDEO_AV1)).put("av1_10", video(MimeTypes.VIDEO_AV1, CodecProfileLevel.AV1ProfileMain10))
-            .put("vp9", video(MimeTypes.VIDEO_VP9)).put("vp9_10", video(MimeTypes.VIDEO_VP9, CodecProfileLevel.VP9Profile2))
-            .put("vp8", video(MimeTypes.VIDEO_VP8)).put("dv5", video(MimeTypes.VIDEO_DOLBY_VISION, CodecProfileLevel.DolbyVisionProfileDvheStn))
-            .put("mpeg4", video(MimeTypes.VIDEO_MP4V)).put("mpeg2video", video(MimeTypes.VIDEO_MPEG2))
-        val a = JSONObject()
-            .put("aac", audio(MimeTypes.AUDIO_AAC)).put("mp3", audio(MimeTypes.AUDIO_MPEG)).put("mp2", audio(MimeTypes.AUDIO_MPEG_L2))
-            .put("opus", audio(MimeTypes.AUDIO_OPUS)).put("vorbis", audio(MimeTypes.AUDIO_VORBIS)).put("flac", audio(MimeTypes.AUDIO_FLAC)).put("alac", audio(MimeTypes.AUDIO_ALAC))
-            .put("ac3", audio(MimeTypes.AUDIO_AC3) || pass(AudioFormat.ENCODING_AC3))
-            .put("eac3", audio(MimeTypes.AUDIO_E_AC3) || pass(AudioFormat.ENCODING_E_AC3))
-            .put("dts", audio(MimeTypes.AUDIO_DTS) || pass(AudioFormat.ENCODING_DTS))
-            .put("truehd", audio(MimeTypes.AUDIO_TRUEHD) || pass(AudioFormat.ENCODING_DOLBY_TRUEHD))
-        val containers = JSONObject()
-        for (k in listOf("mp4", "mkv", "webm", "ts", "m2ts", "avi")) containers.put(k, true) // ExoPlayer's own extractors
-        // mse=false: what can't play directly comes as HLS.
-        return JSONObject().put("mse", false).put("direct", containers).put("nativeVideo", v).put("nativeAudio", a)
-    }
-
-    // ---- playback ----
-
-    private fun play(id: Long, mode: String, from: Double? = null, replace: Boolean = false) {
-        val a = Attempt("item $id", mode)
-        api("GET", "/api/items/$id") { d ->
-            val it = d.getJSONObject("item")
-            val start = from ?: it.optJSONObject("userData")?.optDouble("position", 0.0) ?: 0.0
-            val req = JSONObject().put("itemId", id).put("audio", -1).put("subtitle", -1).put("start", start).put("caps", caps())
-                .put("mode", when (mode) { "direct" -> "direct"; "hls" -> "remux"; else -> "auto" }).put("forceHls", mode == "hls")
-            api("POST", "/api/playback/plan", req) { r ->
-                val plan = r.getJSONObject("plan")
-                if (r.has("wait")) return@api message("The server is busy converting for someone else. Try again later.")
-                val shown = Attempt(name(it), mode)
-                results.add(shown)
-                val file = r.optJSONObject("file")
-                shown.source = file?.optString("name").orEmpty()
-                shown.plan = "${plan.getString("method")}${if (plan.optBoolean("hls")) " over HLS" else ""}, ${plan.optString("videoOut")} / ${plan.optString("audioOut")}"
-                shown.reasons = plan.optJSONArray("reasons")?.let { j -> (0 until j.length()).joinToString("; ") { i -> j.getString(i) } }.orEmpty()
-                shown.state = "loading"
-                val screen = { playerScreen(id, shown, plan, start, d.optJSONObject("next")) }
-                if (replace) { stopPlayer(); root.removeAllViews(); screen() } else open(screen = screen)
-            }
-        }
-        Log.i(TAG, "play: ${a.title} [$mode]")
-    }
-
-    private fun playerScreen(id: Long, a: Attempt, plan: JSONObject, start: Double, next: JSONObject?) {
-        stopPlayer()
-        attempt = a
-        root.removeAllViews()
-        val view = PlayerView(this).apply { setShowSubtitleButton(true); setShowNextButton(false); setShowPreviousButton(false); isFocusable = true }
-        val info = label("", 13f).apply { setBackgroundColor(Color.argb(170, 0, 0, 0)); setPadding(dp(10), dp(8), dp(10), dp(8)); isFocusable = false }
-        root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        root.addView(info, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(dp(24), dp(24), 0, 0) })
-
-        val http = DefaultHttpDataSource.Factory().setUserAgent("Lex Android TV prototype").setReadTimeoutMs(30000)
-            .setDefaultRequestProperties(mapOf("Authorization" to "Bearer $token"))
-        // "nodv" plays Dolby Vision profile 8 as the HDR10 HEVC it contains.
-        val renderers = DefaultRenderersFactory(this).setMediaCodecSelector { mime, secure, tunneling ->
-            if (a.mode == "nodv" && mime == MimeTypes.VIDEO_DOLBY_VISION) emptyList() else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-        }
-        val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http)).build()
-        player = p
-        val began = SystemClock.elapsedRealtime()
-        fun show() { info.text = a.toString() }
-        fun log() { show(); Log.i(TAG, "result: " + a.toString().replace("\n", " | ")) }
-        p.addAnalyticsListener(object : AnalyticsListener {
-            override fun onVideoDecoderInitialized(e: AnalyticsListener.EventTime, decoderName: String, at: Long, took: Long) { a.videoDecoder = decoderName; show() }
-            override fun onAudioDecoderInitialized(e: AnalyticsListener.EventTime, decoderName: String, at: Long, took: Long) { a.audioDecoder = decoderName; show() }
-            override fun onVideoInputFormatChanged(e: AnalyticsListener.EventTime, format: Format, reuse: DecoderReuseEvaluation?) { a.video = "${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height}"; show() }
-            override fun onAudioInputFormatChanged(e: AnalyticsListener.EventTime, format: Format, reuse: DecoderReuseEvaluation?) { a.audio = "${format.sampleMimeType} ${format.channelCount}ch"; show() }
-            override fun onRenderedFirstFrame(e: AnalyticsListener.EventTime, output: Any, at: Long) {
-                if (a.firstFrameMs < 0) { a.firstFrameMs = SystemClock.elapsedRealtime() - began; log() }
-            }
-        })
-        p.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_BUFFERING && a.firstFrameMs >= 0) a.rebuffers++ // seeks count too
-                a.state = when (state) { Player.STATE_READY -> "playing"; Player.STATE_BUFFERING -> "buffering"; Player.STATE_ENDED -> "ended"; else -> a.state }
-                log()
-                // Another onBackPressed-free step: go on to the next episode.
-                if (state == Player.STATE_ENDED) { if (next != null) play(next.getLong("id"), "auto", replace = true) else ui.post { if (player === p) onBackPressed() } }
-            }
-            override fun onPlayerError(e: PlaybackException) {
-                a.state = "failed"
-                a.error = "${e.errorCodeName}: ${e.cause?.message ?: e.message}"
-                log()
-                val at = maxOf(p.currentPosition / 1000.0, 0.0)
-                if (a.mode == "auto") play(id, "hls", if (at > 0) at else start, replace = true) // what a real app would do
-            }
-        })
-        // Lex closes sessions that stop reporting, and saves the resume point from these.
-        val sid = plan.getString("sessionId")
-        val beat = object : Runnable {
-            override fun run() {
-                if (player !== p) return
-                count(p, a); log()
-                val body = JSONObject().put("sessionId", sid).put("fileId", fileId(plan)).put("method", plan.getString("method"))
-                    .put("position", p.currentPosition / 1000.0).put("paused", !p.isPlaying)
-                api("POST", "/api/playback/progress", body, fail = { })
-                ui.postDelayed(this, 10000)
-            }
-        }
-        closing = { api("POST", "/api/playback/stop", JSONObject().put("sessionId", sid).put("position", it), fail = { }) }
-        view.player = p
-        p.setMediaItem(MediaItem.Builder().setUri(base + plan.getString("url")).apply { if (plan.optBoolean("hls")) setMimeType(MimeTypes.APPLICATION_M3U8) }.build(), if (start > 0) (start * 1000).toLong() else C.TIME_UNSET)
-        p.playWhenReady = true
-        p.prepare()
-        view.requestFocus()
-        ui.postDelayed(beat, 5000)
-        show()
-    }
-
-    // From the decoder itself: ExoPlayer's callback only reports drops 50 at a time.
-    private fun count(p: ExoPlayer, a: Attempt) {
-        val c = p.videoDecoderCounters ?: return
-        c.ensureUpdated()
-        a.dropped = c.droppedBufferCount
-        a.rendered = c.renderedOutputBufferCount
-    }
-
-    private var closing: ((Double) -> Unit)? = null
-
-    private fun fileId(plan: JSONObject) = Regex("/api/files/(\\d+)/").find(plan.getString("url"))?.groupValues?.get(1)?.toLong() ?: 0
-
-    private fun stopPlayer() {
-        val p = player ?: return
-        attempt?.let { count(p, it) }
-        player = null
-        closing?.invoke(p.currentPosition / 1000.0)
-        closing = null
-        attempt?.let { if (it.state != "failed") it.state = "stopped at ${clock(p.currentPosition / 1000.0)}"; Log.i(TAG, "final: " + it.toString().replace("\n", " | ")) }
-        p.release()
+    override fun onPause() {
+        super.onPause()
+        resumed = false
     }
 
     override fun onStop() {
         super.onStop()
-        if (player != null) onBackPressed() // Home pressed: free the decoder
+        // The player may be over this now, or someone left. Either way nobody waits here.
+        if (busy.visibility == View.VISIBLE) Session.cancel()
+        Art.trim()
     }
 
-    // ---- view helpers ----
-
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun clock(s: Double) = "%d:%02d:%02d".format(s.toInt() / 3600, s.toInt() / 60 % 60, s.toInt() % 60)
-    private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
-
-    private fun name(it: JSONObject): String {
-        val title = it.optString("title")
-        if (it.optString("kind") != "episode") return title
-        val show = it.optString("showTitle")
-        return (if (show.isEmpty()) "" else "$show ") + "S%02dE%02d %s".format(it.optInt("season"), it.optInt("episode"), title)
+    private fun start(url: String) {
+        screens.clear()
+        root.removeAllViews()
+        if (Lex.signedIn) home() else signIn(url)
     }
 
-    private fun label(text: String, size: Float) = TextView(this).apply { this.text = text; textSize = size; setTextColor(Color.WHITE); setPadding(0, dp(6), dp(12), dp(6)) }
-    private fun row(vararg views: View) = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; views.forEach { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)) } }
-    private fun button(text: String, click: () -> Unit) = Button(this).apply {
-        this.text = text; isAllCaps = false; textSize = 16f; setTextColor(Color.WHITE); setPadding(dp(16), dp(8), dp(16), dp(8))
-        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-        focusable(click)
-    }
-    private fun field(hint: String, value: String, type: Int) = EditText(this).apply {
-        this.hint = hint; setText(value); inputType = InputType.TYPE_CLASS_TEXT or type; textSize = 18f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-        layoutParams = LinearLayout.LayoutParams(dp(480), WRAP_CONTENT)
+    // Pages
+
+    private fun open(view: View): Screen {
+        val s = Screen(view)
+        val under = screens.lastOrNull()
+        under?.focus = under?.view?.findFocus()
+        screens.add(s)
+        root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        view.alpha = 0f
+        view.animate().alpha(1f).setDuration(160).withEndAction { if (screens.lastOrNull() === s) under?.view?.visibility = View.INVISIBLE }
+        under?.view?.let { block(it, true) }
+        return s
     }
 
-    private fun View.focusable(click: () -> Unit) {
-        fun box(on: Boolean) = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(if (on) Color.rgb(60, 66, 78) else Color.TRANSPARENT); setStroke(dp(2), if (on) Color.rgb(242, 184, 75) else Color.TRANSPARENT) }
-        isFocusable = true
-        isClickable = true
-        background = box(false)
-        setOnFocusChangeListener { _, on -> background = box(on) }
-        setOnClickListener { click() }
+    /** Keeps the arrow keys out of a page that is under another. */
+    private fun block(v: View, on: Boolean) { (v as FrameLayout).descendantFocusability = if (on) FrameLayout.FOCUS_BLOCK_DESCENDANTS else FrameLayout.FOCUS_AFTER_DESCENDANTS }
+
+    @Deprecated("The way that works on every Android version")
+    override fun onBackPressed() {
+        if (busy.visibility == View.VISIBLE) {
+            Session.cancel()
+            waiting(false)
+            return
+        }
+        if (screens.size < 2) return finish()
+        val gone = screens.removeAt(screens.size - 1)
+        val s = screens.last()
+        s.view.visibility = View.VISIBLE
+        block(s.view, false)
+        if (s.focus?.isAttachedToWindow != true || s.focus?.requestFocus() != true) s.view.requestFocus()
+        gone.view.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(gone.view) }
+        block(gone.view, true)
+        refreshTop()
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        stopPlayer()
-        net.shutdown()
-        images.shutdownNow()
+    private fun refreshTop() {
+        val s = screens.lastOrNull() ?: return
+        if (!s.stale) return
+        s.stale = false
+        s.refresh()
+    }
+
+    private fun top(s: Screen) = screens.lastOrNull() === s
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean =
+        if (busy.visibility == View.VISIBLE && e.keyCode != KeyEvent.KEYCODE_BACK) true else super.dispatchKeyEvent(e)
+
+    private fun waiting(on: Boolean) { busy.visibility = if (on) View.VISIBLE else View.GONE }
+
+    private fun play(id: Long, from: Double? = null) {
+        waiting(true)
+        Session.play(id, from) {
+            waiting(false)
+            Log.w(TAG, "can't start item $id: $it")
+            problem(it)
+        }
+    }
+
+    private fun problem(text: String) {
+        val ok = button("Close") { onBackPressed() }
+        open(FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(225, 12, 13, 16))
+            addView(column(title("Can’t play this"), body(text, 18f), line(0, ok)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
+        })
+        ok.requestFocus()
+    }
+
+    /** Fills a page's empty space: waiting, nothing there, or an error with another try. */
+    private fun note(into: LinearLayout, text: String, retry: (() -> Unit)?) {
+        into.removeAllViews()
+        val words = if (text.isEmpty()) ProgressBar(this).apply { indeterminateTintList = getColorStateList(R.color.quiet) } else body(text, 18f)
+        into.addView(words, LinearLayout.LayoutParams(if (text.isEmpty()) dp(40) else dp(620), WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(48), 0, 0) })
+        if (retry == null) return
+        val again = button("Try again") { note(into, "", null); retry() }
+        into.addView(again, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(20), 0, 0) })
+        if (into.rootView.findFocus() == null) again.requestFocus()
+    }
+
+    // Signing in
+
+    private fun signIn(url: String) {
+        val view = FrameLayout(this)
+        val s = open(view)
+        val col = column()
+        view.addView(col, FrameLayout.LayoutParams(dp(440), WRAP_CONTENT, Gravity.CENTER))
+        fun shell(head: String, help: String) {
+            col.removeAllViews()
+            col.addView(ImageView(this).apply { setImageResource(R.drawable.wordmark) }, LinearLayout.LayoutParams(dp(96), dp(59)).apply { marginStart = -dp(2) })
+            col.addView(title(head), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
+            col.addView(body(help), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(8) })
+        }
+        fun add(v: View) = col.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+
+        lateinit var servers: () -> Unit
+        fun account(server: String) {
+            shell("Sign in", Lex.address(server).substringAfter("://"))
+            val wrong = body("").apply { setTextColor(getColor(R.color.problem)); visibility = View.GONE }
+            lateinit var name: EditText
+            lateinit var pass: EditText
+            lateinit var go: TextView
+            fun send() {
+                if (!go.isEnabled) return
+                getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+                go.isEnabled = false
+                go.text = "Signing in…"
+                Lex.signIn(server, name.text.toString(), pass.text.toString(), {
+                    go.isEnabled = true
+                    go.text = "Sign in"
+                    wrong.text = it
+                    wrong.visibility = View.VISIBLE
+                }) { start(server) }
+            }
+            name = field("Name", false, EditorInfo.IME_ACTION_NEXT) {}
+            pass = field("Password", true, EditorInfo.IME_ACTION_DONE) { send() }
+            go = button("Sign in") { send() }
+            listOf(name, pass, wrong).forEach(::add)
+            col.addView(line(12, go, button("Another server") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
+            name.requestFocus()
+        }
+        fun byHand() {
+            shell("Where is Lex?", "The address you open Lex with in a browser, such as 192.168.1.10")
+            lateinit var at: EditText
+            at = field("Address", false, EditorInfo.IME_ACTION_DONE) { if (at.text.isNotBlank()) account(at.text.toString()) }
+            add(at)
+            col.addView(line(12, button("Continue") { if (at.text.isNotBlank()) account(at.text.toString()) }, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
+            at.requestFocus()
+        }
+        servers = {
+            shell("Welcome", "Looking for Lex on your home network…")
+            col.requestFocus()
+            val typed = button("Type an address") { byHand() }
+            add(typed)
+            typed.requestFocus()
+            Lex.find { found ->
+                if (!top(s) || !typed.isAttachedToWindow) return@find
+                Log.i(TAG, "found ${found.size} servers")
+                if (found.isEmpty()) return@find byHand()
+                shell("Welcome", if (found.size == 1) "Found Lex on your network" else "Choose your Lex server")
+                val all = found.map { (name, at) -> button("$name   ${at.substringAfter("://").substringBefore(':')}", R.drawable.play) { account(at) } }
+                (all + button("Type an address") { byHand() }).forEach(::add)
+                all[0].requestFocus()
+            }
+        }
+        if (url.isEmpty()) servers() else account(url)
+    }
+
+    // Home
+
+    private fun home() {
+        val view = FrameLayout(this)
+        val s = open(view)
+        val shelves = Shelves(this)
+        view.addView(shelves)
+        val tabs = line(12).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), dp(6)) }
+        tabs.addView(ImageView(this).apply { setImageResource(R.drawable.wordmark) }, LinearLayout.LayoutParams(dp(64), dp(39)).apply { marginEnd = dp(24) })
+        val places = line(12)
+        tabs.addView(places, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        tabs.addView(TextClock(this).apply { textSize = 18f; setTextColor(getColor(R.color.quiet)) })
+        val content = column()
+        shelves.list.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val rows = LinkedHashMap<String, Cards>()
+        note(content, "", null)
+        shelves.list.addView(content)
+
+        fun fill(r: JSONObject) {
+            if (places.childCount == 0) {
+                for (l in r.optJSONArray("libraries").objects()) places.addView(button(l.text("name")) { library(l) })
+                places.addView(button("Search") { search() })
+                places.addView(button("Account") { account() })
+                for (i in 0 until places.childCount) (places.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
+            }
+            val found = r.optJSONArray("rows").objects()
+            Log.i(TAG, "home: ${found.size} rows")
+            val ids = found.map { it.text("id") }
+            if (ids == rows.keys.toList() && rows.isNotEmpty()) {
+                for (row in found) rows[row.text("id")]?.submit(row.getJSONArray("items").objects())
+                return
+            }
+            val held = shelves.list.indexOfChild(content) >= 0 && content.hasFocus()
+            val fresh = rows.isEmpty()
+            rows.clear()
+            // The shelves sit directly in the list, which scrolls to them one by one.
+            while (shelves.list.childCount > 1) shelves.list.removeViewAt(1)
+            if (found.isEmpty()) {
+                shelves.list.addView(content)
+                return note(content, "Nothing here yet. Titles appear once Lex has found them.") { s.refresh() }
+            }
+            for (row in found) {
+                val cards = Cards(row.text("kind") == "landscape", false) { detail(it.getLong("id")) }
+                cards.submit(row.getJSONArray("items").objects())
+                rows[row.text("id")] = cards
+                shelves.list.addView(column(title(row.text("title"), 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, strip(cards)), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+            if (top(s) && (fresh || held || view.findFocus() == null)) shelves.list.getChildAt(1).requestFocus()
+        }
+        s.refresh = {
+            Lex.get("/api/home", { if (rows.isEmpty()) note(content, it) { s.refresh() } else Toast.makeText(this, it, Toast.LENGTH_LONG).show() }, ::fill)
+        }
+        s.refresh()
+    }
+
+    private fun account() {
+        val out = button("Sign out") { Lex.signOut(true); start(Lex.base) }
+        val close = button("Back") { onBackPressed() }
+        val words = body("Connected to ${Lex.base.substringAfter("://")}", 18f)
+        open(FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(235, 12, 13, 16))
+            addView(column(title("Account"), words, line(12, close, out)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
+        })
+        close.requestFocus()
+        Lex.get("/api/me", {}) { words.text = "Signed in as ${it.optJSONObject("user")?.text("name")}\n${it.text("serverName").ifEmpty { "Lex" }} ${it.text("version")} at ${Lex.base.substringAfter("://")}" }
+    }
+
+    // A library
+
+    private fun library(l: JSONObject) {
+        val view = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.ground)) }
+        val s = open(view)
+        val head = title(l.text("name"))
+        val sorts = line(12)
+        val empty = column()
+        val grid = VerticalGridView(this).apply {
+            setNumColumns(6)
+            setColumnWidth(dp(128))
+            horizontalSpacing = dp(19)
+            verticalSpacing = dp(18)
+            setPadding(dp(SIDE), dp(16), dp(SIDE), dp(40))
+            clipToPadding = false
+            itemAnimator = null
+        }
+        val cards = Cards(false, false) { detail(it.getLong("id")) }
+        grid.adapter = cards
+        view.addView(column(line(28, head, sorts).apply { setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8)) }, empty).apply {
+            addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        })
+        var sort = "latest&desc=1"
+        var filter = ""
+        var turn = 0
+        var loading = false
+        var more = true
+        fun load(from: Int, count: Int, focus: Boolean) {
+            val t = ++turn
+            loading = true
+            if (from == 0 && cards.items.isEmpty()) note(empty, "", null)
+            Lex.get("/api/items?library=${l.getLong("id")}&sort=$sort&filter=$filter&limit=$count&offset=$from", {
+                if (t != turn) return@get
+                loading = false
+                if (cards.items.isEmpty()) note(empty, it) { load(0, count, true) }
+            }) { r ->
+                if (t != turn) return@get
+                loading = false
+                val got = r.getJSONArray("items").objects()
+                more = got.size == count
+                cards.submit(if (from == 0) got else cards.items + got)
+                empty.removeAllViews()
+                if (cards.items.isEmpty()) note(empty, if (filter.isEmpty()) "Nothing here yet." else "You’ve watched everything here.", null)
+                head.text = l.text("name")
+                if (focus && top(s)) grid.requestFocus()
+            }
+        }
+        val chips = listOf("Recently added" to "latest&desc=1", "A to Z" to "title", "Newest" to "premiere&desc=1", "Best rated" to "rating&desc=1")
+        fun mark() {
+            chips.forEachIndexed { i, c -> sorts.getChildAt(i).alpha = if (c.second == sort) 1f else 0.6f }
+            sorts.getChildAt(chips.size).alpha = if (filter.isEmpty()) 0.6f else 1f
+        }
+        fun again() {
+            mark()
+            grid.scrollToPosition(0)
+            grid.selectedPosition = 0
+            load(0, 60, false)
+        }
+        for ((n, by) in chips) sorts.addView(button(n) { sort = by; again() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
+        sorts.addView(button("Unwatched only") { filter = if (filter.isEmpty()) "unplayed" else ""; again() })
+        mark()
+        grid.addOnChildViewHolderSelectedListener(object : OnChildViewHolderSelectedListener() {
+            override fun onChildViewHolderSelected(parent: RecyclerView, child: RecyclerView.ViewHolder?, position: Int, sub: Int) {
+                if (more && !loading && position >= cards.items.size - 18) grid.post { if (more && !loading) load(cards.items.size, 60, false) }
+            }
+        })
+        s.refresh = { if (cards.items.isNotEmpty()) load(0, maxOf(60, cards.items.size), false) }
+        load(0, 60, true)
+        sorts.getChildAt(0).requestFocus()
+    }
+
+    // Search
+
+    private fun search() {
+        val view = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.ground)) }
+        val s = open(view)
+        val shelves = Shelves(this)
+        view.addView(shelves)
+        val box = field("Films, shows and episodes", false, EditorInfo.IME_ACTION_SEARCH) { shelves.post { shelves.list.getChildAt(1)?.requestFocus() } }
+        shelves.list.addView(LinearLayout(this).apply {
+            setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8))
+            addView(box, LinearLayout.LayoutParams(dp(520), WRAP_CONTENT))
+        })
+        var turn = 0
+        fun look() {
+            val q = box.text.toString().trim()
+            val t = ++turn
+            fun clear() { while (shelves.list.childCount > 1) shelves.list.removeViewAt(1) }
+            fun tell(text: String) { clear(); shelves.list.addView(body(text, 18f).apply { setPadding(dp(SIDE), dp(32), dp(SIDE), 0) }) }
+            if (q.isEmpty()) return clear()
+            Lex.get("/api/search?q=${Lex.encode(q)}", { if (t == turn) tell(it) }) { r ->
+                if (t != turn) return@get
+                clear()
+                for ((key, name) in listOf("movies" to "Films", "shows" to "Shows", "episodes" to "Episodes")) {
+                    val found = r.optJSONArray(key).objects()
+                    if (found.isEmpty()) continue
+                    val cards = Cards(key == "episodes", false) { detail(it.getLong("id")) }
+                    cards.submit(found)
+                    shelves.list.addView(column(title(name, 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, strip(cards)), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                }
+                if (shelves.list.childCount == 1) tell("Nothing found for “$q”.")
+            }
+        }
+        val soon = Runnable { look() }
+        box.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(t: Editable?) { box.removeCallbacks(soon); box.postDelayed(soon, 350) }
+        })
+        s.refresh = {}
+        box.requestFocus()
+        box.post { getSystemService(InputMethodManager::class.java).showSoftInput(box, 0) }
+    }
+
+    // One title
+
+    private fun detail(id: Long, season: Int = -1) {
+        val view = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.ground)) }
+        val s = open(view)
+        val back = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        view.addView(FrameLayout(this).apply {
+            val ground = getColor(R.color.ground)
+            addView(back, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ground, ground and 0x99FFFFFF.toInt(), ground and 0x22FFFFFF)) }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(ground, ground and 0x00FFFFFF)) }, FrameLayout.LayoutParams(MATCH_PARENT, dp(160), Gravity.BOTTOM))
+        }, FrameLayout.LayoutParams(dp(660), dp(372), Gravity.TOP or Gravity.END))
+        val shelves = Shelves(this)
+        view.addView(shelves)
+        val head = column().apply { setPadding(dp(SIDE), dp(56), 0, 0) }
+        shelves.list.addView(head)
+        note(head, "", null)
+        var buttons: LinearLayout? = null
+        var seasons: LinearLayout? = null
+        var picked = season
+        var episodes: Cards? = null
+
+        fun showSeason(it: JSONObject, focusOn: Long?) {
+            picked = it.optInt("season")
+            seasons?.let { row -> for (i in 0 until row.childCount) row.getChildAt(i).alpha = if (row.getChildAt(i).tag == picked) 1f else 0.6f }
+            val now = picked
+            Lex.get("/api/items/${it.getLong("id")}", { m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show() }) { r ->
+                if (picked != now) return@get
+                val list = r.optJSONArray("children").objects()
+                val cards = episodes ?: Cards(true, true) { e -> detail(e.getLong("id")) }.also { c ->
+                    episodes = c
+                    shelves.list.addView(strip(c), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                }
+                cards.submit(list)
+                val at = list.indexOfFirst { e -> e.getLong("id") == focusOn }
+                val grid = shelves.list.getChildAt(shelves.list.childCount - 1) as androidx.leanback.widget.HorizontalGridView
+                if (focusOn != null) grid.selectedPosition = maxOf(0, at)
+            }
+        }
+
+        fun fill(r: JSONObject) {
+            val item = r.getJSONObject("item")
+            val kind = item.text("kind")
+            val children = r.optJSONArray("children").objects()
+            val show = r.optJSONObject("show")
+            val data = item.optJSONObject("userData")
+            val file = r.optJSONArray("files").objects().firstOrNull()
+            // Keeps focus on the same button when the page is brought up to date.
+            val held = buttons?.let { b -> (0 until b.childCount).firstOrNull { i -> b.getChildAt(i).isFocused } }
+            val inHead = head.hasFocus()
+            head.removeAllViews()
+            fun words(v: View, top: Int, width: Int = 560) = head.addView(v, LinearLayout.LayoutParams(dp(width), WRAP_CONTENT).apply { topMargin = dp(top) })
+            if (kind == "episode" && show != null) words(body(show.text("title"), 18f).apply { setTextColor(getColor(R.color.brand)) }, 0)
+            words(title(item.text("title"), 36f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 2)
+            val length = file?.optDouble("duration", 0.0) ?: 0.0
+            words(body(listOf(
+                if (kind == "episode") "Season ${item.optInt("season")}, episode ${item.optInt("episode")}" else "",
+                item.optInt("year").takeIf { y -> y > 0 }?.toString().orEmpty(),
+                if (length > 0) minutes(length) else "",
+                item.text("contentRating"),
+                item.optDouble("rating", 0.0).takeIf { n -> n > 0 }?.let { n -> "★ %.1f".format(n) }.orEmpty(),
+                item.optJSONArray("genres")?.let { g -> (0 until minOf(3, g.length())).joinToString(", ") { i -> g.getString(i) } }.orEmpty(),
+            ).filter { t -> t.isNotEmpty() }.joinToString("   ·   "), 15f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, 6)
+            val about = item.text("overview").ifEmpty { item.text("tagline") }
+            if (about.isNotEmpty()) words(body(about, 16f).apply { maxLines = if (children.isEmpty()) 6 else 3; ellipsize = TextUtils.TruncateAt.END; setTextColor(getColor(R.color.text)) }, 14)
+            if (file != null) words(body(facts(file), 14f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 12)
+
+            val row = line(12)
+            buttons = row
+            if (children.isEmpty()) {
+                val at = data?.optDouble("position", 0.0) ?: 0.0
+                row.addView(button(if (at > 0) "Resume, ${minutes(length - at)} left" else "Play", R.drawable.play) { play(id) })
+                if (at > 0) row.addView(button("From the start") { play(id, 0.0) })
+                r.optJSONObject("next")?.let { n -> row.addView(button("Next episode") { detail(n.getLong("id")) }) }
+                if (show != null) row.addView(button("All episodes") { detail(show.getLong("id"), item.optInt("season")) })
+            } else r.optJSONObject("nextEpisode")?.let { n ->
+                val at = n.optJSONObject("userData")?.optDouble("position", 0.0) ?: 0.0
+                row.addView(button("${if (at > 0) "Resume" else "Play"} S${n.optInt("season")} E${n.optInt("episode")}", R.drawable.play) { play(n.getLong("id")) })
+            }
+            val seen = if (children.isEmpty()) data?.optBoolean("played") == true else children.isNotEmpty() && children.all { c -> c.optInt("unplayedCount") == 0 }
+            fun toggle(path: String, key: String, on: Boolean) = Lex.post("/api/items/$id/$path", JSONObject().put(key, on), { m -> Toast.makeText(this, m, Toast.LENGTH_LONG).show() }) {
+                Session.changed()
+            }
+            row.addView(button(if (seen) "Watched" else "Mark watched", if (seen) R.drawable.check else 0) { toggle("played", "played", !seen) })
+            if (kind != "episode") {
+                val listed = data?.optBoolean("watchlist") == true
+                row.addView(button(if (listed) "On your watchlist" else "Add to watchlist", if (listed) R.drawable.check else 0) { toggle("watchlist", "watchlist", !listed) })
+            }
+            for (i in 0 until row.childCount) (row.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
+            head.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(22); bottomMargin = dp(18) })
+            if (top(s) && (inHead || view.findFocus() == null)) (row.getChildAt(minOf(held ?: 0, row.childCount - 1)) ?: row).requestFocus()
+
+            if (back.drawable == null) Art.show(back, Art.url(id, "backdrop", 1280, item.optLong("updatedAt")))
+            if (children.isEmpty()) return
+            // A show: its seasons, and the episodes of one.
+            val next = r.optJSONObject("nextEpisode")
+            val all = children.filter { c -> c.text("kind") == "season" }
+            if (all.isEmpty()) return
+            val open = all.firstOrNull { c -> c.optInt("season") == picked } ?: all.firstOrNull { c -> c.optInt("season") == (next?.optInt("season") ?: 1) } ?: all[0]
+            if (seasons == null) {
+                val names = line(12).apply { setPadding(dp(SIDE), dp(6), dp(SIDE), dp(6)) }
+                for (c in all) names.addView(button(c.text("title").ifEmpty { "Season ${c.optInt("season")}" }) { showSeason(c, 0) }.apply { tag = c.optInt("season") }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
+                seasons = names
+                shelves.list.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; isFocusable = false; addView(names) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                showSeason(open, next?.optLong("id"))
+            } else showSeason(open, null)
+        }
+        s.refresh = { Lex.get("/api/items/$id", { if (buttons == null) note(head, it) { s.refresh() } }, ::fill) }
+        s.refresh()
+    }
+
+    /** What is in the file: picture, sound and subtitles. */
+    private fun facts(file: JSONObject): String {
+        val h = file.optInt("height")
+        val w = file.optInt("width")
+        val size = when { w >= 3200 || h >= 2000 -> "4K"; w >= 1800 || h >= 1000 -> "1080p"; w >= 1200 || h >= 700 -> "720p"; h > 0 -> "${h}p"; else -> "" }
+        val streams = file.optJSONObject("info")?.optJSONArray("streams").objects()
+        fun language(o: JSONObject) = o.text("language").let { l -> if (l.isEmpty() || l == "und") "" else java.util.Locale(l).displayLanguage }
+        val sound = streams.filter { it.text("type") == "audio" }.map { listOf(language(it), when (it.optInt("channels")) { 0 -> ""; 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "" }).filter(String::isNotEmpty).joinToString(" ") }.filter(String::isNotEmpty).distinct()
+        val text = file.optJSONArray("subtitles").objects().map(::language).filter(String::isNotEmpty).distinct()
+        fun few(l: List<String>) = l.take(3).joinToString(", ") + if (l.size > 3) " and ${l.size - 3} more" else ""
+        return listOf(listOf(size, file.text("hdr")).filter(String::isNotEmpty).joinToString(" "), few(sound), if (text.isEmpty()) "" else "Subtitles: ${few(text)}").filter(String::isNotEmpty).joinToString("   ·   ")
     }
 }

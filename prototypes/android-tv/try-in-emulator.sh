@@ -20,11 +20,21 @@ emulator_up() {
 clips() {
   sudo apt-get update -q >out/apt.log 2>&1
   sudo apt-get install -yq ffmpeg >>out/apt.log 2>&1
-  local v="-f lavfi -i testsrc2=s=1280x720:r=24:d=60 -f lavfi -i sine=440:d=60 -g 48 -pix_fmt yuv420p"
-  mkdir -p "$M"/{Direct,Hevc,Dts}\ Clip\ \(2020\)
-  ffmpeg -v error $v -c:v libx264 -preset ultrafast -c:a aac "$M/Direct Clip (2020)/Direct Clip (2020).mp4" &
-  ffmpeg -v error $v -c:v libx265 -preset ultrafast -x265-params log-level=error -c:a eac3 "$M/Hevc Clip (2020)/Hevc Clip (2020).mkv" &
-  ffmpeg -v error $v -c:v libx264 -preset ultrafast -c:a dca -ac 2 -strict -2 "$M/Dts Clip (2020)/Dts Clip (2020).mkv" &
+  local v="-f lavfi -i testsrc2=s=1280x720:r=24:d=60 -f lavfi -i sine=440:d=60" q="-g 48 -pix_fmt yuv420p -c:v libx264 -preset ultrafast"
+  mkdir -p "$M/films"/{Direct,Hevc,Dts}\ Clip\ \(2020\) "$M/shows/Demo Show/Season 01"
+  printf '1\n00:00:01,000 --> 00:00:58,000\nA plain subtitle\n' >"$M/a.srt"
+  ffmpeg -v error -i "$M/a.srt" "$M/a.ass"
+  sed -i 's/A plain subtitle/{\\an8\\fs30\\c\&H00FFFF\&}A styled subtitle/' "$M/a.ass"
+  printf ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=5\ntitle=Cold open\n[CHAPTER]\nTIMEBASE=1/1\nSTART=5\nEND=25\ntitle=Intro\n[CHAPTER]\nTIMEBASE=1/1\nSTART=25\nEND=60\ntitle=Story\n' >"$M/c.txt"
+  ffmpeg -v error $v $q -c:a aac "$M/films/Direct Clip (2020)/Direct Clip (2020).mp4" &
+  ffmpeg -v error $v -g 48 -pix_fmt yuv420p -c:v libx265 -preset ultrafast -x265-params log-level=error -c:a eac3 "$M/films/Hevc Clip (2020)/Hevc Clip (2020).mkv" &
+  # What the TV can't decode, with a second sound and both kinds of subtitles.
+  ffmpeg -v error $v -f lavfi -i sine=880:d=60 -i "$M/a.srt" -i "$M/a.ass" -map 0 -map 1 -map 2 -map 3 -map 4 $q -c:a dca -ac 2 -strict -2 -c:s:0 srt -c:s:1 ass \
+    -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn -metadata:s:s:0 language=eng -metadata:s:s:1 language=jpn "$M/films/Dts Clip (2020)/Dts Clip (2020).mkv" &
+  for n in 1 2 3; do
+    ffmpeg -v error $v -i "$M/a.srt" -i "$M/a.ass" -i "$M/c.txt" -map 0 -map 1 -map 2 -map 3 -map_metadata 4 -map_chapters 4 $q -c:a aac -c:s:0 srt -c:s:1 ass \
+      -metadata:s:a:0 language=eng -metadata:s:s:0 language=eng -metadata:s:s:1 language=jpn "$M/shows/Demo Show/Season 01/Demo Show - S01E0$n - Part $n.mkv" &
+  done
   wait
 }
 server() {
@@ -42,10 +52,12 @@ U=http://127.0.0.1:8420
 PASS=$(openssl rand -hex 12)
 T=$(curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -H 'Content-Type: application/json' -d "{\"name\":\"demo\",\"password\":\"$PASS\"}" $U/api/setup | jq -r .token)
 get() { curl -fsS -H "Authorization: Bearer $T" "$U$1"; }
-curl -fsS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d "{\"name\":\"Clips\",\"kind\":\"movies\",\"paths\":[\"$M\"]}" $U/api/admin/libraries || get /api/libraries
-for _ in $(seq 60); do [ "$(get '/api/items?limit=10' | jq '.items|length')" = 3 ] && break; sleep 1; done
-get '/api/items?limit=10' | jq -c '.items[]|[.id,.title]'
-id() { get '/api/items?limit=10' | jq --arg t "$1" '.items[]|select(.title==$t).id'; }
+add() { curl -fsS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d "{\"name\":\"$1\",\"kind\":\"$2\",\"paths\":[\"$M/$3\"]}" $U/api/admin/libraries; echo; }
+add Films movies films; add Shows shows shows
+list() { get "/api/items?limit=20$1"; }
+for _ in $(seq 60); do [ "$(list | jq '.items|length')" = 4 ] && [ "$(list '&kind=episode' | jq '.items|length')" = 3 ] && break; sleep 1; done
+{ list; list '&kind=episode'; } | jq -c '.items[]|[.id,.kind,.title]'
+id() { list "$2" | jq --arg t "$1" '[.items[]|select(.title|contains($t))][0].id'; }
 
 timeout 300 adb wait-for-device
 timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
@@ -55,22 +67,56 @@ A=lex.prototype.tv/.MainActivity
 S="--es url http://10.0.2.2:8420 --es name demo --es password $PASS"
 shot() { adb exec-out screencap -p >"out/$1.png"; }
 fail=0
-try() { # name, item title, mode, text the result must have
+bad() { echo "FAILED: $1"; fail=1; }
+key() { for k in "$@"; do adb shell input keyevent "KEYCODE_$k"; sleep 0.7; done; }
+logged() { timeout "$2" bash -c "until adb logcat -d -s LexProto | grep -qE '$1'; do sleep 1; done" || bad "no '$1'"; }
+play() { # item, more arguments
   adb logcat -c
-  adb shell am start -S -n $A $S --el item "$(id "$2")" --es mode "$3" >/dev/null
-  if timeout 45 bash -c 'until adb logcat -d -s LexProto | grep "result:" | grep -q "first frame: [0-9]"; do sleep 1; done'; then sleep 4; else echo "NO FIRST FRAME: $1"; fail=1; fi
-  shot "$1"
-  adb logcat -d -s LexProto AndroidRuntime:E >"out/$1.log"
-  grep 'result:' "out/$1.log" | tail -1
-  grep -q "$4" "out/$1.log" || { echo "EXPECTED '$4': $1"; fail=1; }
+  adb shell am start -S -n $A $S --el item "$@" >/dev/null
+  logged 'first frame: [0-9]' 45
 }
-adb shell am start -S -n $A >/dev/null; sleep 5; shot 1-sign-in
-adb shell am start -S -n $A $S >/dev/null; sleep 9; shot 2-home
-adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 3; shot 3-title
-try 4-direct-mp4 'Direct Clip' auto 'plan: direct'
-try 5-hls-remux 'Hevc Clip' hls 'over HLS'
-try 6-auto-hevc 'Hevc Clip' auto 'plan:'
-try 7-auto-dts 'Dts Clip' auto 'plan:'
-adb shell input keyevent KEYCODE_BACK; sleep 3; shot 8-back
-adb logcat -d -s AndroidRuntime:E | grep -A15 FATAL && fail=1
+keep() { shot "$1"; adb logcat -d -s LexProto AndroidRuntime:E >"out/$1.log"; grep -E 'play:|result:|subtitles:|stopped:|failed' "out/$1.log" | sed "s/.*LexProto: /  $1: /" || true; grep -A15 FATAL "out/$1.log" && bad "crash in $1"; true; }
+
+# By hand, as someone would the first time.
+adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell am start -S -n $A >/dev/null; sleep 2; shot 01-looking
+logged 'found [1-9]' 30; sleep 1; keep 02-found
+key DPAD_CENTER; sleep 1; adb shell input text demo; key TAB; adb shell input text "$PASS"; sleep 1; keep 03-sign-in
+key ENTER; logged 'home: [1-9]' 20; sleep 4; keep 04-home
+key DPAD_RIGHT; sleep 1; shot 05-home-focus
+key DPAD_UP DPAD_UP; sleep 1; shot 06-home-top
+key DPAD_CENTER; sleep 4; keep 07-library
+key DPAD_CENTER; sleep 4; keep 08-film
+key BACK; sleep 2; shot 09-library-back
+key BACK; sleep 2
+adb shell am start -S -n $A >/dev/null; logged 'home: [1-9]' 20; sleep 3; keep 10-still-signed-in
+
+# A show: its page, intro, menus, and the next episode by itself.
+E1=$(id 'Part 1' '&kind=episode')
+play "$E1"; sleep 8; keep 11-intro
+key DPAD_CENTER; sleep 2; keep 12-skipped
+key DPAD_DOWN; sleep 1; shot 13-controls
+key CAPTIONS; sleep 1; shot 14-subtitle-menu
+key DPAD_DOWN DPAD_DOWN DPAD_CENTER; sleep 6; keep 15-styled
+key BACK; sleep 1; key BACK; sleep 3; keep 16-after-playing
+key DPAD_DOWN DPAD_CENTER; sleep 4; shot 17-resume-page
+play "$E1" --ei from 46; sleep 2; shot 18-up-next
+logged 'first frame.*' 5; timeout 45 bash -c 'until [ "$(adb logcat -d -s LexProto | grep -c "first frame")" -ge 2 ]; do sleep 1; done' || bad 'next episode'
+sleep 2; keep 19-next-episode
+key HOME; sleep 5; adb logcat -d -s LexProto | grep -q 'stopped:' || bad 'Home did not stop playback'
+
+# Converted by Lex: sound and subtitles come from the server.
+D=$(id 'Dts Clip' ''); play "$D" --ei from 0; sleep 3; keep 20-dts
+grep -q 'over HLS' out/20-dts.log || bad 'DTS was not converted'
+key CAPTIONS; sleep 1; shot 21-hls-subtitles
+key DPAD_DOWN DPAD_CENTER; logged 'subtitles: stream' 30; sleep 5; keep 22-hls-subtitles-on
+key MEDIA_AUDIO_TRACK; sleep 1; shot 23-hls-sound
+key DPAD_DOWN DPAD_CENTER; sleep 8; keep 24-hls-other-sound
+[ "$(grep -c 'play:' out/24-hls-other-sound.log)" = 2 ] || bad 'sound was not switched'
+key BACK; sleep 1; key BACK; sleep 2
+play "$(id 'Direct Clip' '')"; sleep 4; keep 25-direct
+play "$(id 'Hevc Clip' '')"; sleep 4; keep 26-hevc
+adb shell dumpsys meminfo lex.prototype.tv | grep -E 'TOTAL|Graphics|Native Heap' | head -4
+get '/api/items?limit=20&kind=episode' | jq -c '.items[]|[.title,.userData]'
+grep -E 'play:|WARN|ERROR' out/lex.log | tail -20 || true
 exit $fail

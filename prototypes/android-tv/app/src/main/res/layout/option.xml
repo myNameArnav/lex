@@ -1,0 +1,8 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp" android:gravity="center_vertical"
+    android:orientation="horizontal" android:background="@drawable/row" android:focusable="true" android:clickable="true" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:duplicateParentState="true">
+    <TextView android:id="@+id/option_title" style="@style/Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/button_text" android:textSize="18sp" android:maxLines="2" android:ellipsize="end" android:duplicateParentState="true"/>
+    <TextView android:id="@+id/option_detail" style="@style/Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/quiet_text" android:textSize="14sp" android:maxLines="2" android:ellipsize="end" android:duplicateParentState="true"/>
+  </LinearLayout>
+  <ImageView android:id="@+id/option_check" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginStart="12dp" android:src="@drawable/check" android:tint="@color/button_text" android:duplicateParentState="true" android:contentDescription="@string/selected"/>
+</LinearLayout>
