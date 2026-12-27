@@ -5,6 +5,8 @@ set -euo pipefail
 mkdir -p out "$RUNNER_TEMP/media"
 M=$RUNNER_TEMP/media
 SDK=$ANDROID_HOME
+export ANDROID_AVD_HOME=$HOME/.android/avd
+mkdir -p "$ANDROID_AVD_HOME"
 PATH=$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -16,7 +18,8 @@ emulator_up() {
   nohup emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 >out/emulator.log 2>&1 &
 }
 clips() {
-  sudo apt-get install -yq ffmpeg >out/apt.log 2>&1
+  sudo apt-get update -q >out/apt.log 2>&1
+  sudo apt-get install -yq ffmpeg >>out/apt.log 2>&1
   local v="-f lavfi -i testsrc2=s=1280x720:r=24:d=60 -f lavfi -i sine=440:d=60 -g 48 -pix_fmt yuv420p"
   mkdir -p "$M"/{Direct,Hevc,Dts}\ Clip\ \(2020\)
   ffmpeg -v error $v -c:v libx264 -preset ultrafast -c:a aac "$M/Direct Clip (2020)/Direct Clip (2020).mp4" &
