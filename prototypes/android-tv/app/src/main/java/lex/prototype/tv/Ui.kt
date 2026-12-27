@@ -60,9 +60,9 @@ fun Context.field(hint: String, secret: Boolean, action: Int, done: () -> Unit) 
     textSize = 18f
     setTextColor(context.getColor(R.color.text))
     setHintTextColor(context.getColor(R.color.quiet))
-    typeface = resources.getFont(R.font.figtree_medium)
+    typeface = resources.getFont(R.font.fredoka_medium)
     inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-    if (secret) typeface = resources.getFont(R.font.figtree_medium)
+    if (secret) typeface = resources.getFont(R.font.fredoka_medium)
     imeOptions = action or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     setPadding(dp(18), dp(11), dp(18), dp(11))
     fun box(on: Boolean) = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(28, 31, 38)); setStroke(dp(2), context.getColor(if (on) R.color.brand else R.color.control)) }
