@@ -267,11 +267,11 @@ class MainActivity : Activity() {
             val show = i.optLong("showId")
             if (show > 0 && screens.none { it.item == show }) add("All episodes") { detail(show, i.optInt("season"), episode = id) }
             val seen = data?.optBoolean("played") == true
-            add(if (seen) "Mark not watched" else "Mark watched", if (seen) 0 else R.drawable.check) { tell(id, "played", "played", !seen) }
+            add(if (seen) "Mark not watched" else "Mark watched", if (seen) 0 else R.drawable.check) { tell(id, "played", "played", !seen, if (seen) "Marked not watched" else "Marked watched") }
         }
         if (kind != "episode") {
             val listed = data?.optBoolean("watchlist") == true
-            add(if (listed) "Remove from watchlist" else "Add to watchlist") { tell(id, "watchlist", "watchlist", !listed) }
+            add(if (listed) "Remove from watchlist" else "Add to watchlist") { tell(id, "watchlist", "watchlist", !listed, if (listed) "Removed from your watchlist" else "Added to your watchlist") }
         }
         open(FrameLayout(this).apply {
             setBackgroundColor(Color.argb(235, 12, 13, 16))
@@ -281,7 +281,10 @@ class MainActivity : Activity() {
     }
 
     /** Marks a title, and brings the pages up to date. */
-    private fun tell(id: Long, path: String, key: String, on: Boolean) = Lex.post("/api/items/$id/$path", JSONObject().put(key, on), { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) { Session.changed() }
+    private fun tell(id: Long, path: String, key: String, on: Boolean, done: String = "") = Lex.post("/api/items/$id/$path", JSONObject().put(key, on), { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) {
+        Session.changed()
+        if (done.isNotEmpty()) Toast.makeText(this, done, Toast.LENGTH_SHORT).show()
+    }
 
     private fun problem(text: String) {
         val ok = button("Close") { onBackPressed() }
@@ -332,15 +335,17 @@ class MainActivity : Activity() {
             fun send() {
                 if (sending) return
                 sending = true
+                val form = col.getChildAt(0)
                 wrong.visibility = View.GONE
                 go.text = "Signing in…"
                 Lex.signIn(server, name.text.toString(), pass.text.toString(), {
+                    if (!form.isAttachedToWindow) return@signIn
                     sending = false
                     go.text = "Sign in"
                     wrong.text = if (it.startsWith("Invalid username")) "That name and password don’t go together." else it
                     wrong.visibility = View.VISIBLE
                     if (go.isFocused) pass.requestFocus()
-                }) { start(server) }
+                }, { form.isAttachedToWindow }) { start(server) }
             }
             name = field("Name", false, EditorInfo.IME_ACTION_NEXT) {}
             pass = field("Password", true, EditorInfo.IME_ACTION_DONE) { send() }
@@ -357,13 +362,23 @@ class MainActivity : Activity() {
             col.addView(line(12, go, show, button("Other server") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
             name.requestFocus()
         }
-        fun byHand() {
+        fun byHand(asked: Boolean = true) {
             shell("Where is Lex?", "The address you open Lex with in a browser, such as 192.168.1.10", true)
-            s.back = { servers(); true }
+            // The search that led here by itself would only lead here again.
+            s.back = { if (asked) servers(); asked }
             lateinit var at: EditText
-            at = field("Address", false, EditorInfo.IME_ACTION_DONE, true) { if (at.text.isNotBlank()) account(at.text.toString()) }
+            val wrong = body("The rest of the address is missing.").apply { setTextColor(getColor(R.color.problem)); visibility = View.GONE }
+            fun next() {
+                val typed = at.text.trim().toString()
+                if (typed.isEmpty() || typed.endsWith(".")) {
+                    wrong.visibility = View.VISIBLE
+                    at.requestFocus()
+                } else account(typed)
+            }
+            at = field("Address", false, EditorInfo.IME_ACTION_DONE, true) { next() }
             add(at)
-            col.addView(line(12, button("Continue") { if (at.text.isNotBlank()) account(at.text.toString()) }, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
+            add(wrong)
+            col.addView(line(12, button("Continue") { next() }, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
             // Most likely it is on the same network as the TV.
             at.setText(Lex.nearby())
             at.setSelection(at.text.length)
@@ -379,7 +394,7 @@ class MainActivity : Activity() {
             Lex.find { found ->
                 if (!top(s) || !typed.isAttachedToWindow) return@find
                 Log.i(TAG, "found ${found.size} servers")
-                if (found.isEmpty()) return@find byHand()
+                if (found.isEmpty()) return@find byHand(false)
                 shell("Welcome", if (found.size == 1) "Found Lex on your network" else "Choose your Lex server")
                 val all = found.map { (name, at) -> button("$name   ${at.substringAfter("://").substringBefore(':')}") { account(at, name) } }
                 (all + button("Type an address") { byHand() }).forEach(::add)
@@ -396,10 +411,10 @@ class MainActivity : Activity() {
         val s = open(view)
         val shelves = Shelves(this)
         view.addView(shelves)
-        val tabs = line(12).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), dp(6)) }
-        tabs.addView(ImageView(this).apply { setImageResource(R.drawable.wordmark) }, LinearLayout.LayoutParams(dp(64), dp(39)).apply { marginEnd = dp(24) })
-        val places = line(12)
-        tabs.addView(places, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val tabs = line(12).apply { setPadding(dp(SIDE), dp(18), dp(SIDE), 0) }
+        tabs.addView(ImageView(this).apply { setImageResource(R.drawable.wordmark) }, LinearLayout.LayoutParams(dp(64), dp(39)).apply { marginEnd = dp(16) })
+        val places = line(12).apply { setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        tabs.addView(sideways(places).apply { clipChildren = true; isHorizontalFadingEdgeEnabled = true }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         // Libraries on the left, everything else on the right.
         val tools = line(12)
         tabs.addView(tools)
@@ -412,7 +427,7 @@ class MainActivity : Activity() {
         // Back goes to the top first, and only leaves from there.
         s.back = back@{
             if (tabs.hasFocus()) return@back false
-            places.getChildAt(0)?.requestFocus() == true
+            (places.getChildAt(0) ?: tools.getChildAt(0))?.requestFocus() == true
         }
 
         fun fill(r: JSONObject) {
@@ -450,6 +465,7 @@ class MainActivity : Activity() {
                 shelves.list.addView(column(title(row.text("title"), 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, grid), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             }
             if (!top(s)) return
+            if (Lex.first("tip")) Toast.makeText(this, "Tip: hold OK on a poster for more choices.", Toast.LENGTH_LONG).show()
             if (shelf >= 0) {
                 val grid = rows[shelfId] ?: rows.values.elementAt(minOf(shelf, rows.size - 1))
                 grid.selectedPosition = maxOf(0, (grid.adapter as Cards).items.indexOfFirst { it.getLong("id") == card })
@@ -559,7 +575,7 @@ class MainActivity : Activity() {
         view.addView(shelves)
         lateinit var found: () -> Unit
         val box = field("Movie, show or episode", false, EditorInfo.IME_ACTION_SEARCH) { found() }
-        val speak = mic("Say a movie, show or episode") { box.setText(it); box.setSelection(box.text.length); found() }
+        val speak = mic("Say a movie, show or episode") { if (top(s)) { box.setText(it); box.setSelection(box.text.length); found() } }
         shelves.list.addView(LinearLayout(this).apply {
             setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8))
             gravity = Gravity.CENTER_VERTICAL
@@ -590,6 +606,7 @@ class MainActivity : Activity() {
                 tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
                 if (Lex.searches.isNotEmpty()) shelves.list.addView(title("Searched before", 20f).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), 0) })
                 for (old in Lex.searches) shelves.list.addView(button(old) { box.setText(old); box.setSelection(old.length); found() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(12), dp(SIDE), 0) })
+                if (Lex.searches.isNotEmpty()) shelves.list.addView(button("Clear these") { Lex.forgetSearches(); look(false) }.apply { alpha = 0.7f }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(24), dp(SIDE), 0) })
                 return
             }
             Lex.get("/api/search?q=${Lex.encode(q)}", { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
@@ -626,7 +643,7 @@ class MainActivity : Activity() {
         box.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(t: Editable?) { eager = false; box.removeCallbacks(soon); box.postDelayed(soon, 350) }
+            override fun afterTextChanged(t: Editable?) { eager = false; turn++; box.removeCallbacks(soon); box.postDelayed(soon, 350) }
         })
         s.refresh = { look(true) }
         if (speak != null) speak.requestFocus()
@@ -763,7 +780,9 @@ class MainActivity : Activity() {
                 add("list", button(if (listed) "On your watchlist" else "Add to watchlist", if (listed) R.drawable.check else 0) { toggle("watchlist", "watchlist", !listed) })
             }
             for (i in 0 until row.childCount) (row.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
-            head.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(22); bottomMargin = dp(18) })
+            // It scrolls when the buttons are too many, and clips nothing that grows in focus.
+            row.setPadding(dp(SIDE), dp(6), dp(SIDE), dp(6))
+            head.addView(sideways(row), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = -dp(SIDE); topMargin = dp(16); bottomMargin = dp(12) })
             if (top(s) && (inHead || view.findFocus() == null)) ((0 until row.childCount).map(row::getChildAt).firstOrNull { b -> b.tag == held } ?: row.getChildAt(0)).requestFocus()
 
             if (back.drawable == null) Art.show(back, Art.url(id, if (kind == "episode") "thumb" else "backdrop", 1280, item.optLong("updatedAt")))
@@ -782,7 +801,7 @@ class MainActivity : Activity() {
                     setOnFocusChangeListener { v, on -> v.removeCallbacks(soon); if (on) v.postDelayed(soon, 250) }
                 }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
                 seasons = names
-                shelves.list.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; isFocusable = false; addView(names) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                shelves.list.addView(sideways(names), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 showSeason(open, wanted.takeIf { e -> e > 0 } ?: next?.optLong("id"))
             } else showSeason(open, wanted.takeIf { e -> e > 0 })
             wanted = 0

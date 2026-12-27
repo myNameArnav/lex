@@ -45,9 +45,11 @@ object Lex {
         token = saved.getString("token", "").orEmpty()
     }
 
-    fun signIn(url: String, name: String, password: String, failed: (String) -> Unit, done: () -> Unit) {
+    fun signIn(url: String, name: String, password: String, failed: (String) -> Unit, wanted: () -> Boolean = { true }, done: () -> Unit) {
         val to = address(url)
         run({ request("POST", "/api/auth/login", JSONObject().put("name", name.trim()).put("password", password), to, "").getString("token") }, { failed(say(it)) }) {
+            // Whoever went elsewhere meanwhile is not signed in behind their back.
+            if (!wanted()) return@run net.execute { runCatching { request("POST", "/api/auth/logout", null, to, it) } }
             base = to
             token = it
             saved.edit().putString("base", base).putString("token", token).apply()
@@ -58,6 +60,11 @@ object Lex {
 
     /** What was searched for on this TV, newest first. */
     val searches get() = saved.getString("searches", "").orEmpty().split('\n').filter { it.isNotEmpty() }
+
+    fun forgetSearches() = saved.edit().remove("searches").apply()
+
+    /** Whether this is the first time it is asked. */
+    fun first(what: String) = !saved.contains(what).also { if (!it) saved.edit().putBoolean(what, true).apply() }
 
     fun searched(q: String) = saved.edit().putString("searches", (listOf(q) + searches.filter { !it.equals(q, true) }).take(5).joinToString("\n")).apply()
 

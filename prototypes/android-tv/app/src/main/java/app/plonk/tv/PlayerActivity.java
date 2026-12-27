@@ -160,6 +160,9 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   }
 
   private void go(long ms) {
+    // An arrow key that was still being counted no longer matters.
+    main.removeCallbacks(seek);
+    target = -1;
     long end = shown.getDuration();
     if (shown.isCurrentMediaItemSeekable()) shown.seekTo(Math.max(0, end == C.TIME_UNSET ? ms : Math.min(ms, end)));
   }
@@ -172,11 +175,14 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
     session.setMetadata(new android.media.MediaMetadata.Builder()
         .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, m == null || m.title() == null ? "" : m.title())
         .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, Math.max(-1, shown.getDuration())).build());
+    long actions = android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE | android.media.session.PlaybackState.ACTION_PLAY_PAUSE | android.media.session.PlaybackState.ACTION_STOP;
+    boolean chapters = !playback.chapters().isEmpty();
+    if (shown.isCurrentMediaItemSeekable()) actions |= android.media.session.PlaybackState.ACTION_SEEK_TO | android.media.session.PlaybackState.ACTION_FAST_FORWARD | android.media.session.PlaybackState.ACTION_REWIND;
+    if (chapters) actions |= android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+    if (chapters || playback.host.next() != null) actions |= android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT;
     session.setPlaybackState(new android.media.session.PlaybackState.Builder()
-        .setActions(android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE | android.media.session.PlaybackState.ACTION_PLAY_PAUSE
-            | android.media.session.PlaybackState.ACTION_STOP | android.media.session.PlaybackState.ACTION_SEEK_TO | android.media.session.PlaybackState.ACTION_FAST_FORWARD
-            | android.media.session.PlaybackState.ACTION_REWIND | android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT | android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-        .setState(state == PlaybackState.Playing ? android.media.session.PlaybackState.STATE_PLAYING : state == PlaybackState.Buffering ? android.media.session.PlaybackState.STATE_BUFFERING : android.media.session.PlaybackState.STATE_PAUSED,
+        .setActions(actions)
+        .setState(playback.failure != null ? android.media.session.PlaybackState.STATE_ERROR : state == PlaybackState.Playing ? android.media.session.PlaybackState.STATE_PLAYING : state == PlaybackState.Buffering ? android.media.session.PlaybackState.STATE_BUFFERING : android.media.session.PlaybackState.STATE_PAUSED,
             shown.getCurrentPosition(), state == PlaybackState.Playing ? shown.getPlaybackParameters().speed : 0).build());
   }
 
@@ -201,6 +207,7 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   @Override protected void onStop() {
     super.onStop();
     main.removeCallbacksAndMessages(null);
+    target = -1;
     if (session != null) session.release();
     session = null;
     if (shown != null) shown.removeListener(this);

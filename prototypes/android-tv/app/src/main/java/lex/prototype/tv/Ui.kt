@@ -19,6 +19,7 @@ import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -53,6 +54,14 @@ fun Context.line(gap: Int, vararg views: View) = LinearLayout(this).apply {
     clipChildren = false
     clipToPadding = false
     views.forEach { addView(it, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(gap) }) }
+}
+
+/** A row that scrolls when it is too long for the screen. */
+fun Context.sideways(row: View) = HorizontalScrollView(this).apply {
+    isHorizontalScrollBarEnabled = false
+    isFocusable = false
+    clipChildren = false
+    addView(row)
 }
 
 /** Buttons of which one is chosen. Whoever comes from elsewhere lands on that one. */
