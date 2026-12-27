@@ -40,7 +40,7 @@ LEX=$(find "$RUNNER_TEMP/lex" -type f -name lex -perm -u+x | head -1)
 LEX_FFMPEG=$RUNNER_TEMP/lex/bin/ffmpeg LEX_FFPROBE=$RUNNER_TEMP/lex/bin/ffprobe LEX_ADDR=0.0.0.0:8420 LEX_DATA=$RUNNER_TEMP/data nohup "$LEX" >out/lex.log 2>&1 &
 U=http://127.0.0.1:8420
 PASS=$(openssl rand -hex 12)
-T=$(curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -H 'Content-Type: application/json' -d "{\"name\":\"demo\",\"password\":\"$PASS\"}" $U/api/auth/setup | jq -r .token)
+T=$(curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -H 'Content-Type: application/json' -d "{\"name\":\"demo\",\"password\":\"$PASS\"}" $U/api/setup | jq -r .token)
 get() { curl -fsS -H "Authorization: Bearer $T" "$U$1"; }
 curl -fsS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' -d "{\"name\":\"Clips\",\"kind\":\"movies\",\"paths\":[\"$M\"]}" $U/api/admin/libraries || get /api/libraries
 for _ in $(seq 60); do [ "$(get '/api/items?limit=10' | jq '.items|length')" = 3 ] && break; sleep 1; done
