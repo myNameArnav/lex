@@ -141,7 +141,7 @@ object Session : Host {
 
     private fun name(i: JSONObject): String =
         if (i.text("kind") != "episode") i.text("title")
-        else listOf(i.text("showTitle"), "S${i.optInt("season")} E${i.optInt("episode")}", i.text("title")).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        else listOf(i.text("showTitle"), "S${i.optInt("season")}\u00a0E${i.optInt("episode")}", i.text("title")).filter { it.isNotEmpty() }.joinToString("  ·  ")
 
     /** The file's chapters, and the intro and credits Lex found itself. */
     private fun chapters(detail: JSONObject, file: JSONObject): List<Media.Chapter> {
