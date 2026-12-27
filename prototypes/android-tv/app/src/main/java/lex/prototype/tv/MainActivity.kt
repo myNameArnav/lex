@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private val screens = ArrayList<Screen>()
     private var resumed = false
     private var heard: (String) -> Unit = {}
+    private var behind: View? = null // what the TV's listening window covers
 
     private val signedOut: () -> Unit = {
         Lex.signOut(false)
@@ -105,6 +106,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        behind?.alpha = 1f
+        behind = null
         resumed = true
         waiting(false)
         refreshTop()
@@ -144,10 +147,15 @@ class MainActivity : Activity() {
             .putExtra(RecognizerIntent.EXTRA_PROMPT, ask)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         if (listen.resolveActivity(packageManager) == null) return null
-        return button("", R.drawable.mic) {
+        lateinit var speak: TextView
+        speak = button("", R.drawable.mic) {
             heard = said
-            try { startActivityForResult(listen, LISTEN) } catch (e: ActivityNotFoundException) { Toast.makeText(this, "This TV can’t listen right now.", Toast.LENGTH_LONG).show() }
+            try {
+                startActivityForResult(listen, LISTEN)
+                behind = (speak.parent as? View)?.apply { alpha = 0f }
+            } catch (e: ActivityNotFoundException) { Toast.makeText(this, "This TV can’t listen right now.", Toast.LENGTH_LONG).show() }
         }.apply { compoundDrawablePadding = 0; contentDescription = "Speak" }
+        return speak
     }
 
     @Deprecated("The way that works on every Android version")
