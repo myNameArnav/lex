@@ -409,6 +409,8 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
     else if (playback.subtitleFailed) s = getString(R.string.subtitle_failed);
     TextView notice = findViewById(R.id.notice);
     notice.setText(s);
+    // Waiting for something is not a problem.
+    notice.setTextColor(getColor(s != null && s.endsWith("…") ? R.color.quiet : R.color.problem));
     notice.setVisibility(s == null ? View.GONE : View.VISIBLE);
   }
 

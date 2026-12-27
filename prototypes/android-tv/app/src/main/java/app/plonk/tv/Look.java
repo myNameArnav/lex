@@ -148,9 +148,10 @@ final class Look {
     if (c.bitmap != null) return image(c);
     if (c.text == null) return c;
     Cue.Builder b = c.buildUpon();
-    // Lines counted from the bottom are below zero.
-    boolean low = c.lineType == Cue.LINE_TYPE_FRACTION ? c.line >= Math.min(LOW, 0.9f - covered) : c.lineType == Cue.LINE_TYPE_NUMBER && c.line < 0 && covered > 0;
-    if (low) b.setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET);
+    if (c.lineType == Cue.LINE_TYPE_FRACTION && c.line >= Math.min(LOW, 0.9f - covered)) b.setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET);
+    // WebVTT counts lines up from the very edge of the screen, from -1. They go up from our height instead, and stay apart.
+    if (c.lineType == Cue.LINE_TYPE_NUMBER && c.line < 0)
+      b.setLine(1 - Math.max(height(), covered) + (c.line + 1) * SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * size() * 1.2f, Cue.LINE_TYPE_FRACTION).setLineAnchor(Cue.ANCHOR_TYPE_END);
     if (chosen(Part.COLOUR) || chosen(Part.BACKGROUND)) {
       SpannableString s = new SpannableString(c.text);
       if (chosen(Part.COLOUR)) for (Object o : s.getSpans(0, s.length(), ForegroundColorSpan.class)) s.removeSpan(o);
