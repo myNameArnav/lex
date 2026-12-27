@@ -39,6 +39,8 @@ import app.plonk.tv.R
 import app.plonk.tv.Session
 import org.json.JSONObject
 
+private const val LISTEN = 1 // what the voice window's answer comes back as
+
 class MainActivity : Activity() {
     /** A page that stays as it was while another is on top. */
     private class Screen(val view: View) {
