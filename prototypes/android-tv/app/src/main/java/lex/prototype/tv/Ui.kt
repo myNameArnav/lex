@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -16,7 +15,6 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewOutlineProvider
-import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -76,33 +74,56 @@ class Picks(c: Context) : LinearLayout(c) {
 
 fun View.below(top: Int): View { (layoutParams as ViewGroup.MarginLayoutParams).topMargin = context.dp(top); return this }
 
-/** A text box whose arrow keys move on while the TV's keyboard is away. That keyboard keeps them to itself even then. */
+/**
+ * A text box whose arrow keys move on while the TV's keyboard is away.
+ * Gboard for TV keeps them to itself even then, and tells nobody whether it shows, so this keeps count.
+ */
 class Field(c: Context) : EditText(c) {
-    @SuppressLint("DiscouragedPrivateApi")
-    private fun typing(): Boolean = if (Build.VERSION.SDK_INT >= 30) rootWindowInsets?.isVisible(WindowInsets.Type.ime()) ?: true
-        else runCatching { InputMethodManager::class.java.getMethod("getInputMethodWindowVisibleHeight").invoke(context.getSystemService(InputMethodManager::class.java)) as Int > 0 }.getOrDefault(true)
+    companion object { var typing = false }
 
     override fun onKeyPreIme(key: Int, e: KeyEvent): Boolean {
         val way = when (key) {
+            KeyEvent.KEYCODE_DPAD_CENTER -> { typing = true; 0 }
+            KeyEvent.KEYCODE_BACK -> { if (e.action == KeyEvent.ACTION_UP) typing = false; 0 }
             KeyEvent.KEYCODE_DPAD_UP -> FOCUS_UP
             KeyEvent.KEYCODE_DPAD_DOWN -> FOCUS_DOWN
             KeyEvent.KEYCODE_DPAD_LEFT -> FOCUS_LEFT
             KeyEvent.KEYCODE_DPAD_RIGHT -> FOCUS_RIGHT
-            else -> return super.onKeyPreIme(key, e)
+            else -> 0
         }
-        if (typing()) return super.onKeyPreIme(key, e)
-        if (e.action == KeyEvent.ACTION_DOWN) focusSearch(way)?.requestFocus(way)
+        if (typing || way == 0) return super.onKeyPreIme(key, e)
+        if (e.action == KeyEvent.ACTION_DOWN) focusSearch(way)?.let { hideKeyboard(); it.requestFocus(way) }
         return true
+    }
+
+    fun hideKeyboard() {
+        typing = false
+        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    fun showKeyboard() {
+        typing = true
+        context.getSystemService(InputMethodManager::class.java).showSoftInput(this, 0)
+    }
+
+    override fun onWindowFocusChanged(on: Boolean) {
+        super.onWindowFocusChanged(on)
+        if (!on) typing = false
+    }
+
+    override fun onDetachedFromWindow() {
+        if (isFocused) hideKeyboard()
+        super.onDetachedFromWindow()
     }
 }
 
-fun Context.field(hint: String, secret: Boolean, action: Int, done: () -> Unit) = Field(this).apply {
+fun Context.field(hint: String, secret: Boolean, action: Int, address: Boolean = false, done: () -> Unit) = Field(this).apply {
     this.hint = hint
     textSize = 18f
     setTextColor(context.getColor(R.color.text))
     setHintTextColor(context.getColor(R.color.quiet))
     typeface = resources.getFont(R.font.fredoka_medium)
-    inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else if (address) InputType.TYPE_TEXT_VARIATION_URI else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     if (secret) typeface = resources.getFont(R.font.fredoka_medium)
     imeOptions = action or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     setPadding(dp(18), dp(11), dp(18), dp(11))
@@ -113,7 +134,7 @@ fun Context.field(hint: String, secret: Boolean, action: Int, done: () -> Unit) 
         // A keyboard's Enter counts too. It must not reach whatever gets focus next.
         val enter = a == EditorInfo.IME_NULL && e != null && action != EditorInfo.IME_ACTION_NEXT
         if (a == EditorInfo.IME_ACTION_DONE || a == EditorInfo.IME_ACTION_SEARCH || enter) {
-            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0)
+            (v as Field).hideKeyboard()
             done()
             true
         } else false

@@ -118,16 +118,21 @@ object Lex {
 
     fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 
+    /** The first three numbers of the TV's own addresses. */
+    private fun networks() = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }.map { it.hostAddress.orEmpty().substringBeforeLast('.') }.distinct()
+    }.getOrDefault(emptyList())
+
+    /** How an address at home starts, or nothing when that is anyone's guess. */
+    fun nearby() = networks().singleOrNull()?.let { "$it." }.orEmpty()
+
     /** Asks every address on the home network whether Lex answers there. Gives (name, address) pairs. */
     fun find(done: (List<Pair<String, String>>) -> Unit) {
         net.execute {
             val found = CopyOnWriteArrayList<Pair<String, String>>()
-            val own = runCatching {
-                NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
-                    .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }.map { it.hostAddress.orEmpty() }
-            }.getOrDefault(emptyList())
             val pool = Executors.newFixedThreadPool(48)
-            for (prefix in own.map { it.substringBeforeLast('.') }.distinct()) for (n in 1..254) pool.execute {
+            for (prefix in networks()) for (n in 1..254) pool.execute {
                 runCatching {
                     val at = "http://$prefix.$n:8420"
                     val c = URL("$at/api/public/info").openConnection() as HttpURLConnection

@@ -21,7 +21,6 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -358,10 +357,13 @@ class MainActivity : Activity() {
             shell("Where is Lex?", "The address you open Lex with in a browser, such as 192.168.1.10", true)
             s.back = { servers(); true }
             lateinit var at: EditText
-            at = field("Address", false, EditorInfo.IME_ACTION_DONE) { if (at.text.isNotBlank()) account(at.text.toString()) }
+            at = field("Address", false, EditorInfo.IME_ACTION_DONE, true) { if (at.text.isNotBlank()) account(at.text.toString()) }
             // "one ninety two dot one..." comes out as numbers with stray spaces.
             add(spoken(at, "Say the address") { at.setText(it.lowercase().replace(" dot ", ".").replace(" point ", ".").replace(" ", "")) })
             col.addView(line(12, button("Continue") { if (at.text.isNotBlank()) account(at.text.toString()) }, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
+            // Most likely it is on the same network as the TV.
+            at.setText(Lex.nearby())
+            at.setSelection(at.text.length)
             at.requestFocus()
         }
         servers = {
@@ -376,7 +378,7 @@ class MainActivity : Activity() {
                 Log.i(TAG, "found ${found.size} servers")
                 if (found.isEmpty()) return@find byHand()
                 shell("Welcome", if (found.size == 1) "Found Lex on your network" else "Choose your Lex server")
-                val all = found.map { (name, at) -> button("$name   ${at.substringAfter("://").substringBefore(':')}", R.drawable.play) { account(at, name) } }
+                val all = found.map { (name, at) -> button("$name   ${at.substringAfter("://").substringBefore(':')}") { account(at, name) } }
                 (all + button("Type an address") { byHand() }).forEach(::add)
                 all[0].requestFocus()
             }
@@ -611,7 +613,7 @@ class MainActivity : Activity() {
         if (speak != null) speak.requestFocus()
         else {
             box.requestFocus()
-            box.post { getSystemService(InputMethodManager::class.java).showSoftInput(box, 0) }
+            box.post { box.showKeyboard() }
         }
     }
 
