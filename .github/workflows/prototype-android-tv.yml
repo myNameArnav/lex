@@ -1,0 +1,45 @@
+# PROTOTYPE, throwaway: lives only on the prototype/android-tv branch.
+name: Prototype Android TV
+on:
+  push:
+    branches: [prototype/android-tv]
+permissions:
+  contents: read
+concurrency:
+  group: prototype-android-tv
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: gradle --no-daemon assembleDebug
+        working-directory: prototypes/android-tv
+        env:
+          JAVA_HOME: /usr/lib/jvm/temurin-21-jdk-amd64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lex-tv-prototype
+          path: prototypes/android-tv/app/build/outputs/apk/debug/app-debug.apk
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lex-tv-prototype
+      - run: bash prototypes/android-tv/try-in-emulator.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-results
+          path: out/
