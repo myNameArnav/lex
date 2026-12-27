@@ -406,7 +406,7 @@ class MainActivity : Activity() {
         val head = title(l.text("name"))
         val sorts = Picks(this)
         val empty = column()
-        val grid = VerticalGridView(this).apply {
+        val grid = (layoutInflater.inflate(R.layout.grid, root, false) as VerticalGridView).apply {
             setNumColumns(6)
             setColumnWidth(dp(128))
             horizontalSpacing = dp(19)
@@ -414,7 +414,6 @@ class MainActivity : Activity() {
             setPadding(dp(SIDE), dp(16), dp(SIDE), dp(40))
             clipToPadding = false
             itemAnimator = null
-            setFocusOutAllowed(true, false) // Up from the first row leads to the buttons
         }
         val cards = Cards(false, false, { play(it.getLong("id")) }) { detail(it.getLong("id")) }
         grid.adapter = cards
