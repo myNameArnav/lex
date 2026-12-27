@@ -616,7 +616,7 @@ class MainActivity : Activity() {
                 tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
                 if (Lex.searches.isNotEmpty()) shelves.list.addView(title("Searched before", 20f).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), 0) })
                 for (old in Lex.searches) shelves.list.addView(button(old) { box.setText(old); box.setSelection(old.length); found() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(12), dp(SIDE), 0) })
-                if (Lex.searches.isNotEmpty()) shelves.list.addView(button("Clear these") { Lex.forgetSearches(); look(false) }.apply { alpha = 0.7f }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(24), dp(SIDE), 0) })
+                if (Lex.searches.isNotEmpty()) shelves.list.addView(button("Clear these") { Lex.forgetSearches(); look(false) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(24), dp(SIDE), 0) })
                 return
             }
             Lex.get("/api/search?q=${Lex.encode(q)}", { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
