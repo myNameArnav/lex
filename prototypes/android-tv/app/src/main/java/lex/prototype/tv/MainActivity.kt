@@ -567,6 +567,12 @@ class MainActivity : Activity() {
             if (speak != null) addView(speak, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
             addView(box, LinearLayout.LayoutParams(dp(520), WRAP_CONTENT))
         })
+        // The text box beside it counts as below it, by a hair.
+        speak?.setOnKeyListener { _, key, e ->
+            if (key != KeyEvent.KEYCODE_DPAD_DOWN) return@setOnKeyListener false
+            if (e.action == KeyEvent.ACTION_DOWN) (1 until shelves.list.childCount).firstOrNull { shelves.list.getChildAt(it).requestFocus(View.FOCUS_DOWN) }
+            true
+        }
         var turn = 0
         val rows = LinkedHashMap<String, HorizontalGridView>()
         // Someone is done typing and waits for what was found.
@@ -769,7 +775,12 @@ class MainActivity : Activity() {
             val open = all.firstOrNull { c -> c.optInt("season") == picked } ?: all.firstOrNull { c -> c.optInt("season") == (next?.optInt("season") ?: 1) } ?: all[0]
             if (seasons == null) {
                 val names = Picks(this).apply { setPadding(dp(SIDE), dp(6), dp(SIDE), dp(6)) }
-                for (c in all) names.addView(button(c.text("title").ifEmpty { "Season ${c.optInt("season")}" }) { showSeason(c, 0) }.apply { tag = c.optInt("season") }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
+                // Resting on a season shows it. Whoever then goes down gets that season's episodes.
+                for (c in all) names.addView(button(c.text("title").ifEmpty { "Season ${c.optInt("season")}" }) { showSeason(c, 0) }.apply {
+                    tag = c.optInt("season")
+                    val soon = Runnable { if (picked != tag) showSeason(c, 0) }
+                    setOnFocusChangeListener { v, on -> v.removeCallbacks(soon); if (on) v.postDelayed(soon, 250) }
+                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
                 seasons = names
                 shelves.list.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; isFocusable = false; addView(names) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 showSeason(open, wanted.takeIf { e -> e > 0 } ?: next?.optLong("id"))
