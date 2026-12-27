@@ -471,7 +471,7 @@ class MainActivity : Activity() {
             addView(column(title("Account"), words, line(12, close, out)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
         })
         close.requestFocus()
-        Lex.get("/api/me", {}) { words.text = "Signed in as ${it.optJSONObject("user")?.text("name")}\n${it.text("serverName").ifEmpty { "Lex" }} ${it.text("version")} at ${Lex.base.substringAfter("://")}\n\nTip: hold OK on a poster for more choices." }
+        Lex.get("/api/me", {}) { words.text = "Signed in as ${it.optJSONObject("user")?.text("name")}\n${it.text("serverName").ifEmpty { "Lex" }} ${it.text("version").substringBefore(" (")} at ${Lex.base.substringAfter("://")}\n\nTip: hold OK on a poster for more choices." }
     }
 
     // A library
@@ -559,7 +559,7 @@ class MainActivity : Activity() {
         view.addView(shelves)
         lateinit var found: () -> Unit
         val box = field("Movie, show or episode", false, EditorInfo.IME_ACTION_SEARCH) { found() }
-        val speak = mic("Say a movie, show or episode") { box.setText(it); found() }
+        val speak = mic("Say a movie, show or episode") { box.setText(it); box.setSelection(box.text.length); found() }
         shelves.list.addView(LinearLayout(this).apply {
             setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8))
             gravity = Gravity.CENTER_VERTICAL
@@ -574,9 +574,18 @@ class MainActivity : Activity() {
         fun look(again: Boolean) {
             val q = box.text.toString().trim()
             val t = ++turn
-            fun clear() { rows.clear(); while (shelves.list.childCount > 1) shelves.list.removeViewAt(1) }
+            fun clear() {
+                rows.clear()
+                while (shelves.list.childCount > 1) shelves.list.removeViewAt(1)
+                if (top(s) && view.findFocus() == null) (speak ?: box).requestFocus()
+            }
             fun tell(text: String) { clear(); shelves.list.addView(body(text, 18f).apply { setPadding(dp(SIDE), dp(32), dp(SIDE), 0) }) }
-            if (q.isEmpty()) return tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
+            if (q.isEmpty()) {
+                tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
+                if (Lex.searches.isNotEmpty()) shelves.list.addView(title("Searched before", 20f).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), 0) })
+                for (old in Lex.searches) shelves.list.addView(button(old) { box.setText(old); box.setSelection(old.length); found() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(12), dp(SIDE), 0) })
+                return
+            }
             Lex.get("/api/search?q=${Lex.encode(q)}", { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
                 if (t != turn) return@get
                 val all = listOf("movies" to "Movies", "shows" to "Shows", "episodes" to "Episodes").filter { r.optJSONArray(it.first).objects().isNotEmpty() }
@@ -588,13 +597,14 @@ class MainActivity : Activity() {
                 clear()
                 for ((key, name) in all) {
                     val found = r.optJSONArray(key).objects()
-                    val cards = Cards(key == "episodes", false, { play(it.getLong("id")) }, ::options) { detail(it.getLong("id")) }
+                    // Only a search that led somewhere is worth keeping.
+                    val cards = Cards(key == "episodes", false, { Lex.searched(q); play(it.getLong("id")) }, { Lex.searched(q); options(it) }) { Lex.searched(q); detail(it.getLong("id")) }
                     cards.submit(found)
                     val grid = strip(cards)
                     rows[key] = grid
                     shelves.list.addView(column(title(name, 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, grid), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 }
-                if (shelves.list.childCount == 1) tell("Nothing found for “$q”.")
+                if (shelves.list.childCount == 1) tell("Nothing found for “$q”. Try fewer words, or another spelling.")
                 if (eager && top(s) && rows.isNotEmpty()) rows.values.first().requestFocus()
                 else if (held && top(s)) box.requestFocus()
                 eager = false

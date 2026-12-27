@@ -56,10 +56,15 @@ object Lex {
         }
     }
 
+    /** What was searched for on this TV, newest first. */
+    val searches get() = saved.getString("searches", "").orEmpty().split('\n').filter { it.isNotEmpty() }
+
+    fun searched(q: String) = saved.edit().putString("searches", (listOf(q) + searches.filter { !it.equals(q, true) }).take(5).joinToString("\n")).apply()
+
     fun signOut(tell: Boolean) {
         val (b, t) = base to token
         token = ""
-        saved.edit().remove("token").apply()
+        saved.edit().remove("token").remove("searches").apply()
         if (tell && t.isNotEmpty()) net.execute { runCatching { request("POST", "/api/auth/logout", null, b, t) } }
     }
 
