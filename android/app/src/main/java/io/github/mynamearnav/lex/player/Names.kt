@@ -45,7 +45,7 @@ object Names {
     fun resolution(w: Int, h: Int) = when { w >= 3200 || h >= 1800 -> "4K"; w >= 1800 || h >= 1000 -> "1080p"; w >= 1200 || h >= 700 -> "720p"; h > 0 -> "${h}p"; else -> null }
 
     fun version(f: MediaFile) = f.edition.ifEmpty { listOfNotNull(resolution(f.width, f.height), codec(f.vcodec)).joinToString(" ") }
-    fun versionDetail(f: MediaFile) = facts(if (f.edition.isEmpty()) null else listOfNotNull(resolution(f.width, f.height), codec(f.vcodec)).joinToString(" "), f.hdr, "%.1f GB".format(f.size / 1e9))
+    fun versionDetail(f: MediaFile) = facts(if (f.edition.isEmpty()) null else listOfNotNull(resolution(f.width, f.height), codec(f.vcodec)).joinToString(" "), f.hdr, size(f.size))
 
     fun speed(s: Float) = if (s == 1f) "Normal" else times(s)
     /** 1.25× */
@@ -53,6 +53,7 @@ object Names {
 
     val qualities = listOf(0 to "Original", 8000 to "High", 4000 to "Good", 3000 to "Medium", 1500 to "Low")
     fun quality(kbps: Int) = qualities.firstOrNull { it.first == kbps }?.second ?: megabits(kbps)
+    fun size(bytes: Long) = if (bytes < 1e9) "${(bytes / 1e6).roundToInt()} MB" else "%.1f GB".format(bytes / 1e9)
     fun megabits(kbps: Int) = "%.1f".format(kbps / 1000.0).removeSuffix(".0").removeSuffix(",0") + " Mbit/s"
 
     fun timing(ms: Long) = if (ms == 0L) "In time" else "%.1f s ".format(abs(ms) / 1000.0) + if (ms > 0) "later" else "earlier"

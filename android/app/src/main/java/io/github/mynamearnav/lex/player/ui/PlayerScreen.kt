@@ -79,6 +79,8 @@ private fun Film(
     HideByItself(controls, playback)
     // Something new starts with its name on screen.
     LaunchedEffect(playback.item?.id) { controls.shown = true; controls.panel = null }
+    // Also when something else paused it, such as a headset or the screen going off.
+    LaunchedEffect(playback.playing) { if (!playback.playing && stage == Stage.On && !small && controls.panel == null) controls.shown = true }
     LaunchedEffect(small) { if (small) { controls.panel = null; controls.shown = false } }
     BackHandler(controls.panel != null) { controls.back() }
     BackHandler(controls.locked) { signs.locked++ }

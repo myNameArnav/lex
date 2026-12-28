@@ -15,6 +15,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -55,7 +58,7 @@ class PlaybackService : MediaSessionService() {
         playback = Playback(this, graph, exo, shift, reports, scope) {
             // One for each film, as it keeps the styles and fonts of its subtitles.
             val styled = StyledText()
-            DefaultMediaSourceFactory(data, styled).setSubtitleParserFactory(styled)
+            DefaultMediaSourceFactory(data, styled).setSubtitleParserFactory(styled).setLoadErrorHandlingPolicy(Refused)
         }
         val screen = PendingIntent.getActivity(this, 0, Intent(this, PlayerActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, Remote(exo, playback)).setSessionActivity(screen).build()
@@ -120,4 +123,11 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val LOCAL = "io.github.mynamearnav.lex.PLAYER"
     }
+}
+
+/** Asking again doesn't help when Lex refuses. A new plan may, so the player should say so at once. */
+@OptIn(UnstableApi::class)
+private object Refused : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+        if ((info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode in 400..499) C.TIME_UNSET else super.getRetryDelayMsFor(info)
 }

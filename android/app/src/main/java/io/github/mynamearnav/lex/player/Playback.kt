@@ -112,10 +112,13 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     private var opening: Job? = null
     private var ticking: Job? = null
     private var reconnecting: Job? = null
+    private val network = NetworkWatch(context) { if (stage == Stage.On && (buffering || offline)) reconnect(again = true) }
     /** When it last asked for a new session. One that ends again at once has another reason. */
     private var renewed = 0L
     private var askedFile = 0L
     private var reported = 0L
+    /** Since when it is buffering, or when it last asked whether Lex is still there. */
+    private var waiting = 0L
     private val prefs get() = graph.preferences.current.value
 
     init {
@@ -248,6 +251,8 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         val clock = SystemClock.elapsedRealtime()
         if (clock - reported >= BEAT) report()
         sleep.left()?.takeIf { playing }?.let(::fallAsleep)
+        if (buffering && !network.there) offline = true
+        if (buffering && clock - waiting > PATIENCE) doubt(clock)
         if (!playing || buffering) return
         when (val move = auto.pass(position() / 1000.0, TICK / 1000.0, n.moments, n.next, sleep.atEnd)) {
             is Autopilot.Move.Jump -> {
@@ -472,15 +477,27 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     }
 
     /** Lex is gone, or the network is. Tries until it is back, as nobody should have to. */
-    private fun reconnect() {
-        if (reconnecting?.isActive == true) return
+    private fun reconnect(again: Boolean = false) {
+        if (reconnecting?.isActive == true && !again) return
+        reconnecting?.cancel()
         val since = SystemClock.elapsedRealtime()
         reconnecting = scope.launch {
             graph.api.awaitServer { if (SystemClock.elapsedRealtime() - since > 1000) offline = true }
             offline = false
             Log.i(TAG, "connected again")
-            if (now == null || exo.currentMediaItem == null) retry() else exo.prepare()
+            if (now == null || exo.currentMediaItem == null) retry()
+            else {
+                // It may still wait for an answer that got lost with the network.
+                exo.stop()
+                exo.prepare()
+            }
         }
+    }
+
+    /** The film is late. The player tries a few times before it says so, and this finds out sooner whether Lex is there. */
+    private fun doubt(clock: Long) {
+        waiting = clock
+        scope.launch { if (!graph.api.answers() && buffering) reconnect() }
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -512,7 +529,12 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
 
     override fun onPlaybackStateChanged(state: Int) {
         buffering = state == Player.STATE_BUFFERING
-        if (state == Player.STATE_READY) lost = null
+        waiting = SystemClock.elapsedRealtime()
+        if (state == Player.STATE_READY) {
+            lost = null
+            reconnecting?.cancel()
+            offline = false
+        }
         if (state == Player.STATE_ENDED && stage == Stage.On) ended()
     }
 
@@ -559,6 +581,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
 
     fun release() {
         leave()
+        network.close()
         exo.release()
     }
 
@@ -566,6 +589,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         const val TAG = "LexPlayer"
         private const val TICK = 250L
         private const val BEAT = 10_000L
+        private const val PATIENCE = 3000L
         private const val FADE = 8000.0
     }
 }

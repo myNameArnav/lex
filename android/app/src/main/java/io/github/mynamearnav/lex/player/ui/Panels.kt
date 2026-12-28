@@ -195,7 +195,7 @@ fun InfoPanel(playback: Playback) {
             if (shown.width > 0) "${shown.width} × ${shown.height}" else null, video?.frameRate?.takeIf { it > 0 }?.let { "%.3f".format(it).trimEnd('0').trimEnd('.', ',') + " fps" }, now.file.hdr.ifEmpty { null },
         ).joinToString(", "),
         "Sound" to playback.tracks.audio?.let { a -> Names.audioDetail(a) + if (plan.hls && !plan.audioCopy) ", sent as AAC" else "" }.orEmpty(),
-        "File" to listOfNotNull("%.1f GB".format(now.file.size / 1e9), (now.file.bitrate / 1000).toInt().takeIf { it > 0 }?.let(Names::megabits)).joinToString(", "),
+        "File" to listOfNotNull(Names.size(now.file.size), (now.file.bitrate / 1000).toInt().takeIf { it > 0 }?.let(Names::megabits)).joinToString(", "),
         "Loaded ahead" to "${(playback.exo.totalBufferedDuration / 1000)} seconds",
         "Dropped frames" to counters?.let { "${it.droppedBufferCount} of ${it.renderedOutputBufferCount + it.droppedBufferCount}" }.orEmpty(),
     )

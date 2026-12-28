@@ -8,6 +8,7 @@ import io.github.mynamearnav.lex.data.Refusal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -76,12 +77,15 @@ suspend fun <T> patiently(ask: suspend () -> T): T {
     return ask()
 }
 
+/** Whether Lex is there at all. */
+suspend fun LexApi.answers(): Boolean = withTimeoutOrNull(4000) { runCatching { text("GET", url("/api/public/info")) }.isSuccess } == true
+
 /** Returns once Lex answers again. */
 suspend fun LexApi.awaitServer(failed: () -> Unit) {
     var wait = 500L
     while (true) {
         delay(wait)
-        if (runCatching { text("GET", url("/api/public/info")) }.isSuccess) return
+        if (answers()) return
         failed()
         wait = minOf(wait * 2, 4000)
     }
