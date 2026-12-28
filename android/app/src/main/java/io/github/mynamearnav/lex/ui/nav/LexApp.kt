@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +56,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.github.mynamearnav.lex.Entry
 import io.github.mynamearnav.lex.Graph
+import io.github.mynamearnav.lex.Shortcuts
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.graph
@@ -79,6 +82,7 @@ import io.github.mynamearnav.lex.ui.search.SearchScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Tells a tab that its button was tapped while it was open: go to the top. Search also opens the keyboard. */
@@ -159,6 +163,14 @@ private fun SignedInApp(graph: Graph) {
     val here = at?.destination
     val root = Tab.entries.firstOrNull { t -> here?.hierarchy?.any { it.hasRoute(route(t)::class) } == true }
     if (root != null && root != tab) tab = root
+
+    LaunchedEffect(actions) {
+        nav.currentBackStackEntryFlow.first() // The pages are only there once the screen has a size.
+        Shortcuts.asked.collect {
+            when (it) { Entry.Search -> actions.openSearch(); Entry.Account -> actions.openAccount(); else -> return@collect }
+            Shortcuts.asked.value = null
+        }
+    }
 
     fun tap(t: Tab) {
         if (t != tab) nav.toTab(t)

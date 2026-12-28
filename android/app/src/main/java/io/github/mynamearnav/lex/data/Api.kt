@@ -91,15 +91,18 @@ class LexApi(private val client: OkHttpClient, private val account: AccountStore
     companion object { private val JSON = "application/json".toMediaType() }
 }
 
-/** Runs a call and gives back its text. Cancelling the coroutine cancels the call. */
+/** Runs a call. Cancelling the coroutine cancels the call. */
+suspend fun Call.await(): Response = suspendCancellableCoroutine { waiting ->
+    waiting.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) { if (waiting.isActive) waiting.resumeWithException(e) }
+        override fun onResponse(call: Call, response: Response) { if (waiting.isActive) waiting.resume(response) else response.close() }
+    })
+}
+
+/** Runs a call and gives back its text. */
 suspend fun Call.read(): String {
-    val response = suspendCancellableCoroutine { waiting ->
-        waiting.invokeOnCancellation { cancel() }
-        enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { if (waiting.isActive) waiting.resumeWithException(e) }
-            override fun onResponse(call: Call, response: Response) { if (waiting.isActive) waiting.resume(response) else response.close() }
-        })
-    }
+    val response = await()
     return withContext(Dispatchers.IO) {
         response.use {
             val text = it.body.string()
