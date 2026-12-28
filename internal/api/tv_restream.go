@@ -55,7 +55,6 @@ type restreams struct {
 type restream struct {
 	key     string
 	name    string // the channel's, for the log
-	stream  store.TVStream
 	probe   streamProbe
 	convert bool
 	stderr  lockedBuffer
@@ -189,7 +188,7 @@ func (s *Server) joinRestream(channel string, st store.TVStream, p streamProbe) 
 	if len(s.live.m) >= maxLiveStreams {
 		return nil, nil, false, errTooManyLive
 	}
-	rs := &restream{key: key, name: st.Name, stream: st, probe: p, convert: p.Video != "" && p.Video != "h264",
+	rs := &restream{key: key, name: st.Name, probe: p, convert: p.Video != "" && p.Video != "h264",
 		ready: make(chan struct{}), viewers: map[*restreamViewer]bool{}}
 	slot := ""
 	if rs.convert && s.Sess != nil && s.Sess.Slots != nil {
@@ -223,9 +222,15 @@ func (s *Server) joinRestream(channel string, st store.TVStream, p streamProbe) 
 	s.Log.Debugf("Live TV: fetching %s", st.Name)
 	go func() {
 		start := time.Now()
-		rs.pump(out)
-		cancel()
+		got := rs.pump(out)
+		if got {
+			cancel()
+		} else {
+			// Its output can end before it has said why: let it finish.
+			time.AfterFunc(2*time.Second, cancel)
+		}
 		_ = cmd.Wait()
+		cancel()
 		if slot != "" {
 			s.Sess.Slots.Release(slot)
 		}
@@ -235,6 +240,10 @@ func (s *Server) joinRestream(channel string, st store.TVStream, p streamProbe) 
 		}
 		s.live.mu.Unlock()
 		msg := streamError(rs.stderr.String(), st)
+		if !got {
+			rs.err = errors.New(ffmpegMsg(msg, errors.New("no output")))
+			close(rs.ready)
+		}
 		if rs.err != nil || (msg != "" && ctx.Err() == nil) {
 			s.Log.Warnf("Live TV: %s ended: %s", st.Name, msg)
 		}
@@ -317,8 +326,9 @@ func (rs *restream) count() int {
 }
 
 // pump reads the ingest's MPEG-TS, keeping what joiners need and passing
-// each piece to every viewer, until it ends.
-func (rs *restream) pump(out io.Reader) {
+// each piece to every viewer, until it ends. It reports whether anything
+// came; if not, rs.ready is still open.
+func (rs *restream) pump(out io.Reader) bool {
 	buf := make([]byte, 348*tsPacket) // about 64 KB
 	var rest int                      // bytes of a partial packet at the start of buf
 	got := false
@@ -350,10 +360,7 @@ func (rs *restream) pump(out io.Reader) {
 		delete(rs.viewers, v)
 	}
 	rs.mu.Unlock()
-	if !got {
-		rs.err = errors.New(ffmpegMsg(streamError(rs.stderr.String(), rs.stream), errors.New("no output")))
-		close(rs.ready)
-	}
+	return got
 }
 
 // feed takes whole TS packets from the ingest.
