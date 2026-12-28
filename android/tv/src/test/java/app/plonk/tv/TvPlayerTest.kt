@@ -36,6 +36,13 @@ class TvPlayerTest {
         assertNull(TrackChoice.subtitle(listOf(english), sound, Settings.wishes(lex, null, "en", true)))
     }
 
+    @Test fun `picking signs and songs keeps to those, and off doesn't show them`() {
+        val sound = Stream(index = 1, type = "audio", language = "eng")
+        val all = listOf(english, signs)
+        assertEquals(signs, TrackChoice.subtitle(all, sound, Settings.wishes(lex, null, "en", true)))
+        assertNull(TrackChoice.subtitle(all, sound, Settings.wishes(lex, null, "off", false)))
+    }
+
     @Test fun `subtitles for a moment say what was just said`() {
         assertEquals(spanish, transcript(listOf(english, spanish), "spa", "eng"))
         assertEquals(english, transcript(listOf(signs, english), "jpn", "eng"))

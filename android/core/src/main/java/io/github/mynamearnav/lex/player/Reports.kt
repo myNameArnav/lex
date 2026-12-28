@@ -30,16 +30,16 @@ class Reports(private val scope: CoroutineScope, private val lex: Wire) {
     interface Wire {
         suspend fun plan(request: PlanRequest): PlanAnswer
         suspend fun progress(body: JsonElement)
-        /** @return what to send it with later, as they may have signed out by then. Null when nobody is signed in */
-        fun stop(session: String, position: Double): (suspend () -> Unit)?
+        /** @return stops a session at a position for whoever is signed in now, also once they have signed out. Null when nobody is */
+        fun stopper(): (suspend (String, Double) -> Unit)?
     }
 
     constructor(graph: Graph) : this(graph.scope, object : Wire {
         override suspend fun plan(request: PlanRequest) = graph.api.plan(request)
         override suspend fun progress(body: JsonElement) = graph.api.progress(body)
-        override fun stop(session: String, position: Double): (suspend () -> Unit)? {
+        override fun stopper(): (suspend (String, Double) -> Unit)? {
             val by = graph.account.current.value ?: return null
-            return { if (graph.account.current.value?.signedInAt == by.signedInAt) graph.api.stop(session, position) else graph.plain.stop(by, session, position) }
+            return { session, position -> if (graph.account.current.value?.signedInAt == by.signedInAt) graph.api.stop(session, position) else graph.plain.stop(by, session, position) }
         }
     })
 
@@ -52,6 +52,9 @@ class Reports(private val scope: CoroutineScope, private val lex: Wire) {
     suspend fun plan(request: PlanRequest): PlanAnswer {
         val answer = CompletableDeferred<PlanAnswer>()
         val gone = Job()
+        // By the time a late answer comes they may have signed out.
+        val stop = lex.stopper()
+        suspend fun close(session: String) { if (stop != null && request.session.isEmpty()) runCatching { withTimeout(8000) { stop(session, 0.0) } } }
         val asked = queue.trySend {
             if (gone.isCompleted) {
                 // Never asked, so there is no session to wait for.
@@ -64,14 +67,22 @@ class Reports(private val scope: CoroutineScope, private val lex: Wire) {
                     val late = launch { gone.join(); delay(GRACE); this@coroutineScope.cancel() }
                     lex.plan(request).also { late.cancel() }
                 }
-            }.onSuccess(answer::complete).onFailure(answer::completeExceptionally)
+            }.onSuccess {
+                if (!gone.isCompleted) answer.complete(it)
+                else {
+                    answer.cancel()
+                    // Before anything else is sent, so that whoever waits for the queue waits for this too.
+                    close(it.plan.sessionId)
+                }
+            }.onFailure(answer::completeExceptionally)
         }
         if (asked.isFailure) throw IOException("the player is gone")
         try {
             return answer.await()
         } catch (e: CancellationException) {
             gone.complete()
-            if (request.session.isEmpty()) scope.launch { runCatching { answer.await() }.onSuccess { stop(it.plan.sessionId, 0.0) } }
+            // It came at the very moment they left.
+            if (answer.isCompleted && !answer.isCancelled) answer.await().let { queue.trySend { close(it.plan.sessionId) } }
             throw e
         }
     }
@@ -87,9 +98,9 @@ class Reports(private val scope: CoroutineScope, private val lex: Wire) {
     }
 
     fun stop(session: String, position: Double, then: () -> Unit = {}) {
-        val send = lex.stop(session, position) ?: return
+        val stop = lex.stopper() ?: return
         queue.trySend {
-            runCatching { withTimeout(8000) { send() } }
+            runCatching { withTimeout(8000) { stop(session, position) } }
             then()
         }
     }

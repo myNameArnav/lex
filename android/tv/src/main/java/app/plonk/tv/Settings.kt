@@ -12,6 +12,7 @@ import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.player.Choices
 import io.github.mynamearnav.lex.player.Wishes
+import io.github.mynamearnav.lex.player.partial
 import io.github.mynamearnav.lex.player.wishes
 
 /**
@@ -48,7 +49,7 @@ class Settings(c: Context, private val lex: () -> Preferences) : Choices {
     override fun read(item: Item, before: Wishes, track: Stream?, shown: Stream?): Wishes {
         // Turning off the ones for the parts in another language leaves nothing.
         if (track == null) saved.edit { putString(SUBTITLES, if (shown?.forced == true) NONE else OFF); remove(PARTIAL) }
-        else if (known(track)) saved.edit { putString(SUBTITLES, tag(track)); putBoolean(PARTIAL, track.forced) }
+        else if (known(track)) saved.edit { putString(SUBTITLES, tag(track)); putBoolean(PARTIAL, track.partial) }
         return wishes(item).copy(audioLang = before.audioLang, subOffset = before.subOffset)
     }
 
@@ -70,7 +71,7 @@ class Settings(c: Context, private val lex: () -> Preferences) : Choices {
                 null -> sound
                 OFF -> sound.copy(subMode = "forced")
                 NONE -> sound.copy(subMode = "off")
-                else -> sound.copy(subLang = Languages.toLex(subtitles), subMode = if (partial) "forced" else "always")
+                else -> sound.copy(subLang = Languages.toLex(subtitles), subMode = if (partial) "partial" else "always")
             }
         }
 

@@ -40,6 +40,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlin.concurrent.thread
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
@@ -108,9 +109,17 @@ object TvPlayer {
     }
     private val hidden = Runnable { if (screen == null) stop() }
     private val unanswered = Runnable { stop() }
-    private val sleep = Runnable {
-        sleepAt = 0
-        if (on?.exo?.playWhenReady == true) ask(Question.SLEEP)
+    private val sleep = object : Runnable {
+        override fun run() {
+            val p = playback
+            // The next film is still on its way. It would play all night.
+            if (p != null && p.stage != Stage.On && p.stage !is Stage.Failed) {
+                main.postDelayed(this, 1000)
+                return
+            }
+            sleepAt = 0
+            if (p?.exo?.playWhenReady == true) ask(Question.SLEEP)
+        }
     }
     private val stillThere = object : Runnable {
         override fun run() {
@@ -169,13 +178,11 @@ object TvPlayer {
         }
         private val scope = MainScope()
         private var began = 0L
-        private var told = false
+        /** Compose may say so on any thread. */
+        private val told = AtomicBoolean()
         /** Compose's state tells its own screens about changes. This tells the TV's, once for all that change together. */
         private val changes: ObserverHandle = Snapshot.registerGlobalWriteObserver {
-            if (!told) {
-                told = true
-                main.post(::changed)
-            }
+            if (told.compareAndSet(false, true)) main.post(::changed)
         }
         val playback = Playback(app, graph, this, reports, scope)
 
@@ -186,7 +193,7 @@ object TvPlayer {
         }
 
         private fun changed() {
-            told = false
+            told.set(false)
             Snapshot.sendApplyNotifications()
             if (on !== this) return
             // At the end, with nothing that follows, there is nothing left to show.

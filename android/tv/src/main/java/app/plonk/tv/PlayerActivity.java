@@ -309,6 +309,11 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     if (now == covering && now != null) return;
     boolean fresh = covering != null || now == null;
     covering = now;
+    // What it lists belongs to the film before.
+    if (fresh && menu.isOpen()) {
+      menu.hide();
+      menuClosed();
+    }
     if (!fresh || playback.getVisible()) return;
     cover.animate().cancel();
     cover.setAlpha(1);

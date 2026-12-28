@@ -184,6 +184,8 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
                 .setMimeType(if (n.plan.hls) MimeTypes.APPLICATION_M3U8 else null).setMediaMetadata(old ?: host.metadata(n)).build()),
             (start * 1000).toLong(),
         )
+        // A converted film has one sound, which isn't the wanted one when Lex refused that.
+        if (n.plan.hls) n.file.audio.firstOrNull { it.index == n.plan.audio }?.let { wantedAudio = it }
         tracks.prepare(n.file, n.plan, wantedAudio, wantedSub?.takeIf(n.plan::shows))
         exo.prepare()
         stage = Stage.On
@@ -387,8 +389,10 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         }
         opening = scope.launch {
             trying {
-                n.plan = planner.plan(n, here, wantedAudio, wantedSub, quality)
+                val wanted = wantedAudio
+                n.plan = planner.plan(n, here, wanted, wantedSub, quality)
                 load(here)
+                if (wantedAudio != wanted) notice = "Lex can’t play that sound here."
                 lost = null
             }
             changing = false

@@ -6,7 +6,7 @@ import io.github.mynamearnav.lex.data.Stream
 import java.util.Locale
 
 /** What someone wants to hear and read. Languages as Lex names them, empty for the file's own. */
-data class Wishes(val audioLang: String = "", val subLang: String = "eng", /** off, forced, auto or always. Forced is only the lines in another language than the film. */ val subMode: String = "auto", /** milliseconds later */ val subOffset: Long = 0)
+data class Wishes(val audioLang: String = "", val subLang: String = "eng", /** off, forced, partial, auto or always. Forced is only the lines in another language than the film, partial also those for signs and songs. */ val subMode: String = "auto", /** milliseconds later */ val subOffset: Long = 0)
 
 private val PARTIAL = Regex("\\b(sign\\w*|songs?|lyrics|karaoke|forced|comment\\w*)\\b", RegexOption.IGNORE_CASE)
 
@@ -29,10 +29,13 @@ object TrackChoice {
         }
         if (wishes.subMode == "off") return null
         if (wishes.subMode == "always") return full()
+        if (wishes.subMode == "partial") tracks.filter { it.partial && it.language == want }.let { all -> all.firstOrNull { it.textSub } ?: all.firstOrNull() }?.let { return it }
         val spoken = audio?.language.orEmpty()
         tracks.firstOrNull { it.forced && it.language.isNotEmpty() && (it.language == spoken || it.language == want) }?.let { return it }
-        return if (wishes.subMode != "forced" && want.isNotEmpty() && spoken.isNotEmpty() && spoken != want) full() else null
+        return if (wishes.subMode !in LITTLE && want.isNotEmpty() && spoken.isNotEmpty() && spoken != want) full() else null
     }
+
+    private val LITTLE = setOf("forced", "partial")
 
     /** What to remember for the title once someone picked [track], or null for none. Forced ones only undo "off". */
     fun remember(now: Wishes, track: Stream?): Wishes = when {
