@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.mynamearnav.lex.data.Images
@@ -52,7 +53,6 @@ import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.roundToInt
 
@@ -71,10 +71,10 @@ fun SubtitlePage(onBack: () -> Unit) {
     val shown = prefs.with("subSize", JsonPrimitive(sizes[size.value.roundToInt()])).with("subPos", JsonPrimitive(height.value.roundToInt()))
 
     BoxWithConstraints {
-        // In landscape a picture that stayed would leave no room for anything else.
+        // In landscape a picture that stayed, or a large one, would leave no room for anything else.
         val stays = maxHeight > 560.dp
         SettingsPage("Subtitle appearance", onBack, fixed = { if (stays) Preview(shown) }) {
-            if (!stays) Preview(shown)
+            if (!stays) Preview(shown, 320.dp)
             Column(Modifier.padding(horizontal = Side).padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
                 Setting("Size", SubtitleSizes[size.value.roundToInt()].second, size) { set("subSize", JsonPrimitive(sizes[size.value.roundToInt()])) }
                 Setting("Height", "${height.value.roundToInt()}%", height) { set("subPos", JsonPrimitive(height.value.roundToInt())) }
@@ -112,17 +112,17 @@ private fun Setting(label: String, value: String, state: SliderState, onDone: ()
         Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Slider(state, { state.value = it }, Modifier.semantics { contentDescription = label; stateDescription = value }, onValueChangeFinished = onDone,
-        thumb = { Box(Modifier.size(20.dp).background(Lex.colors.brand, CircleShape)) },
-        track = { SliderDefaults.Track(it, Modifier.height(4.dp), drawStopIndicator = null, drawTick = { _, _ -> }, thumbTrackGapSize = 0.dp, colors = SliderDefaults.colors(activeTrackColor = Lex.colors.brand)) })
+        thumb = { Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
+        track = { SliderDefaults.Track(it, Modifier.height(4.dp), drawStopIndicator = null, drawTick = { _, _ -> }, thumbTrackGapSize = 0.dp, colors = SliderDefaults.colors(activeTrackColor = MaterialTheme.colorScheme.primary)) })
 }
 
 /** Something from the library in the background, because subtitles look different on a plain colour. */
 @Composable
-private fun Preview(prefs: Preferences) {
+private fun Preview(prefs: Preferences, width: Dp = PageWidth) {
     val repository = LocalContext.current.graph.repository
     val picture by produceState<LexImage?>(null) { value = (repository.savedHome() ?: runCatching { repository.home() }.getOrNull())?.rows?.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.isMovie } }?.let { Images.backdrop(it, 960) } }
     BoxWithConstraints(
-        Modifier.widthIn(max = PageWidth).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = Side).padding(top = 4.dp)
+        Modifier.widthIn(max = width).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = Side).padding(top = 4.dp)
             .fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium).background(Color(0xFF15171C)).clearAndSetSemantics { contentDescription = "Preview" },
         Alignment.BottomCenter,
     ) {

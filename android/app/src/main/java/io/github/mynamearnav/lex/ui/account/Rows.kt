@@ -62,6 +62,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, showTitle: () -> Boolean = {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         TopAppBar(
             { AnimatedVisibility(showTitle(), enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) } },
+            Modifier.widthIn(max = PageWidth),
             navigationIcon = { IconAction(R.drawable.ic_arrow_left, "Back", onBack) },
             windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             colors = TopAppBarDefaults.topAppBarColors(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background),

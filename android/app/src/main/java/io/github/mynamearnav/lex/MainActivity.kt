@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         val to = Shortcuts.entry(intent) ?: return
         if (graph.account.current.value == null) return
         if (to != Entry.Continue) Shortcuts.asked.value = to
-        // Without anything to continue, or a server to ask, Home is as close as it gets.
+        // Without anything to continue, or a server to ask, the app just opens.
         else lifecycleScope.launch {
             val item = runCatching { graph.repository.home() }.getOrNull()?.rows?.firstOrNull { it.id == "continue" }?.items?.firstOrNull() ?: return@launch
             startActivity(PlayerActivity.intent(this@MainActivity, item, null, 0))

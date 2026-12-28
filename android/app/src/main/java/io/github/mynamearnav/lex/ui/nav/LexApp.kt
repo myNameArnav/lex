@@ -181,27 +181,25 @@ private fun SignedInApp(graph: Graph) {
     CompositionLocalProvider(LocalActions provides actions, LocalTabTaps provides taps) {
         BoxWithConstraints {
             val rail = maxWidth >= 600.dp || maxHeight < 480.dp
-            val pages: @Composable (Modifier) -> Unit = { modifier ->
-                Box(modifier) {
-                    Pages(nav)
-                    SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
-                }
-            }
-            if (rail) Row {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+            // The pages keep their place in this whether there is a rail or a bar. If it changed, turning the phone would lose what they saved.
+            Row {
+                if (rail) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     for (t in Tab.entries) NavigationRailItem(
                         t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
                         colors = NavigationRailItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     )
                 }
-                pages(Modifier.weight(1f))
-            } else Column {
-                pages(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars))
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    for (t in Tab.entries) NavigationBarItem(
-                        t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    )
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f).consumeWindowInsets(if (rail) WindowInsets(0) else WindowInsets.navigationBars)) {
+                        Pages(nav)
+                        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+                    }
+                    if (!rail) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                        for (t in Tab.entries) NavigationBarItem(
+                            t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                        )
+                    }
                 }
             }
         }
