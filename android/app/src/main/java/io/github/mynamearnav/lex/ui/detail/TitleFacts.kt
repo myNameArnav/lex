@@ -21,14 +21,14 @@ import java.util.Locale
 /** An episode also changes with its season and its show. */
 fun Marks.onEpisode(e: Item, asked: Int): Item {
     val own = on(e, asked)
-    if (all[e.id]?.takeIf { it.since > asked }?.played != null) return own
-    val seen = listOf(e.parentId, e.showId).firstNotNullOfOrNull { id -> all[id]?.takeIf { it.since > asked }?.played } ?: return own
+    if (of(e.id, asked)?.played != null) return own
+    val seen = listOf(e.parentId, e.showId).firstNotNullOfOrNull { id -> of(id, asked)?.played } ?: return own
     return own.copy(userData = own.userData?.copy(played = seen, position = 0.0) ?: UserData(played = seen))
 }
 
 fun Marks.onSeason(s: Item, asked: Int): Item {
-    if (all[s.id]?.takeIf { it.since > asked } != null) return on(s, asked)
-    val seen = all[s.showId]?.takeIf { it.since > asked }?.played ?: return s
+    if (of(s.id, asked) != null) return on(s, asked)
+    val seen = of(s.showId, asked)?.played ?: return s
     return s.copy(unplayedCount = if (seen) 0 else s.childCount)
 }
 

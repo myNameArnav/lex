@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -50,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.ui.common.IconAction
+import io.github.mynamearnav.lex.ui.common.PageInsets
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.theme.Lex
 
@@ -64,12 +63,12 @@ fun SettingsPage(title: String, onBack: () -> Unit, showTitle: () -> Boolean = {
             { AnimatedVisibility(showTitle(), enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) } },
             Modifier.widthIn(max = PageWidth),
             navigationIcon = { IconAction(R.drawable.ic_arrow_left, "Back", onBack) },
-            windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            windowInsets = PageInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End),
             colors = TopAppBarDefaults.topAppBarColors(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background),
         )
         fixed()
         Column(Modifier.fillMaxWidth().weight(1f).imePadding().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = PageWidth).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(bottom = 24.dp), content = content)
+            Column(Modifier.widthIn(max = PageWidth).windowInsetsPadding(PageInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)).padding(bottom = 24.dp), content = content)
         }
     }
 

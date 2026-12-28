@@ -57,9 +57,10 @@ import kotlinx.coroutines.launch
 /**
  * Everything that can be done with a title.
  * @param here the title's own page is what is open, so there is no need for a way to it
+ * @param file the version chosen there, or 0 for the best one
  */
 @Composable
-fun OptionsSheet(item: Item, here: Boolean = false, onDismiss: () -> Unit) {
+fun OptionsSheet(item: Item, here: Boolean = false, file: Long = 0, onDismiss: () -> Unit) {
     val actions = LocalActions.current
     val prefs = LocalPreferences.current
     // A whole show or season is only marked after a question, which comes once the sheet is gone.
@@ -79,8 +80,8 @@ fun OptionsSheet(item: Item, here: Boolean = false, onDismiss: () -> Unit) {
         fun option(icon: Int, text: String, act: () -> Unit) = SheetRow(icon, text) { close { onDismiss(); act() } }
 
         val started = item.progress != null
-        if (item.isPlayable) option(R.drawable.ic_play, if (started) "Resume" else "Play") { actions.play(item) }
-        if (started) option(R.drawable.ic_rotate_ccw, "Start over") { actions.play(item, 0.0) }
+        if (item.isPlayable) option(R.drawable.ic_play, if (started) "Resume" else "Play") { actions.play(item, file = file) }
+        if (started) option(R.drawable.ic_rotate_ccw, "Start over") { actions.play(item, 0.0, file) }
         if (!here) option(R.drawable.ic_info, when (item.kind) { "episode" -> "About this episode"; "movie" -> "About this movie"; "season" -> "Open season"; else -> "Open show" }) { actions.open(item) }
         if (item.showId > 0 && !item.isShow) option(R.drawable.ic_tv, "Go to show") { actions.open(Item(id = item.showId, kind = "show", title = item.showTitle)) }
         if (item.isMovie || item.isShow) {

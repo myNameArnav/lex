@@ -45,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -97,36 +99,41 @@ fun LexApp() {
     Surface(color = MaterialTheme.colorScheme.background) {
         CompositionLocalProvider(LocalPreferences provides prefs, LocalMarks provides marks) {
             // Someone else signing in starts over with nothing of the last one left.
-            AnimatedContent(account?.let { it.url to it.userId }, transitionSpec = { fadeIn(tweenIn) togetherWith fadeOut(tweenOut) }, label = "account") {
-                if (it == null) OnboardingScreen() else SignedInApp(graph)
+            AnimatedContent(account?.signedInAt, transitionSpec = { fadeIn(tweenIn) togetherWith fadeOut(tweenOut) }, label = "account") {
+                // Not the window's, which would keep every view model, and go on loading for whoever left.
+                CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
+                    if (it == null) OnboardingScreen() else SignedInApp(graph)
+                }
             }
         }
     }
 }
 
-private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val show: (Item) -> Unit) : AppActions {
+private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val toTab: (Tab) -> Unit, private val show: (Item) -> Unit) : AppActions {
     override fun open(item: Item, art: String?, instead: Boolean) {
         val here = nav.currentBackStackEntry
         // A second tap while the page is opening, or a link to the page this one was opened from.
         if (here.shows(item)) return
-        if (!instead && nav.previousBackStackEntry.shows(item)) { nav.popBackStack(); return }
+        if (!instead && nav.previousBackStackEntry.shows(item)) { nav.back(); return }
         graph.repository.saw(item)
         nav.navigate(TitleRoute(item.id, item.kind, item.title, item.updatedAt, art)) {
             if (instead && here != null) popUpTo(here.destination.id) { inclusive = true }
         }
     }
     private fun NavBackStackEntry?.shows(item: Item) = this != null && destination.hasRoute<TitleRoute>() && toRoute<TitleRoute>().id == item.id
-    override fun openPerson(name: String) = nav.navigate(PersonRoute(name))
-    override fun openCollection(id: Long, name: String) = nav.navigate(CollectionRoute(id, name))
-    override fun openLibrary(id: Long) = nav.navigate(LibraryRoute(id)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
-    override fun openSearch() = nav.toTab(Tab.Search)
+    // For these two launchSingleTop is about double taps too: neither page leads to another of its kind.
+    override fun openPerson(name: String) = nav.navigate(PersonRoute(name)) { launchSingleTop = true }
+    override fun openCollection(id: Long, name: String) = nav.navigate(CollectionRoute(id, name)) { launchSingleTop = true }
+    override fun openLibrary(id: Long, genre: String?) = nav.navigate(LibraryRoute(id, genre)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
+    override fun openMyList(favorites: Boolean) = nav.navigate(MyListRoute(favorites)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
+    override fun openSearch() = toTab(Tab.Search)
     override fun openAccount() = nav.navigate(AccountRoute) { launchSingleTop = true }
-    override fun back() { nav.popBackStack() }
+    override fun back() = nav.back()
     override fun play(item: Item, from: Double?, file: Long) = context.startActivity(PlayerActivity.intent(context, item, from, file))
     override fun options(item: Item) = show(item)
 
-    // Of a whole show or season, nobody knows any more which episodes were watched before: no Undo.
-    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, if (item.isPlayable) ({ setPlayed(item, !on) }) else null)
+    // Lex forgets the place in it, and for a whole show or season which episodes were watched before. Undo couldn't bring that back.
+    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, if (item.isPlayable && item.position == 0.0) ({ setPlayed(item, !on) }) else null)
     override fun setWatchlist(item: Item, on: Boolean) = change(if (on) "Added to your watchlist" else "Removed from your watchlist", { setWatchlist(item, on) }, { setWatchlist(item, !on) })
     override fun setFavorite(item: Item, on: Boolean) = change(if (on) "Added to your favorites" else "Removed from your favorites", { setFavorite(item, on) }, { setFavorite(item, !on) })
     // The place in it is gone for good, so there is no Undo.
@@ -150,7 +157,7 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     }
 }
 
-private fun route(tab: Tab): Any = when (tab) { Tab.Home -> HomeRoute; Tab.Library -> LibraryRoute(); Tab.Search -> SearchRoute; Tab.MyList -> MyListRoute }
+private fun route(tab: Tab): Any = when (tab) { Tab.Home -> HomeRoute; Tab.Library -> LibraryRoute(); Tab.Search -> SearchRoute; Tab.MyList -> MyListRoute() }
 
 /** Every tab keeps the pages opened in it. */
 private fun NavHostController.toTab(tab: Tab) = navigate(route(tab)) {
@@ -166,14 +173,16 @@ private fun SignedInApp(graph: Graph) {
     val context = LocalContext.current
     val snack = remember { SnackbarHostState() }
     var options by remember { mutableStateOf<Item?>(null) }
-    val actions = remember(nav) { Actions(context, graph, scope, nav, snack) { options = it } }
-    val taps = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
-    // The tab is that of the page at the bottom of the stack above Home.
+    // The tab is that of the page at the bottom of the stack above Home. A tab can come back with a page
+    // open on top of that, which doesn't say where it belongs, so it is noted on the way there too.
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Tab.Home) }
+    val toTab = { t: Tab -> tab = t; nav.toTab(t) }
+    val actions = remember(nav) { Actions(context, graph, scope, nav, snack, toTab) { options = it } }
+    val taps = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     val at by nav.currentBackStackEntryAsState()
     val here = at?.destination
     val root = Tab.entries.firstOrNull { t -> here?.hierarchy?.any { it.hasRoute(route(t)::class) } == true }
-    if (root != null && root != tab) tab = root
+    LaunchedEffect(at) { if (root != null) tab = root }
 
     LaunchedEffect(actions) {
         nav.currentBackStackEntryFlow.first() // The pages are only there once the screen has a size.
@@ -184,7 +193,7 @@ private fun SignedInApp(graph: Graph) {
     }
 
     fun tap(t: Tab) {
-        if (t != tab) nav.toTab(t)
+        if (t != tab) toTab(t)
         else if (root == null) nav.popBackStack(route(t)::class, false) || nav.popBackStack(nav.graph.findStartDestination().id, false)
         else taps.tryEmit(t)
     }
@@ -229,9 +238,9 @@ private fun Pages(nav: NavHostController) = SharedTransitionLayout {
             // The same under a finger. By default the page shrinks, which looks wrong around artwork that moves on its own.
             predictivePopEnterTransition = { fadeIn(tweenIn) }, predictivePopExitTransition = { fadeOut(tweenOut) }) {
             composable<HomeRoute> { page(this) { HomeScreen() } }
-            composable<LibraryRoute> { page(this) { LibraryScreen(it.toRoute<LibraryRoute>().id) } }
+            composable<LibraryRoute> { page(this) { it.toRoute<LibraryRoute>().let { to -> LibraryScreen(to.id, to.genre) } } }
             composable<SearchRoute> { page(this) { SearchScreen() } }
-            composable<MyListRoute> { page(this) { MyListScreen() } }
+            composable<MyListRoute> { page(this) { MyListScreen(it.toRoute<MyListRoute>().favorites) } }
             composable<TitleRoute> { page(this) { TitleScreen(it.toRoute()) } }
             composable<PersonRoute> { page(this) { PersonScreen(it.toRoute<PersonRoute>().name) } }
             composable<CollectionRoute> { page(this) { CollectionScreen(it.toRoute()) } }

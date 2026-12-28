@@ -9,6 +9,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.mynamearnav.lex.ui.common.LocalActions
+import io.github.mynamearnav.lex.ui.nav.back
 import kotlinx.serialization.Serializable
 
 @Serializable private object MainRoute
@@ -24,7 +25,7 @@ enum class AccountPage { Subtitles, Password, Devices, Licenses }
 fun AccountScreen() {
     val nav = rememberNavController()
     val out = LocalActions.current
-    val back: () -> Unit = { nav.popBackStack() }
+    val back: () -> Unit = nav::back
     NavHost(nav, MainRoute, enterTransition = { fadeIn(tween(180, 40)) }, exitTransition = { fadeOut(tween(120)) }, popEnterTransition = { fadeIn(tween(180, 40)) }, popExitTransition = { fadeOut(tween(120)) }) {
         composable<MainRoute> { AccountHome(out::back) { nav.open(it) } }
         composable<SubtitleRoute> { SubtitlePage(back) }

@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -217,7 +218,7 @@ private fun EpisodeRow(item: Item, next: Boolean, modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Artwork(
                 if (hidden) Images.safeWide(item, 480) else Images.wide(item, 480), "",
-                Modifier.sharedArt("title/${item.showId}/${item.id}").width(StillWidth).aspectRatio(16f / 9).clickable(remember { MutableInteractionSource() }, ripple(), onClickLabel = "Play") { actions.play(item) },
+                Modifier.sharedArt("title/${item.showId}/${item.id}").width(StillWidth).aspectRatio(16f / 9).clickable(remember { MutableInteractionSource() }, ripple(), onClickLabel = "Play") { actions.play(item) }.semantics { contentDescription = "Play $name" },
             ) {
                 OnCard {
                     StillMark()

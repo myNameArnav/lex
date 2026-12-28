@@ -28,9 +28,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // The sign-in may have ended, and preferences may have changed elsewhere.
-        if (graph.account.current.value != null) lifecycleScope.launch {
-            runCatching { graph.api.me() }.onSuccess { graph.preferences.received(it.prefs, it.caps) }
-        }
+        lifecycleScope.launch { graph.me() }
         if (savedInstanceState == null) enter(intent)
         lifecycleScope.launch { graph.account.current.map { it != null }.distinctUntilChanged().collect { withContext(Dispatchers.Default) { Shortcuts.update(applicationContext, it) } } }
         setContent {

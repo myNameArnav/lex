@@ -5,8 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
+/** @param signedInAt tells this sign-in from any other. The token and the address can change during one */
 @Serializable
-data class Account(val url: String, val token: String, val userId: Long, val userName: String, val serverName: String = "")
+data class Account(val url: String, val token: String, val userId: Long, val userName: String, val serverName: String = "", val signedInAt: Long = System.currentTimeMillis())
 
 /** Who is signed in, and where. Null when nobody is. */
 class AccountStore(context: Context) {

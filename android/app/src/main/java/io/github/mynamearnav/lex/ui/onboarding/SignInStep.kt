@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,6 +71,8 @@ class SignInModel(private val graph: Graph, private val to: SignInRoute) : ViewM
                 done()
                 graph.preferences.received(answer.prefs, answer.caps)
                 graph.account.set(Account(to.url, answer.token, answer.user.id, answer.user.name, to.server))
+                password.clearText()
+                password.undoState.clearHistory()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

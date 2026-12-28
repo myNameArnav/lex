@@ -20,7 +20,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.SignedIn
@@ -33,6 +32,7 @@ import io.github.mynamearnav.lex.ui.onboarding.PasswordField
 import io.github.mynamearnav.lex.ui.onboarding.keptInView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -56,19 +56,23 @@ class PasswordModel(private val graph: Graph) : ViewModel() {
         if (!state.value.busy) return
         // Not tied to this page: the server ends the old sign-in, so its new one must be kept.
         graph.scope.launch {
-            val account = graph.account.current.value ?: return@launch
-            runCatching {
-                graph.api.send<SignedIn>("PUT", "/api/me/password", buildJsonObject { put("current", current.text.toString()); put("new", new.text.toString()) })
-            }.onSuccess {
-                graph.account.set(account.copy(token = it.token))
-                current.clearText()
-                new.clearText()
-                state.value = Changing(done = true)
-            }.onFailure {
-                state.value = when ((it as? Refusal)?.code) {
-                    403 -> Changing(error = "That isn’t your current password.", at = 1)
-                    429 -> Changing(error = "Too many tries. Wait a few minutes, then try again.")
-                    else -> Changing(error = it.plainly())
+            graph.renewing.withLock {
+                val account = graph.account.current.value ?: return@launch
+                runCatching {
+                    graph.api.send<SignedIn>("PUT", "/api/me/password", buildJsonObject { put("current", current.text.toString()); put("new", new.text.toString()) })
+                }.onSuccess {
+                    val now = graph.account.current.value
+                    // Whoever signed out in the meantime stays signed out.
+                    if (now?.signedInAt == account.signedInAt) graph.account.set(now.copy(token = it.token)) else graph.revoke(account.copy(token = it.token))
+                    current.clearText()
+                    new.clearText()
+                    state.value = Changing(done = true)
+                }.onFailure {
+                    state.value = when ((it as? Refusal)?.code) {
+                        403 -> Changing(error = "That isn’t your current password.", at = 1)
+                        429 -> Changing(error = "Too many tries. Wait a few minutes, then try again.")
+                        else -> Changing(error = it.plainly())
+                    }
                 }
             }
         }

@@ -13,18 +13,26 @@ import coil3.map.Mapper
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import io.github.mynamearnav.lex.data.Account
 import io.github.mynamearnav.lex.data.AccountStore
 import io.github.mynamearnav.lex.data.AppSettings
 import io.github.mynamearnav.lex.data.LexApi
 import io.github.mynamearnav.lex.data.LexImage
 import io.github.mynamearnav.lex.data.LexRepository
+import io.github.mynamearnav.lex.data.Me
 import io.github.mynamearnav.lex.data.PreferenceStore
+import io.github.mynamearnav.lex.data.Signing
+import io.github.mynamearnav.lex.data.read
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /** The parts that live as long as the app. */
@@ -38,20 +46,34 @@ class Graph(app: Context) {
         .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", USER_AGENT).build()) }
         .build()
-    /** Signs its requests, but only those that go to the server itself. */
-    val http: OkHttpClient = plain.newBuilder().addInterceptor { chain ->
-        val to = chain.request()
-        val here = account.current.value
-        val base = here?.url?.toHttpUrlOrNull()
-        if (here == null || base == null || base.host != to.url.host || base.port != to.url.port || base.scheme != to.url.scheme) return@addInterceptor chain.proceed(to)
-        val answer = chain.proceed(to.newBuilder().header("Authorization", "Bearer ${here.token}").build())
+    /** Held while the server replaces the token. What it says to the old one in the meantime doesn't count. */
+    val renewing = Mutex()
+    /** For the server. Signs its requests. */
+    val http: OkHttpClient = plain.newBuilder().addInterceptor(Signing(
+        { account.current.value },
+        moved = { from, url -> scope.launch { account.current.value?.let { if (it.token == from.token) account.set(it.copy(url = url)) } } },
         // An answer to an old sign-in says nothing about a newer one.
-        if (answer.code == 401) scope.launch { if (account.current.value?.token == here.token) signOut() }
-        answer
-    }.build()
+        refused = { by -> scope.launch { renewing.withLock { if (account.current.value?.token == by.token) signOut() } } },
+    )).build()
     val api = LexApi(http, account)
-    val repository = LexRepository(app, api)
+    val repository = LexRepository(app, api, account)
     val preferences: PreferenceStore = PreferenceStore(app, scope, { api }, account)
+
+    /** Asks the server about whoever is signed in, and takes over their preferences. Null when it didn't say, or they left in the meantime. */
+    suspend fun me(): Me? {
+        val asker = account.current.value ?: return null
+        val asked = preferences.version
+        val me = runCatching { api.me() }.getOrNull() ?: return null
+        if (account.current.value?.signedInAt != asker.signedInAt) return null
+        preferences.received(me.prefs, me.caps, asked)
+        return me
+    }
+
+    /** Tells the server that a sign-in is over. Nobody waits for it: it may be away. */
+    fun revoke(old: Account) {
+        val request = Request.Builder().url("${old.url}/api/auth/logout").header("Authorization", "Bearer ${old.token}").post("{}".toRequestBody()).build()
+        scope.launch { runCatching { plain.newCall(request).read() } }
+    }
 
     /** Forgets the account on this phone. Telling the server is up to whoever calls it. */
     fun signOut() {

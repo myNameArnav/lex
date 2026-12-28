@@ -3,7 +3,9 @@ package io.github.mynamearnav.lex.ui.common
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -58,9 +60,9 @@ class Loader<T>(private val scope: CoroutineScope, private val repository: LexRe
     /** Puts something there until the server answers, such as what it said last time. */
     fun fill(data: T) = _state.update { if (it.data == null) it.copy(data = data, asked = 0) else it }
 
-    fun load() {
+    fun load(): Job {
         job?.cancel()
-        job = scope.launch {
+        return scope.launch {
             val asked = repository.version.value
             try {
                 val data = fetch()
@@ -70,8 +72,15 @@ class Loader<T>(private val scope: CoroutineScope, private val repository: LexRe
             } catch (e: Exception) {
                 _state.update { it.copy(error = e, refreshing = false) }
             }
-        }
+        }.also { job = it }
     }
+}
+
+/** The same, for one that also keeps its choices when Android ends the app in the background. */
+@Composable
+inline fun <reified VM : ViewModel> lexViewModelSaving(crossinline make: (Graph, SavedStateHandle) -> VM): VM {
+    val graph = LocalContext.current.graph
+    return viewModel(factory = viewModelFactory { initializer { make(graph, createSavedStateHandle()) } })
 }
 
 /** A view model that is given the app's parts. */

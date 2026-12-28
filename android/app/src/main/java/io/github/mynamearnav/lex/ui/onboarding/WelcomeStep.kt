@@ -38,6 +38,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import io.github.mynamearnav.lex.data.ServerAddress
 import io.github.mynamearnav.lex.data.ServerFinder
 import io.github.mynamearnav.lex.ui.common.SecondButton
 import io.github.mynamearnav.lex.ui.common.lexViewModel
+import io.github.mynamearnav.lex.ui.common.open
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -95,6 +97,7 @@ fun WelcomeStep(onServer: (Server) -> Unit, onAddress: () -> Unit) {
     val nearby by model.nearby.collectAsStateWithLifecycle()
     var blocked by remember { mutableStateOf(LocalNetwork.isBlocked(context)) }
     var turn by remember { mutableIntStateOf(0) }
+    var noBrowser by rememberSaveable { mutableStateOf(false) }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { blocked = !it }
     val life = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(blocked, turn) {
@@ -115,7 +118,7 @@ fun WelcomeStep(onServer: (Server) -> Unit, onAddress: () -> Unit) {
                 if (blocked) Allow { allow.launch(LocalNetwork.PERMISSION) }
                 else {
                     LookingLine(nearby) { turn++ }
-                    for (server in nearby.servers) key(server.url) { ServerRow(server) { if (server.isNew) browser.openUri(server.url) else onServer(server) } }
+                    for (server in nearby.servers) key(server.url) { ServerRow(server, noBrowser) { if (!server.isNew) onServer(server) else if (!browser.open(server.url)) noBrowser = true } }
                 }
             }
             SecondButton("Enter an address", onAddress, Modifier.fillMaxWidth().padding(horizontal = StepSide, vertical = 16.dp))
@@ -148,13 +151,13 @@ private fun LookingLine(nearby: Nearby, onAgain: () -> Unit) = Row(Modifier.fill
 }
 
 @Composable
-private fun ServerRow(server: Server, onClick: () -> Unit) = AnimatedVisibility(remember { MutableTransitionState(false).apply { targetState = true } }, enter = fadeIn(tween(200))) {
+private fun ServerRow(server: Server, noBrowser: Boolean, onClick: () -> Unit) = AnimatedVisibility(remember { MutableTransitionState(false).apply { targetState = true } }, enter = fadeIn(tween(200))) {
     Column(Modifier.clickable(onClickLabel = if (server.isNew) "Set up in a browser" else "Sign in", onClick = onClick)) {
         HorizontalDivider(Modifier.padding(horizontal = StepSide))
         Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = StepSide, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 16.dp)) {
                 Text(server.name, style = MaterialTheme.typography.titleLarge)
-                Text(ServerAddress.short(server.url) + if (server.isNew) "\nNew. Set it up in a browser first." else "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(ServerAddress.short(server.url) + if (!server.isNew) "" else if (noBrowser) "\nNew. Set it up in a browser on another device." else "\nNew. Set it up in a browser first.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(painterResource(if (server.isNew) R.drawable.ic_external_link else R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = Lex.colors.faint)
         }

@@ -148,7 +148,7 @@ fun TitleScreen(route: TitleRoute) {
         }
     }
 
-    if (sheet) OptionsSheet(item, here = true) { sheet = false }
+    if (sheet) OptionsSheet(item, here = true, file = page.playFile) { sheet = false }
     asking?.let { (of, on) -> MarkDialog(of, on) { asking = null } }
 }
 
