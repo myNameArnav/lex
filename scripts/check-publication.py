@@ -21,12 +21,14 @@ def git(*args):
 
 PATTERNS = {
     "personal home path": re.compile(rb"/(?:Users|home)/[A-Za-z0-9_.-]+/"),
-    "private tailnet address": re.compile(rb"\b[A-Za-z0-9.-]+\.ts\.net\b"),
+    # tail1234 is the made-up tailnet that tests use.
+    "private tailnet address": re.compile(rb"\b[A-Za-z0-9.-]+(?<!\.tail1234)\.ts\.net\b"),
     "private key": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
 }
 PRIVATE_NAMES = {".env", ".DS_Store", "lex.db", "lex.db-wal", "lex.db-shm"}
 PRIVATE_SUFFIXES = {".db", ".sqlite", ".sqlite3", ".key", ".pem", ".log"}
 URL_CREDENTIALS = re.compile(rb"[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9._%+-]*:\Z")
+EXAMPLE_DOMAIN = re.compile(rb"(?:[A-Za-z0-9-]+\.)*example\.(?:com|org|net|invalid)", re.IGNORECASE)
 violations = []
 
 
@@ -49,9 +51,13 @@ def content_labels(content):
         # FFmpeg's public mailing list is compiled into the bug-report
         # messages of the browser's audio converter and remuxer
         # (web/static/vendor/lexaudio, web/static/vendor/lexremux).
-        if match.group(0).lower() == b"ffmpeg-devel@ffmpeg.org":
+        # FreeType's are in its license, which the Android app shows.
+        if match.group(0).lower() in {b"ffmpeg-devel@ffmpeg.org", b"freetype@nongnu.org", b"freetype-devel@nongnu.org"}:
             continue
-        if match.group(1).lower() not in {b"example.com", b"example.org", b"example.net", b"example.invalid"}:
+        # Kotlin's this@label.member.
+        if match.group(0).startswith(b"this@"):
+            continue
+        if not EXAMPLE_DOMAIN.fullmatch(match.group(1)):
             labels.append("non-example email address")
     return labels
 
