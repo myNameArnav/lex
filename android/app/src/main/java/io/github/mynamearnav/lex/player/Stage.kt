@@ -25,6 +25,8 @@ sealed interface Stage {
 class Now(val item: Item, val detail: Detail, val file: MediaFile, val extra: Extra?, plan: Plan, val moments: Moments, val chapters: List<Chapter>) {
     var plan by mutableStateOf(plan)
     val next: Item? = if (extra == null) detail.next else null
+    /** What Lex may hear of where this is. */
+    fun reported(at: Double) = if (extra == null && detail.partAfter(file) != null) minOf(at, lastSafe(file.duration, moments.credits?.start)) else at
     /** The other cuts of a film, when there are some. */
     val versions get() = if (extra == null && !detail.isInParts()) detail.files.filter { !it.unreadable } else emptyList()
 }

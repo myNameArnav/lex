@@ -53,7 +53,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        reports = Reports(graph.scope, graph.api)
+        reports = Reports(graph)
         val data = OkHttpDataSource.Factory(graph.http)
         playback = Playback(this, graph, exo, shift, reports, scope) {
             // One for each film, as it keeps the styles and fonts of its subtitles.
@@ -64,6 +64,10 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, Remote(exo, playback)).setSessionActivity(screen).build()
         playback.onItem = { session.setMediaButtonPreferences(buttons()) }
         addSession(session)
+        graph.ending = {
+            playback.close()
+            reports.sent()
+        }
     }
 
     private fun buttons(): List<CommandButton> {
@@ -85,13 +89,15 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(info: MediaSession.ControllerInfo) = session
 
-    /** Swiped away in the overview. */
+    /** Swiped away in the overview. Lex itself may go there while the film stays in picture-in-picture. */
     override fun onTaskRemoved(rootIntent: Intent?) {
+        if (rootIntent?.component?.className != PlayerActivity::class.java.name) return
         playback.close()
         stopSelf()
     }
 
     override fun onDestroy() {
+        graph.ending = {}
         session.release()
         playback.release()
         reports.close()
@@ -114,6 +120,12 @@ class PlaybackService : MediaSessionService() {
         override fun getSeekForwardIncrement() = graph.preferences.current.value.skipForward * 1000L
         override fun seekBack() = playback.skip(-graph.preferences.current.value.skipBack)
         override fun seekForward() = playback.skip(graph.preferences.current.value.skipForward)
+        override fun seekTo(positionMs: Long) = playback.seek(if (positionMs == C.TIME_UNSET) 0.0 else positionMs / 1000.0)
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) = seekTo(positionMs)
+        override fun seekToDefaultPosition() = playback.seek(0.0)
+        override fun seekToDefaultPosition(mediaItemIndex: Int) = playback.seek(0.0)
+        override fun seekToPrevious() = playback.seek(0.0)
+        override fun seekToPreviousMediaItem() = playback.seek(0.0)
         override fun play() = playback.play()
         override fun pause() = playback.pause()
         override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) playback.play() else playback.pause()

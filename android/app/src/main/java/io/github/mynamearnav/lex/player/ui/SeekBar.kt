@@ -9,8 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +40,7 @@ import io.github.mynamearnav.lex.data.Chapter
 import io.github.mynamearnav.lex.data.Segment
 import io.github.mynamearnav.lex.player.Names
 import io.github.mynamearnav.lex.ui.theme.Lex
+import kotlin.math.abs
 
 /** Everything along the film: how far it is, what is loaded, where chapters begin, and which parts are intro and credits. */
 @Composable
@@ -48,12 +54,22 @@ fun SeekBar(
     val seek by rememberUpdatedState(onSeek)
     val cancel by rememberUpdatedState(onCancel)
     val brand = Lex.colors.brand
+    val now by rememberUpdatedState(time)
+    // A screen reader says each change, so it hears of jumps, and otherwise only now and then.
+    var spoken by remember { mutableDoubleStateOf(time()) }
+    LaunchedEffect(Unit) {
+        var last = now()
+        snapshotFlow { now() }.collect {
+            if (abs(it - last) > 2 || abs(it - spoken) >= 30) spoken = it
+            last = it
+        }
+    }
     Canvas(
         modifier.fillMaxWidth().height(48.dp)
             .semantics {
                 contentDescription = "Position"
-                stateDescription = "${Names.spoken(time())} of ${Names.spoken(duration)}"
-                progressBarRangeInfo = ProgressBarRangeInfo(time().toFloat(), 0f..duration.toFloat().coerceAtLeast(1f))
+                stateDescription = "${Names.spoken(spoken)} of ${Names.spoken(duration)}"
+                progressBarRangeInfo = ProgressBarRangeInfo(spoken.toFloat(), 0f..duration.toFloat().coerceAtLeast(1f))
                 setProgress { seek(it.toDouble()); true }
             }
             .pointerInput(duration, chapters) {

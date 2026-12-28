@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -158,6 +159,12 @@ private fun Bottom(playback: Playback, controls: Controls, scrubbing: Boolean, m
     val time by rememberTime(playback, true)
     val shown = { controls.scrub ?: time }
     val duration = playback.duration
+    fun letGo() {
+        controls.scrub = null
+        playback.scrub(false)
+    }
+    // Another film, or picture-in-picture, takes the bar from under the finger, which then never lets go.
+    DisposableEffect(now, duration) { onDispose { if (controls.scrub != null) letGo() } }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Box(Modifier.padding(horizontal = 10.dp)) {
             controls.scrub?.let { t -> Preview(t, duration, playback.trickplay, now?.chapters?.takeIf { it.size > 1 }?.lastOrNull { it.start <= t }?.title, Modifier.padding(bottom = 4.dp)) }
@@ -186,15 +193,11 @@ private fun Bottom(playback: Playback, controls: Controls, scrubbing: Boolean, m
                     playback.scrubTo(t)
                 },
                 onSeek = { t ->
-                    playback.scrub(false)
                     playback.seek(t)
-                    controls.scrub = null
+                    letGo()
                     controls.touch()
                 },
-                onCancel = {
-                    playback.scrub(false)
-                    controls.scrub = null
-                },
+                onCancel = ::letGo,
             )
             val next = now?.next
             if (next == null) Spacer(Modifier.height(8.dp))

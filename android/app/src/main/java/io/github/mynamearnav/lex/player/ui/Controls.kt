@@ -1,5 +1,7 @@
 package io.github.mynamearnav.lex.player.ui
 
+import android.content.Context
+import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,14 +63,21 @@ class Controls {
     }
 }
 
-/** Hides them after a while of watching. Not for those who use a screen reader, who would lose their place. */
+/** How long something stays that goes by itself. Android lets people ask for more. Null for those who use a screen reader, who would lose their place. */
+fun Context.patience(): Long? {
+    val access = getSystemService(AccessibilityManager::class.java)
+    if (access.isTouchExplorationEnabled) return null
+    return if (Build.VERSION.SDK_INT >= 29) access.getRecommendedTimeoutMillis(3000, AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong() else 3000L
+}
+
+/** Hides them after a while of watching. */
 @Composable
 fun HideByItself(c: Controls, playback: Playback) {
-    val access = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    val context = LocalContext.current
     val waiting = c.shown && c.panel == null && c.scrub == null && playback.playing && playback.stage == Stage.On && playback.visible
     LaunchedEffect(waiting, c.touches) {
-        if (!waiting || access.isTouchExplorationEnabled) return@LaunchedEffect
-        delay(if (android.os.Build.VERSION.SDK_INT >= 29) access.getRecommendedTimeoutMillis(3000, AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong() else 3000L)
+        if (!waiting) return@LaunchedEffect
+        delay(context.patience() ?: return@LaunchedEffect)
         c.shown = false
     }
 }

@@ -46,11 +46,14 @@ class PlayerActivity : ComponentActivity() {
     private var turned by mutableStateOf(Turn.Usual)
     private lateinit var pip: PictureInPicture
     private var bound = false
+    private val closed: () -> Unit = ::leave
+    /** On the way back to Lex already. */
+    private var left = false
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             val p = (binder as PlaybackService.Local).playback
-            p.onClosed = ::leave
+            p.onClosed = closed
             asked(p)
             asked = {}
             playback = p
@@ -105,7 +108,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun open(p: Playback, r: Request) {
         // The same title again, such as from its page while it is in picture-in-picture.
-        val on = p.item?.id == r.item.id && p.stage !is Stage.Failed && p.stage != Stage.Ended && r.from == null && (r.file == 0L || p.now?.file?.id == r.file)
+        val on = p.has(r.item.id, r.file) && p.stage !is Stage.Failed && p.stage != Stage.Ended && r.from == null
         if (on) p.play() else p.open(r.item, r.from, r.file)
     }
 
@@ -117,9 +120,12 @@ class PlayerActivity : ComponentActivity() {
     private fun leave() {
         if (isFinishing) return
         val dismissed = isInPictureInPictureMode || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        left = true
         finishAndRemoveTask()
-        if (!dismissed) startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (!dismissed) showLex()
     }
+
+    private fun showLex() = startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     // Coming and going
 
@@ -151,12 +157,17 @@ class PlayerActivity : ComponentActivity() {
     /** Went back: silent at once, not when Android gets round to ending this. */
     override fun onPause() {
         super.onPause()
-        if (isFinishing) playback?.close()
+        if (!isFinishing) return
+        // Android's own Back only ends this, and Lex isn't behind it any more after picture-in-picture.
+        // To handle Back here instead would lose the animation that shows what is behind.
+        if (!left && !isInPictureInPictureMode) showLex()
+        playback?.close()
     }
 
     override fun onDestroy() {
         if (::pip.isInitialized) pip.close()
-        playback?.onClosed = {}
+        // The next one may have come already.
+        playback?.let { if (it.onClosed === closed) it.onClosed = {} }
         if (bound) unbindService(connection)
         super.onDestroy()
     }
@@ -179,7 +190,7 @@ class PlayerActivity : ComponentActivity() {
     @RequiresApi(35)
     override fun onPictureInPictureUiStateChanged(state: PictureInPictureUiState) {
         super.onPictureInPictureUiStateChanged(state)
-        if (state.isTransitioningToPip) small = true
+        small = state.isTransitioningToPip || isInPictureInPictureMode
     }
 
     override fun onPictureInPictureModeChanged(on: Boolean, config: Configuration) {

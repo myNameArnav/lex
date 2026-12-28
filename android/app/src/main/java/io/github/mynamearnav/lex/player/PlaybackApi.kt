@@ -1,10 +1,14 @@
 package io.github.mynamearnav.lex.player
 
+import io.github.mynamearnav.lex.data.Account
 import io.github.mynamearnav.lex.data.Detail
 import io.github.mynamearnav.lex.data.Extra
 import io.github.mynamearnav.lex.data.LexApi
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Refusal
+import io.github.mynamearnav.lex.data.Stream
+import io.github.mynamearnav.lex.data.read
+import io.github.mynamearnav.lex.player.text.fetchable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -17,6 +21,7 @@ import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** How Lex sends a file: as it is, repackaged, or converted. */
 @Serializable
@@ -36,7 +41,10 @@ data class Plan(
     val audio: Int = -1,
     val burnSubs: Boolean = false,
     val remote: Boolean = false,
-)
+) {
+    /** Whether [s] can be seen when the film is sent like this. The player draws all that is in an original itself. */
+    fun shows(s: Stream) = s.fetchable || burnSubs || !hls && !s.external
+}
 
 @Serializable data class Slots(val free: Boolean = false, val used: Int = 0, val limit: Int = 0)
 
@@ -57,7 +65,14 @@ suspend fun LexApi.plan(r: PlanRequest): PlanAnswer = send("POST", "/api/playbac
 suspend fun LexApi.progress(body: JsonElement) { text("POST", url("/api/playback/progress"), body) }
 
 /** @param position in seconds. 0 says nothing, and saves nothing. */
-suspend fun LexApi.stop(session: String, position: Double) { text("POST", url("/api/playback/stop"), buildJsonObject { put("sessionId", session); put("position", position) }) }
+suspend fun LexApi.stop(session: String, position: Double) { text("POST", url("/api/playback/stop"), stopped(session, position)) }
+
+/** For someone who has just signed out. */
+suspend fun OkHttpClient.stop(by: Account, session: String, position: Double) {
+    newCall(Request.Builder().url("${by.url}/api/playback/stop").header("Authorization", "Bearer ${by.token}").post(stopped(session, position).toString().toRequestBody()).build()).read()
+}
+
+private fun stopped(session: String, position: Double) = buildJsonObject { put("sessionId", session); put("position", position) }
 
 suspend fun LexApi.slots(session: String): Slots = get("/api/playback/slots", "session" to session)
 
