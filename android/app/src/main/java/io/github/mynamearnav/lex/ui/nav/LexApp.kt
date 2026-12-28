@@ -104,7 +104,7 @@ fun LexApp() {
     }
 }
 
-private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val show: (Item) -> Unit) : AppActions {
+private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val toTab: (Tab) -> Unit, private val show: (Item) -> Unit) : AppActions {
     override fun open(item: Item, art: String?, instead: Boolean) {
         val here = nav.currentBackStackEntry
         // A second tap while the page is opening, or a link to the page this one was opened from.
@@ -120,7 +120,7 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     override fun openCollection(id: Long, name: String) = nav.navigate(CollectionRoute(id, name))
     override fun openLibrary(id: Long, genre: String?) = nav.navigate(LibraryRoute(id, genre)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
     override fun openMyList(favorites: Boolean) = nav.navigate(MyListRoute(favorites)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
-    override fun openSearch() = nav.toTab(Tab.Search)
+    override fun openSearch() = toTab(Tab.Search)
     override fun openAccount() = nav.navigate(AccountRoute) { launchSingleTop = true }
     override fun back() { nav.popBackStack() }
     override fun play(item: Item, from: Double?, file: Long) = context.startActivity(PlayerActivity.intent(context, item, from, file))
@@ -167,14 +167,16 @@ private fun SignedInApp(graph: Graph) {
     val context = LocalContext.current
     val snack = remember { SnackbarHostState() }
     var options by remember { mutableStateOf<Item?>(null) }
-    val actions = remember(nav) { Actions(context, graph, scope, nav, snack) { options = it } }
-    val taps = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
-    // The tab is that of the page at the bottom of the stack above Home.
+    // The tab is that of the page at the bottom of the stack above Home. A tab can come back with a page
+    // open on top of that, which doesn't say where it belongs, so it is noted on the way there too.
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Tab.Home) }
+    val toTab = { t: Tab -> tab = t; nav.toTab(t) }
+    val actions = remember(nav) { Actions(context, graph, scope, nav, snack, toTab) { options = it } }
+    val taps = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     val at by nav.currentBackStackEntryAsState()
     val here = at?.destination
     val root = Tab.entries.firstOrNull { t -> here?.hierarchy?.any { it.hasRoute(route(t)::class) } == true }
-    if (root != null && root != tab) tab = root
+    LaunchedEffect(at) { if (root != null) tab = root }
 
     LaunchedEffect(actions) {
         nav.currentBackStackEntryFlow.first() // The pages are only there once the screen has a size.
@@ -185,7 +187,7 @@ private fun SignedInApp(graph: Graph) {
     }
 
     fun tap(t: Tab) {
-        if (t != tab) nav.toTab(t)
+        if (t != tab) toTab(t)
         else if (root == null) nav.popBackStack(route(t)::class, false) || nav.popBackStack(nav.graph.findStartDestination().id, false)
         else taps.tryEmit(t)
     }
