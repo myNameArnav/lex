@@ -1,4 +1,4 @@
-// Browsing Lex with a TV remote. Plonk's player does the playing.
+// Browsing Lex with a TV remote. TvPlayer does the playing.
 // See ../../../../../../../README.md.
 package io.github.mynamearnav.lex.tv
 
@@ -6,7 +6,6 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -36,8 +35,7 @@ import androidx.leanback.widget.VerticalGridView
 import androidx.recyclerview.widget.RecyclerView
 import app.plonk.tv.R
 import io.github.mynamearnav.lex.core.R as Icons
-import app.plonk.tv.App
-import app.plonk.tv.Session
+import app.plonk.tv.TvPlayer
 import io.github.mynamearnav.lex.data.Detail
 import io.github.mynamearnav.lex.data.Home
 import io.github.mynamearnav.lex.data.Images
@@ -80,7 +78,6 @@ class MainActivity : Activity() {
     }
 
     private lateinit var root: FrameLayout
-    private lateinit var busy: View
     private val screens = ArrayList<Screen>()
     private var resumed = false
     private var heard: (String) -> Unit = {}
@@ -91,7 +88,7 @@ class MainActivity : Activity() {
     private var inside = false
 
     override fun onCreate(state: Bundle?) {
-        App.start(this)
+        TvPlayer.load(this)
         super.onCreate(state)
         Lex.load(this)
         root = object : FrameLayout(this) {
@@ -104,12 +101,7 @@ class MainActivity : Activity() {
                 return if (a < b + to.height && b < a + from.height) to else from
             }
         }
-        busy = FrameLayout(this).apply {
-            setBackgroundColor(getColor(R.color.veil))
-            addView(ProgressBar(this@MainActivity).apply { indeterminateTintList = getColorStateList(R.color.text) }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
-            visibility = View.GONE
-        }
-        setContentView(FrameLayout(this).apply { addView(root); addView(busy) })
+        setContentView(root)
         Log.i(TAG, "device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         // The server may end a sign-in, and so may a page that asks it something.
         scope.launch {
@@ -134,7 +126,7 @@ class MainActivity : Activity() {
         Lex.signIn(url, "", name, intent.getStringExtra("password").orEmpty(), { Log.e(TAG, "sign-in failed: $it"); start() }) {
             start()
             val item = intent.getLongExtra("item", 0)
-            if (item > 0) play(item, if (intent.hasExtra("from")) intent.getIntExtra("from", 0).toDouble() else null)
+            if (item > 0) play(Item(id = item), if (intent.hasExtra("from")) intent.getIntExtra("from", 0).toDouble() else null)
         }
     }
 
@@ -143,21 +135,19 @@ class MainActivity : Activity() {
         behind?.alpha = 1f
         behind = null
         resumed = true
-        waiting(false)
         refreshTop()
         // The screensaver came on over a paused film, and someone is back.
-        if (Lex.signedIn) Session.dozed?.let { (id, at) -> play(id, at, true) }
+        if (Lex.signedIn) TvPlayer.dozed?.let { TvPlayer.open(it.item, it.at, it.file, paused = true) }
     }
 
     override fun onPause() {
         super.onPause()
         resumed = false
+        TvPlayer.left()
     }
 
     override fun onStop() {
         super.onStop()
-        // The player may be over this now, or someone left. Either way nobody waits here.
-        if (busy.visibility == View.VISIBLE) Session.cancel()
         Art.trim()
     }
 
@@ -212,7 +202,7 @@ class MainActivity : Activity() {
 
     /** The search key some remotes have. */
     override fun onSearchRequested(): Boolean {
-        if (Lex.signedIn && screens.isNotEmpty() && busy.visibility != View.VISIBLE && !screens.last().search) search()
+        if (Lex.signedIn && screens.isNotEmpty() && !screens.last().search) search()
         return true
     }
 
@@ -244,11 +234,6 @@ class MainActivity : Activity() {
 
     @Deprecated("The way that works on every Android version")
     override fun onBackPressed() {
-        if (busy.visibility == View.VISIBLE) {
-            Session.cancel()
-            waiting(false)
-            return
-        }
         if (screens.lastOrNull()?.back?.invoke() == true) return
         if (screens.size < 2) return finish()
         goBack(screens.size - 2)
@@ -276,27 +261,8 @@ class MainActivity : Activity() {
 
     private fun top(s: Screen) = screens.lastOrNull() === s
 
-    override fun dispatchKeyEvent(e: KeyEvent): Boolean =
-        if (busy.visibility == View.VISIBLE && e.keyCode != KeyEvent.KEYCODE_BACK) true else super.dispatchKeyEvent(e)
-
-    private fun waiting(on: Boolean) { busy.visibility = if (on) View.VISIBLE else View.GONE }
-
-    private fun play(id: Long, from: Double? = null, paused: Boolean = false) {
-        waiting(true)
-        Session.play(id, from, paused) {
-            waiting(false)
-            Log.w(TAG, "can't start item $id: $it")
-            problem(plainly(it))
-        }
-    }
-
-    /** Lex's reason for refusing, for people who don't know what a codec is. */
-    private fun plainly(s: String): String {
-        if (!s.contains("must be transcoded")) return s
-        val names = mapOf("av1" to "AV1", "hevc" to "HEVC", "h264" to "H.264", "vp9" to "VP9", "vp8" to "VP8", "mpeg2video" to "MPEG-2", "mpeg4" to "MPEG-4", "vc1" to "VC-1")
-        val format = Regex("video codec ([a-z0-9]+)").find(s)?.groupValues?.get(1)?.let { names[it] ?: it.uppercase() }
-        return "This TV can’t show the video format of this title${if (format == null) "" else " ($format)"}, and your Lex server isn’t set up to convert it."
-    }
+    /** The player says itself when something doesn't play. */
+    private fun play(item: Item, from: Double? = null) = TvPlayer.open(item, from)
 
     /** A card in the middle, over the page it is about. */
     private fun over(width: Int, content: View, focus: View): Screen {
@@ -327,8 +293,8 @@ class MainActivity : Activity() {
         fun add(text: String, icon: Int, act: () -> Unit) = col.addView(button(text, icon, R.style.Row) { onBackPressed(); act() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         if (i.isShow) add("Open show", Icons.drawable.ic_info) { detail(i.id) }
         else {
-            add(if (i.position > 0) "Resume" else "Play", Icons.drawable.ic_play) { play(i.id) }
-            if (i.position > 0) add("Start over", Icons.drawable.ic_rotate_ccw) { play(i.id, 0.0) }
+            add(if (i.position > 0) "Resume" else "Play", Icons.drawable.ic_play) { play(i) }
+            if (i.position > 0) add("Start over", Icons.drawable.ic_rotate_ccw) { play(i, 0.0) }
             add(if (i.isEpisode) "About this episode" else "About this movie", Icons.drawable.ic_info) { detail(i.id) }
             if (i.showId > 0 && screens.none { it.item == i.showId }) add("Go to show", Icons.drawable.ic_tv) { detail(i.showId, i.season, episode = i.id) }
         }
@@ -348,8 +314,6 @@ class MainActivity : Activity() {
     private fun change(done: String = "", act: suspend LexRepository.() -> Unit) = Lex.ask({ Lex.graph.repository.act() }, ::toast) { if (done.isNotEmpty()) Toast.makeText(this, done, Toast.LENGTH_SHORT).show() }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-
-    private fun problem(text: String) { say("Can’t play this", body(text), button("Close") { onBackPressed() }) }
 
     /** Fills a page's empty space: waiting, nothing there, or an error with another try. */
     private fun note(into: LinearLayout, text: String, more: View? = null, retry: (() -> Unit)? = null) {
@@ -538,7 +502,7 @@ class MainActivity : Activity() {
                 return note(content, "Nothing here yet. Titles appear once Lex has found them.") { s.refresh() }
             }
             for (row in found) {
-                val cards = Cards(row.kind == "landscape", false, { play(it.id) }, ::options) { detail(it.id) }
+                val cards = Cards(row.kind == "landscape", false, { play(it) }, ::options) { detail(it.id) }
                 cards.submit(row.items)
                 val grid = strip(cards)
                 rows[row.id] = grid
@@ -591,7 +555,7 @@ class MainActivity : Activity() {
             clipChildren = false // the ring goes around the picture
             itemAnimator = null
         }
-        val cards = Cards(false, false, { play(it.id) }, ::options) { detail(it.id) }
+        val cards = Cards(false, false, { play(it) }, ::options) { detail(it.id) }
         grid.adapter = cards
         view.addView(column(line(24, head, sorts).apply { setPadding(dp(SIDE), dp(TOP), dp(SIDE), dp(8)) }, empty).apply {
             // In a frame of its own, so that it scrolls away under the buttons and not over them.
@@ -707,7 +671,7 @@ class MainActivity : Activity() {
                 clear()
                 for ((name, found) in all) {
                     // Only a search that led somewhere is worth keeping.
-                    val cards = Cards(name == "Episodes", false, { Lex.graph.settings.searched(q); play(it.id) }, { Lex.graph.settings.searched(q); options(it) }) { Lex.graph.settings.searched(q); detail(it.id) }
+                    val cards = Cards(name == "Episodes", false, { Lex.graph.settings.searched(q); play(it) }, { Lex.graph.settings.searched(q); options(it) }) { Lex.graph.settings.searched(q); detail(it.id) }
                     cards.submit(found)
                     val grid = strip(cards)
                     rows[name] = grid
@@ -787,7 +751,7 @@ class MainActivity : Activity() {
             }) { r ->
                 if (t != turn) return@ask
                 val list = r.children
-                val grid = episodes ?: strip(Cards(true, true, { e -> play(e.id) }, ::options) { e -> detail(e.id) }).also { g ->
+                val grid = episodes ?: strip(Cards(true, true, { e -> play(e) }, ::options) { e -> detail(e.id) }).also { g ->
                     episodes = g
                     shelves.list.addView(g, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 }
@@ -838,8 +802,8 @@ class MainActivity : Activity() {
             fun add(key: String, b: TextView) = row.addView(b.apply { tag = key })
             if (children.isEmpty()) {
                 val at = item.position
-                add("play", button(if (at > 0) "Resume, ${length(length - at)} left" else "Play", Icons.drawable.ic_play_fill, R.style.MainButton) { play(id) })
-                if (at > 0) add("start", button("Start over", Icons.drawable.ic_rotate_ccw) { play(id, 0.0) })
+                add("play", button(if (at > 0) "Resume, ${length(length - at)} left" else "Play", Icons.drawable.ic_play_fill, R.style.MainButton) { play(item) })
+                if (at > 0) add("start", button("Start over", Icons.drawable.ic_rotate_ccw) { play(item, 0.0) })
                 r.next?.let { n -> add("next", button("Next episode", Icons.drawable.ic_skip_forward) { detail(n.id, instead = true) }) }
                 if (show != null) add("all", button("All episodes", Icons.drawable.ic_list_video) {
                     val page = screens.indexOfLast { p -> p.item == show.id }
@@ -850,7 +814,7 @@ class MainActivity : Activity() {
                     }
                 })
             } else r.nextEpisode?.let { n ->
-                add("play", button("${if (n.position > 0) "Resume" else "Play"} ${n.number()}", Icons.drawable.ic_play_fill, R.style.MainButton) { play(n.id) })
+                add("play", button("${if (n.position > 0) "Resume" else "Play"} ${n.number()}", Icons.drawable.ic_play_fill, R.style.MainButton) { play(n) })
             }
             val seen = if (children.isEmpty()) item.watched else children.all { c -> c.unplayedCount == 0 }
             add("seen", button(if (seen) "Watched" else "Mark as watched", if (seen) Icons.drawable.ic_check else Icons.drawable.ic_circle_check) {

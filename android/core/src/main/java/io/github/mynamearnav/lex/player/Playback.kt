@@ -147,6 +147,8 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
             extra = detail.extras.firstOrNull { it.id == fileId } ?: Extra(fileId)
             detail = graph.api.playable(asked.id, fileId)
         }
+        // Its name can be on screen while Lex works out how to send it, which can take a while.
+        item = detail.item
         val file = detail.pick(fileId) ?: return fail("Nothing to play", "Lex has no video for this title that it can read.", false)
         val length = file.duration.takeIf { it > 0 } ?: detail.item.duration
         val start = (from ?: if (extra == null) detail.item.position else 0.0).let { if (length > 0 && it > length - 3) 0.0 else it }
@@ -161,7 +163,6 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
             finish(fresh, 0.0)
             throw e
         }
-        item = detail.item
         now = fresh
         duration = length
         fresh.plan = plan
@@ -457,10 +458,10 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
             when {
                 e is Refusal && e.code == 410 -> stopped()
                 // Those come from a proxy in front of Lex. When Lex converts for others, it says so in its answer.
-                e is Refusal && e.code !in 502..504 -> fail("Can’t play this", e.plainly())
-                e is IOException && stuck() -> fail("Can’t play this", e.plainly())
+                e is Refusal && e.code !in 502..504 -> fail("Can’t play this", Names.refusal(e, host.device))
+                e is IOException && stuck() -> fail("Can’t play this", Names.refusal(e, host.device))
                 e is IOException -> reconnect(plan = true)
-                else -> fail("Can’t play this", e.plainly())
+                else -> fail("Can’t play this", Names.refusal(e, host.device))
             }
         }
     }

@@ -1,26 +1,8 @@
 <resources>
-  <string name="ready">Ready to play</string>
-  <string name="ready_help">Pick this TV in any app that supports FCast 4, and the video plays here.</string>
-  <string name="starting">Starting…</string>
-  <string name="offline">Not connected to a network</string>
-  <string name="offline_help">Connect this TV to the same network as your phone or computer.</string>
-  <string name="port_taken">Another app is using port %1$d</string>
-  <string name="port_taken_help">Close or remove the other FCast receiver on this TV. Plonk keeps trying.</string>
-  <string name="failed_start">Plonk couldn’t start its receiver</string>
-  <string name="about">Plonk %1$s  ·  %2$s  ·  An independent FCast receiver, not affiliated with FUTO</string>
-  <string name="senders">Devices</string>
-  <string name="no_senders">No devices yet. The TV asks you the first time one wants to play something.</string>
-  <string name="sender_allowed">Allowed</string>
-  <string name="sender_blocked">Blocked</string>
-  <string name="forget">Press again to forget this device</string>
-  <string name="allow_open">Let Plonk open by itself</string>
-  <string name="allow_open_help">Plonk isn’t allowed to open by itself yet. Until then, videos only play while this screen is open.</string>
-  <string name="allow_open_manual">This TV has no settings page for it. See “Android 10 and later” in Plonk’s README.</string>
-  <string name="ask_title">Let “%1$s” play on this TV?</string>
-  <string name="ask_help">%1$s. It can also pause, stop and see what is playing. You only have to allow it once.</string>
-  <string name="allow">Allow</string>
-  <string name="not_now">Not now</string>
-  <string name="block">Block</string>
+  <string name="offline">Can’t reach your Lex server. This goes on by itself once it’s back.</string>
+  <string name="queued">Lex is busy converting for someone else. This starts by itself.</string>
+  <string name="changing">Changing…</string>
+  <string name="subtitle_fetching">Getting the subtitles…</string>
   <string name="audio">Audio</string>
   <string name="track_button">%1$s: %2$s</string>
   <string name="subtitles">Subtitles</string>
@@ -28,21 +10,11 @@
   <string name="off">Off</string>
   <string name="subtitles_off">Subtitles off</string>
   <string name="next_episode">Next episode</string>
-  <string name="live">Live</string>
-  <string name="track_number">Track %1$d</string>
   <string name="mono">Mono</string>
   <string name="stereo">Stereo</string>
-  <string name="audio_unsupported">This TV can’t play this video’s sound (%1$s)</string>
   <string name="subtitle_failed">Couldn’t load the subtitles</string>
   <string name="retry">Try again</string>
   <string name="close">Close</string>
-  <string name="error_title">Can’t play this video</string>
-  <string name="error_network">The TV couldn’t reach the device or site it comes from.</string>
-  <string name="error_http">Its source refused to send it (error %1$d).</string>
-  <string name="error_format">This TV can’t play this kind of video.</string>
-  <string name="error_format_named">This TV can’t play this kind of video (%1$s).</string>
-  <string name="error_other">Something went wrong while playing it.</string>
-  <string name="channel">Receiver</string>
   <string name="skip_intro">Skip intro</string>
   <string name="skip_recap">Skip recap</string>
   <string name="skip_credits">Skip credits</string>
@@ -125,7 +97,6 @@
   <string name="none">None</string>
   <string name="percent">%1$d%%</string>
   <string name="next_in">Up next in %1$s</string>
-  <string name="next_untitled">The next video</string>
   <string name="next_help">OK plays it now, Back hides this</string>
   <string name="watching_title">Still watching?</string>
   <string name="watching_help">Nobody has used the remote for a while. Without an answer, playback stops in 5 minutes.</string>
@@ -141,13 +112,7 @@
     <item quantity="other">%1$d minutes</item>
   </plurals>
   <string name="paused">Paused</string>
-  <string name="error_gone">It isn’t at its address any more.</string>
-  <string name="unsupported">This TV can’t play it</string>
   <string name="selected">Selected</string>
   <string name="ends">Ends at %1$s</string>
-  <string name="place">%1$d of %2$d</string>
   <string name="hdr" translatable="false">HDR</string>
-  <string name="forced">Forced</string>
-  <string name="commentary">Commentary</string>
-  <string name="sdh">For hard of hearing</string>
 </resources>

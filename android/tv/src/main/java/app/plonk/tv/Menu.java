@@ -24,6 +24,13 @@ final class Menu {
     this.closed = closed;
   }
 
+  /** Whether there is nothing more of the menu that way. */
+  boolean endsAt(View focus, int way) {
+    View to = focus == null ? null : focus.focusSearch(way);
+    while (to != null && to != card) to = to.getParent() instanceof View v ? v : null;
+    return to == null;
+  }
+
   boolean isOpen() { return card.getVisibility() == View.VISIBLE; }
 
   /** Begins a new list. The Back key runs {@code back}, or closes the menu if that is null. */

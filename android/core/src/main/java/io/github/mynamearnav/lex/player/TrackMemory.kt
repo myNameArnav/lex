@@ -4,12 +4,10 @@ import android.content.Context
 import androidx.core.content.edit
 import io.github.mynamearnav.lex.data.AccountStore
 import io.github.mynamearnav.lex.data.Item
-import io.github.mynamearnav.lex.data.Languages
 import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.data.lexJson
 import kotlinx.serialization.Serializable
-import java.util.Locale
 
 /** The languages and timing someone chose for a film or show. They count for its next episodes, and nothing else. */
 class TrackMemory(context: Context, private val account: AccountStore, private val prefs: () -> Preferences) : Choices {
@@ -22,9 +20,9 @@ class TrackMemory(context: Context, private val account: AccountStore, private v
     private fun read(key: String) = saved.getString(key, null)?.let { runCatching { lexJson.decodeFromString<Saved>(it) }.getOrNull() } ?: Saved()
 
     override fun wishes(item: Item): Wishes {
-        val p = prefs()
+        val p = prefs().wishes()
         val s = read(key(item))
-        return Wishes(s.audioLang ?: p.audioLang, s.subLang ?: p.subLang ?: Languages.toLex(Locale.getDefault().language).ifEmpty { "eng" }, s.subMode ?: p.subMode, s.subOffset)
+        return Wishes(s.audioLang ?: p.audioLang, s.subLang ?: p.subLang, s.subMode ?: p.subMode, s.subOffset)
     }
 
     override fun heard(item: Item, before: Wishes, track: Stream, all: List<Stream>) = remember(item, before, before.copy(audioLang = track.language))

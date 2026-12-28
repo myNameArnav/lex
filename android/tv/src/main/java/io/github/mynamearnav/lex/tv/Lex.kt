@@ -1,4 +1,4 @@
-// What the TV's screens and its player ask of the parts they share with the phone (../core).
+// What the TV's screens ask of the parts they share with the phone (../core).
 package io.github.mynamearnav.lex.tv
 
 import android.content.Context
@@ -12,30 +12,17 @@ import io.github.mynamearnav.lex.data.Account
 import io.github.mynamearnav.lex.data.LexApi
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.ServerFinder
-import io.github.mynamearnav.lex.data.lexJson
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.data.whyNoSignIn
 import io.github.mynamearnav.lex.graph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.IOException
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 
 const val TAG = "LexTV"
 
-fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map(::getJSONObject)
-fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
-
 object Lex {
     val ui = Handler(Looper.getMainLooper())
-    val net: Executor = Executors.newFixedThreadPool(3)
-    /** Reports about playback, which must arrive in order. */
-    val reports = Executors.newSingleThreadExecutor()
     lateinit var graph: Graph
         private set
     val finder by lazy { ServerFinder(app, graph.plain) }
@@ -90,22 +77,4 @@ object Lex {
     }
 
     fun say(t: Throwable): String = if (t is IOException && t !is Refusal) "${t.plainly()} Check that it’s on and that this TV is connected." else t.plainly()
-
-    // For the player, which still has its own way of asking
-
-    fun headers(): Map<String, String> = mapOf("Authorization" to "Bearer ${account?.token.orEmpty()}")
-
-    /** Waits for the answer, so not for the main thread. */
-    fun request(method: String, path: String, body: JSONObject? = null, wait: Long = 60_000): JSONObject {
-        val text = runBlocking { withTimeout(wait) { graph.api.text(method, graph.api.url(path), body?.let { lexJson.parseToJsonElement(it.toString()) }) } }
-        return if (text.trimStart().startsWith("{")) JSONObject(text) else JSONObject()
-    }
-
-    /** Works in the background and answers on the main thread. */
-    fun <T> run(work: () -> T, failed: (Throwable) -> Unit, on: Executor = net, done: (T) -> Unit) {
-        on.execute {
-            val r = runCatching(work)
-            ui.post { r.onFailure { Log.w(TAG, "request failed: $it") }.fold(done, failed) }
-        }
-    }
 }

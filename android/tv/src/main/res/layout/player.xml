@@ -4,20 +4,12 @@
     <SurfaceView android:id="@+id/surface" android:layout_width="match_parent" android:layout_height="match_parent"/>
   </androidx.media3.ui.AspectRatioFrameLayout>
   <androidx.media3.ui.AspectRatioFrameLayout android:id="@+id/styled_frame" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="center">
-    <app.plonk.tv.StyledView android:id="@+id/styled" android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <io.github.mynamearnav.lex.player.text.StyledView android:id="@+id/styled" android:layout_width="match_parent" android:layout_height="match_parent"/>
   </androidx.media3.ui.AspectRatioFrameLayout>
 
-  <!-- Covers the picture until there is one. Music stays here. -->
+  <!-- Covers the picture until there is one. -->
   <FrameLayout android:id="@+id/cover" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/black">
     <ImageView android:id="@+id/backdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:alpha="0.45" android:contentDescription="@null"/>
-    <LinearLayout android:id="@+id/song" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_marginBottom="48dp"
-        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="@dimen/side" android:paddingEnd="@dimen/side" android:visibility="gone">
-      <ImageView android:id="@+id/art" android:layout_width="240dp" android:layout_height="240dp" android:background="@drawable/art" android:scaleType="center" android:contentDescription="@null"/>
-      <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="48dp" android:orientation="vertical">
-        <TextView android:id="@+id/song_title" style="@style/Title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="36sp" android:maxLines="3" android:ellipsize="end"/>
-        <TextView android:id="@+id/song_artist" style="@style/Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="20sp" android:maxLines="2" android:ellipsize="end"/>
-      </LinearLayout>
-    </LinearLayout>
   </FrameLayout>
 
   <androidx.media3.ui.SubtitleView android:id="@+id/subtitles" android:layout_width="match_parent" android:layout_height="match_parent"/>
@@ -106,7 +98,7 @@
   <LinearLayout android:id="@+id/error" android:clipChildren="false" android:clipToPadding="false" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:background="@color/tv_ground"
       android:paddingStart="@dimen/side" android:paddingEnd="@dimen/side" android:visibility="gone">
     <TextView android:id="@+id/error_media" style="@style/Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/brand" android:maxLines="1" android:ellipsize="end"/>
-    <TextView style="@style/Title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/error_title" android:textSize="36sp"/>
+    <TextView android:id="@+id/error_title" style="@style/Title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="36sp"/>
     <TextView android:id="@+id/error_help" style="@style/Body" android:layout_width="620dp" android:layout_height="wrap_content" android:layout_marginTop="12dp"/>
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="32dp" android:clipChildren="false" android:orientation="horizontal">
       <TextView android:id="@+id/retry" style="@style/Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="@dimen/gap" android:text="@string/retry"/>

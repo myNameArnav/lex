@@ -24,7 +24,6 @@
   <dimen name="corner">12dp</dimen>
   <dimen name="card_corner">24dp</dimen>
   <dimen name="card_space">12dp</dimen>
-  <dimen name="art_space">72dp</dimen>
 
   <style name="Screen" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <item name="android:windowBackground">@color/tv_ground</item>

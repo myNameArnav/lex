@@ -1,19 +1,17 @@
 package app.plonk.tv;
 
-import androidx.annotation.OptIn;
-import androidx.media3.common.C;
-import androidx.media3.common.Format;
-import androidx.media3.common.util.UnstableApi;
-import app.plonk.tv.fcast.Media;
+import io.github.mynamearnav.lex.data.MediaInfo;
+import io.github.mynamearnav.lex.data.Segment;
+import io.github.mynamearnav.lex.player.Now;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** A part of a film, in milliseconds. The label is the sender's own text for skipping it, or null. */
-@OptIn(markerClass = UnstableApi.class)
-record Chapter(long start, long end, String title, Kind kind, String label) {
-  enum Kind { PLAIN, INTRO, RECAP, CREDITS, PREVIEW, OTHER }
+/** A part of a film, in milliseconds. */
+public record Chapter(long start, long end, String title, Kind kind) {
+  enum Kind { PLAIN, INTRO, RECAP, CREDITS, PREVIEW }
 
   private static final long MAX_INTRO_MS = 5 * 60_000;
   private static final Pattern
@@ -23,22 +21,24 @@ record Chapter(long start, long end, String title, Kind kind, String label) {
       PREVIEW = Pattern.compile("(?i)((next )?(episode )?preview|next (time|episode))\\b.*"),
       NUMBER = Pattern.compile("(?i)((chapter|scene|part|episode|track)?[ .#_-]*\\d*|[\\d:.,]+)");
 
-  /** The sender's chapters, or else the ones inside the file. */
-  static List<Chapter> find(Media m, List<Format> tracks, long duration) {
-    if (duration <= 0) return List.of();
+  /** The intro and credits Lex found, and the file's own chapters where those leave room. */
+  static List<Chapter> find(Now now, long duration) {
+    MediaInfo info = now.getFile().getInfo();
+    if (duration <= 0 || now.getExtra() != null) return List.of();
     List<Chapter> all = new ArrayList<>();
-    for (Media.Chapter c : m.chapters()) all.add(new Chapter(c.startMs(), c.lengthMs() > 0 ? c.startMs() + c.lengthMs() : -1, c.title(), kind(c.title()), c.skipLabel()));
-    for (Format f : tracks) {
-      if (!all.isEmpty()) break;
-      if (f.metadata == null) continue;
-      for (int i = 0; i < f.metadata.length(); i++)
-        if (f.metadata.get(i) instanceof androidx.media3.extractor.metadata.Chapter c && !c.isHidden() && c.getStartTimeMs() != C.TIME_UNSET) {
-          String title = c.getTitle() == null ? "" : c.getTitle().value;
-          all.add(new Chapter(c.getStartTimeMs(), c.getEndTimeMs(), title, kind(title), null));
-        }
+    for (Segment s : now.getDetail().getSegments()) if (s.getEnd() > s.getStart()) {
+      String title = s.getKind().substring(0, 1).toUpperCase(Locale.ROOT) + s.getKind().substring(1);
+      all.add(new Chapter(ms(s.getStart()), ms(s.getEnd()), title, kind(title)));
+    }
+    int found = all.size();
+    if (info != null) for (io.github.mynamearnav.lex.data.Chapter c : info.getChapters()) {
+      long start = ms(c.getStart());
+      if (all.subList(0, found).stream().noneMatch(s -> start >= s.start - 1500 && start <= s.end - 1500)) all.add(new Chapter(start, ms(c.getEnd()), c.getTitle(), kind(c.getTitle())));
     }
     return tidy(all, duration);
   }
+
+  private static long ms(double seconds) { return (long) (seconds * 1000); }
 
   /** Puts them in order and gives each an end. */
   static List<Chapter> tidy(List<Chapter> found, long duration) {
@@ -52,13 +52,9 @@ record Chapter(long start, long end, String title, Kind kind, String label) {
       if (next <= c.start) continue;
       long end = c.end > c.start ? Math.min(c.end, next) : next;
       Kind kind = c.kind;
-      if (kind == Kind.PLAIN && c.label != null) {
-        kind = kind(c.label.trim().replaceFirst("(?i)^skip (the )?", ""));
-        if (kind == Kind.PLAIN) kind = Kind.OTHER;
-      }
       // A long "Opening" is more likely the first scene.
-      if (c.label == null && (kind == Kind.INTRO || kind == Kind.RECAP) && end - c.start > MAX_INTRO_MS) kind = Kind.PLAIN;
-      all.add(new Chapter(c.start, end, c.title, kind, c.label));
+      if ((kind == Kind.INTRO || kind == Kind.RECAP) && end - c.start > MAX_INTRO_MS) kind = Kind.PLAIN;
+      all.add(new Chapter(c.start, end, c.title, kind));
     }
     // One chapter over the whole film says nothing.
     return all.size() == 1 && all.get(0).kind == Kind.PLAIN ? List.of() : all;

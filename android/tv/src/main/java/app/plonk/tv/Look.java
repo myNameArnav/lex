@@ -9,15 +9,14 @@ import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.view.accessibility.CaptioningManager;
 import androidx.annotation.OptIn;
-import androidx.media3.common.Format;
-import androidx.media3.common.MimeTypes;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.SubtitleView;
+import io.github.mynamearnav.lex.data.Stream;
 import java.util.List;
 
-/** How subtitles look: what someone chose in Plonk, and the TV's own caption settings for the rest. Kept for every video. */
+/** How subtitles look: what someone chose here, and the TV's own caption settings for the rest. Kept for every video. */
 @OptIn(markerClass = UnstableApi.class)
 final class Look {
   /** What can be changed. These names, and the places of the choices below, are what is saved. */
@@ -63,11 +62,9 @@ final class Look {
     tv = c.getSystemService(CaptioningManager.class);
   }
 
-  static Kind kind(Format f) {
-    // Subtitles are read along with the file, and then only this still says what they were.
-    String type = MimeTypes.APPLICATION_MEDIA3_CUES.equals(f.sampleMimeType) ? f.codecs : f.sampleMimeType;
-    if (MimeTypes.TEXT_SSA.equals(type)) return Kind.STYLED;
-    return MimeTypes.APPLICATION_PGS.equals(type) || MimeTypes.APPLICATION_VOBSUB.equals(type) || MimeTypes.APPLICATION_DVBSUBS.equals(type) ? Kind.IMAGE : Kind.TEXT;
+  static Kind kind(Stream s) {
+    if (!s.getTextSub()) return Kind.IMAGE;
+    return (s.getCodec().equals("ass") || s.getCodec().equals("ssa")) && !s.getDownloaded() ? Kind.STYLED : Kind.TEXT;
   }
 
   List<Part> parts(Kind k) {

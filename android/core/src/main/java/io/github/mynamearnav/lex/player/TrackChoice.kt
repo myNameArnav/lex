@@ -1,10 +1,20 @@
 package io.github.mynamearnav.lex.player
 
 import io.github.mynamearnav.lex.data.Languages
+import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.data.Stream
+import java.util.Locale
 
 /** What someone wants to hear and read. Languages as Lex names them, empty for the file's own. */
-data class Wishes(val audioLang: String = "", val subLang: String = "eng", /** off, auto or always */ val subMode: String = "auto", /** milliseconds later */ val subOffset: Long = 0)
+data class Wishes(val audioLang: String = "", val subLang: String = "eng", /** off, forced, auto or always. Forced is only the lines in another language than the film. */ val subMode: String = "auto", /** milliseconds later */ val subOffset: Long = 0)
+
+private val PARTIAL = Regex("\\b(sign\\w*|songs?|lyrics|karaoke|forced|comment\\w*)\\b", RegexOption.IGNORE_CASE)
+
+/** Whether subtitles leave out most of what is said, such as those for signs or songs only. */
+val Stream.partial get() = forced || PARTIAL.containsMatchIn(title)
+
+/** What someone chose for Lex on any device. */
+fun Preferences.wishes() = Wishes(audioLang, subLang ?: Languages.toLex(Locale.getDefault().language).ifEmpty { "eng" }, subMode)
 
 /** The same choices as Lex on the web (web/static/js/player/tracks.js). */
 object TrackChoice {
@@ -14,13 +24,14 @@ object TrackChoice {
     fun subtitle(tracks: List<Stream>, audio: Stream?, wishes: Wishes): Stream? {
         val want = wishes.subLang
         fun full() = tracks.filter { it.language == want || it.language.isEmpty() }.let { all ->
-            all.firstOrNull { it.textSub && !it.forced } ?: all.firstOrNull { !it.forced } ?: all.firstOrNull()
+            // Lex knows only the ones marked as forced. "Signs & songs" says as much by its name.
+            all.firstOrNull { it.textSub && !it.partial } ?: all.firstOrNull { !it.partial } ?: all.firstOrNull { it.textSub && !it.forced } ?: all.firstOrNull { !it.forced } ?: all.firstOrNull()
         }
         if (wishes.subMode == "off") return null
         if (wishes.subMode == "always") return full()
         val spoken = audio?.language.orEmpty()
         tracks.firstOrNull { it.forced && it.language.isNotEmpty() && (it.language == spoken || it.language == want) }?.let { return it }
-        return if (want.isNotEmpty() && spoken.isNotEmpty() && spoken != want) full() else null
+        return if (wishes.subMode != "forced" && want.isNotEmpty() && spoken.isNotEmpty() && spoken != want) full() else null
     }
 
     /** What to remember for the title once someone picked [track], or null for none. Forced ones only undo "off". */

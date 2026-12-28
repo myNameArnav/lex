@@ -4,6 +4,7 @@ import io.github.mynamearnav.lex.data.Languages
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.plainly
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -82,5 +83,13 @@ object Names {
             r.startsWith("HLS can only remux") -> "Lex can’t repackage this kind of file"
             else -> r.replaceFirstChar { it.uppercase() }
         }
+    }
+
+    /** Why Lex can't send a film, for people who don't know what a codec is. */
+    fun refusal(e: Throwable, device: String): String {
+        val said = e.plainly()
+        if ("must be transcoded" !in said) return said
+        val format = Regex("video codec ([a-z0-9]+)").find(said)?.groupValues?.get(1)?.let { " (${codec(it.removeSuffix("10").removeSuffix("_"))})" }.orEmpty()
+        return "This $device can’t show the video format of this title$format, and your Lex server isn’t set up to convert it."
     }
 }

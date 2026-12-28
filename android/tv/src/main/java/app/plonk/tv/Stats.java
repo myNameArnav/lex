@@ -12,7 +12,7 @@ import androidx.media3.exoplayer.audio.AudioSink;
 
 /** What the player has been doing, for someone who wonders why a video isn't smooth. */
 @OptIn(markerClass = UnstableApi.class)
-final class Stats implements AnalyticsListener {
+public final class Stats implements AnalyticsListener {
   private static final long MEASURE_MS = 2000;
 
   /** The TV's name for what decodes the picture, or null. */

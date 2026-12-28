@@ -40,6 +40,9 @@ class TrackControl(private val exo: ExoPlayer, private val shift: ShiftedText, p
         private set
     var subtitle by mutableStateOf<Stream?>(null)
         private set
+    /** On for a moment, for someone who went back to hear something again. [subtitle] knows nothing of it. */
+    private var peeking: Stream? = null
+    private val reading get() = peeking ?: subtitle
     /** The text or pictures on screen. Styled lines are in here too, see StyledText.line. */
     var cues by mutableStateOf<List<Cue>>(emptyList())
         private set
@@ -75,6 +78,7 @@ class TrackControl(private val exo: ExoPlayer, private val shift: ShiftedText, p
         file = null
         audio = null
         subtitle = null
+        peeking = null
         cues = emptyList()
         fetching = false
         failed = false
@@ -94,8 +98,27 @@ class TrackControl(private val exo: ExoPlayer, private val shift: ShiftedText, p
     }
 
     fun show(s: Stream?) {
-        job?.cancel()
+        peeking = null
         subtitle = s
+        read()
+    }
+
+    /** Shows [s] until [endPeek], if nothing is on. */
+    fun peek(s: Stream) {
+        if (reading != null || burned) return
+        peeking = s
+        read()
+    }
+
+    fun endPeek() {
+        if (peeking == null) return
+        peeking = null
+        read()
+    }
+
+    private fun read() {
+        val s = reading
+        job?.cancel()
         cues = emptyList()
         failed = false
         fetching = false
@@ -117,7 +140,8 @@ class TrackControl(private val exo: ExoPlayer, private val shift: ShiftedText, p
             } catch (e: Exception) {
                 Log.w(Playback.TAG, "no subtitles", e)
                 fetching = false
-                if (show == null) {
+                if (peeking != null) peeking = null
+                else if (show == null) {
                     failed = true
                     subtitle = null
                 }
@@ -133,7 +157,7 @@ class TrackControl(private val exo: ExoPlayer, private val shift: ShiftedText, p
     }
 
     /** From the player, for the tracks it shows itself. */
-    fun onCues(all: List<Cue>) { if (subtitle?.let(::own) == true) cues = all }
+    fun onCues(all: List<Cue>) { if (reading?.let(::own) == true) cues = all }
 
     /** The player only knows its tracks once it has read the start of the file, and then may have picked others. */
     fun apply(tracks: Tracks) {
@@ -142,7 +166,7 @@ class TrackControl(private val exo: ExoPlayer, private val shift: ShiftedText, p
         val sounds = groups(tracks, C.TRACK_TYPE_AUDIO)
         val texts = groups(tracks, C.TRACK_TYPE_TEXT)
         val sound = find(sounds, file.audio, audio)
-        val text = subtitle?.takeIf(::own)?.let { find(texts, file.subtitles.orEmpty().filter { s -> !s.external }, it) }
+        val text = reading?.takeIf(::own)?.let { find(texts, file.subtitles.orEmpty().filter { s -> !s.external }, it) }
         val now = exo.trackSelectionParameters
         val next = now.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)

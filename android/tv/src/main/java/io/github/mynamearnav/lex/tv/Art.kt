@@ -49,7 +49,9 @@ object Art {
         }
     }
 
-    private fun read(path: String): Bitmap? {
+    /** Waits for it, so not for the main thread. */
+    @Throws(IOException::class)
+    fun read(path: String): Bitmap? {
         val request = Request.Builder().url(Lex.graph.api.url(path)).header("Accept", "image/webp,image/*").build()
         val bytes = Lex.graph.http.newCall(request).execute().use { if (it.isSuccessful) it.body.bytes() else throw IOException("HTTP ${it.code}") }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -5,7 +5,9 @@ import android.util.Log
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.Stream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Agrees with Lex on how a file is sent.
@@ -57,13 +59,16 @@ class Planner(context: Context, private val graph: Graph, private val reports: R
         return plan
     }
 
+    /** Android takes a moment to list its decoders, which the screen shouldn't wait for. */
+    private suspend fun able(width: Int = 1920, height: Int = 1080) = withContext(Dispatchers.Default) { caps.forLex(width, height) }
+
     private suspend fun ask(n: Now, start: Double, audio: Int, burn: Int, quality: Int): Plan {
         val f = n.file
-        var request = PlanRequest(n.item.id, f.id, start, n.plan.sessionId, caps.forLex(f.width, f.height), audio, burn, WAYS[way], way == WAYS.lastIndex, if (converts) quality else 0)
+        var request = PlanRequest(n.item.id, f.id, start, n.plan.sessionId, able(f.width, f.height), audio, burn, WAYS[way], way == WAYS.lastIndex, if (converts) quality else 0)
         while (true) {
             val answer = try { patiently { reports.plan(request) } } catch (e: Refusal) {
                 // Better a picture that may stutter than none: Lex can't convert, so the size no longer counts.
-                val lenient = caps.forLex()
+                val lenient = able()
                 if (e.code != 422 || request.caps == lenient) throw e
                 request = request.copy(caps = lenient)
                 continue

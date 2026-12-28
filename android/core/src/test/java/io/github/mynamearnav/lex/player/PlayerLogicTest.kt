@@ -3,6 +3,7 @@ package io.github.mynamearnav.lex.player
 import io.github.mynamearnav.lex.data.Chapter
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.Preferences
+import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.Segment
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.player.TrackChoice.Found
@@ -152,6 +153,21 @@ class TrackChoiceTest {
         assertEquals(3, TrackChoice.subtitle(all.dropLast(1), audio(1, "eng"), w)!!.index)
         assertNull(TrackChoice.subtitle(listOf(text(2, "spa")), audio(1, "eng"), w))
         assertNull(TrackChoice.subtitle(all, audio(1, "eng"), w.copy(subMode = "off")))
+    }
+
+    @Test fun `complete subtitles come before signs and songs`() {
+        val signs = Stream(index = 1, type = "subtitle", language = "eng", title = "Signs & Songs", textSub = true)
+        val full = signs.copy(index = 2, title = "Full")
+        assertEquals(full, TrackChoice.subtitle(listOf(signs, full), null, Wishes(subMode = "always")))
+        assertEquals(signs, TrackChoice.subtitle(listOf(signs), null, Wishes(subMode = "always")))
+        assertFalse(full.copy(title = "Designed for songbirds").partial)
+    }
+
+    @Test fun `a format Lex may not convert is said in plain words`() {
+        val e = Refusal(409, "video must be transcoded (video codec hevc10 not supported) but transcoding is disabled")
+        val said = Names.refusal(e, "TV")
+        assertTrue(said, said.startsWith("This TV can’t show the video format of this title (HEVC)"))
+        assertEquals("Can’t reach your Lex server.", Names.refusal(java.io.IOException(), "TV"))
     }
 
     @Test fun `choices are remembered as the web does`() {
