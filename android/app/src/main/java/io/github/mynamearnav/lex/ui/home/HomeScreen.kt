@@ -4,17 +4,13 @@ import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +42,7 @@ import io.github.mynamearnav.lex.ui.common.Message
 import io.github.mynamearnav.lex.ui.common.OnReturn
 import io.github.mynamearnav.lex.ui.common.Page
 import io.github.mynamearnav.lex.ui.common.Problem
+import io.github.mynamearnav.lex.ui.common.Whole
 import io.github.mynamearnav.lex.ui.common.Repeating
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.common.toTop
@@ -93,11 +90,6 @@ fun HomeScreen() {
         }
     }
 }
-
-/** For a page without a list, which still can be pulled down to refresh. */
-@Composable
-private fun Whole(free: PaddingValues, content: @Composable () -> Unit) =
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(free), Alignment.Center) { content() }
 
 @Composable
 private fun NothingYet(home: Home) = when {

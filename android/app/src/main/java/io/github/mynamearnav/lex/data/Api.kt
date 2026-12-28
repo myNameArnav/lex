@@ -50,9 +50,12 @@ class LexApi(private val client: OkHttpClient, private val account: AccountStore
     fun url(path: String, vararg query: Pair<String, Any?>): HttpUrl =
         url(path).newBuilder().apply { for ((k, v) in query) if (v != null) addQueryParameter(k, v.toString()) }.build()
 
-    suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T = lexJson.decodeFromString(text("GET", url(path, *query)))
+    suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T = decode(text("GET", url(path, *query)))
 
-    suspend inline fun <reified T> send(method: String, path: String, body: JsonElement? = null): T = lexJson.decodeFromString(text(method, url(path), body))
+    suspend inline fun <reified T> send(method: String, path: String, body: JsonElement? = null): T = decode(text(method, url(path), body))
+
+    /** A big library's answers take long enough to read to drop frames. */
+    suspend inline fun <reified T> decode(text: String): T = withContext(Dispatchers.Default) { lexJson.decodeFromString(text) }
 
     suspend fun text(method: String, url: HttpUrl, body: JsonElement? = null): String {
         val content = body?.toString()?.toRequestBody(JSON) ?: if (method == "GET" || method == "DELETE") null else "{}".toRequestBody(JSON)

@@ -56,7 +56,7 @@ fun LetterRail(letters: List<Letter>, at: () -> Int, onPick: (Letter) -> Unit) =
     var held by remember { mutableStateOf<Int?>(null) }
     val here by remember(letters) { derivedStateOf { letters.indexOfLast { it.at <= at() }.coerceAtLeast(0) } }
     // Where not every letter fits, every second or third is written. All of them can still be reached.
-    val step = generateSequence(1) { it + 1 }.first { maxHeight / (letters.size / it + 1) >= 14.dp }
+    val step = (1..letters.size).firstOrNull { maxHeight / (letters.size / it + 1) >= 14.dp } ?: letters.size
     val cell = minOf(22.dp, maxHeight / letters.size)
     val size = with(LocalDensity.current) { 11.dp.toSp() }
 

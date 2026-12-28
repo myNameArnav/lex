@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -120,3 +121,6 @@ fun Placeholder(modifier: Modifier, shape: Shape = MaterialTheme.shapes.medium) 
     val fade by rememberInfiniteTransition("placeholder").animateFloat(1f, .55f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), "fade")
     Box(modifier.graphicsLayer { alpha = fade }.clip(shape).background(Lex.colors.placeholder))
 }
+
+/** False when nothing on this phone opens web pages, which would end the app otherwise. */
+fun UriHandler.open(url: String): Boolean = runCatching { openUri(url) }.isSuccess

@@ -31,6 +31,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -140,6 +142,11 @@ fun Page(
         }
     }
 }
+
+/** For a page without a list, which still can be pulled down to refresh. */
+@Composable
+fun Whole(free: PaddingValues, content: @Composable () -> Unit) =
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(free), Alignment.Center) { content() }
 
 /** Says at the bottom that what is on the page may be old. Lies over the page, so nothing moves. */
 @Composable

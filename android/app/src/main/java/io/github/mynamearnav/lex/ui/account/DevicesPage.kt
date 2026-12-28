@@ -36,6 +36,8 @@ import io.github.mynamearnav.lex.ui.common.facts
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.common.rememberSlow
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 
 class DevicesModel(private val graph: Graph) : ViewModel() {
     /** This phone first, then those used last. */
@@ -94,5 +96,6 @@ private fun DeviceRow(device: Device, onSignOut: () -> Unit) {
 private fun lastUsed(at: Long): String {
     val now = System.currentTimeMillis()
     if (now - at < DateUtils.MINUTE_IN_MILLIS) return "Used just now"
+    if (now - at >= DateUtils.WEEK_IN_MILLIS) return "Used on " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at))
     return "Used " + DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString().replaceFirstChar { it.lowercase() }
 }

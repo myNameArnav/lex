@@ -28,7 +28,7 @@ class TitleFactsTest {
     }
 
     @Test fun anEpisodeChangesWithItsSeasonUntilTheServerKnows() {
-        val marks = Marks(mapOf(50L to Mark(played = true, since = 4)))
+        val marks = Marks(mapOf(50L to listOf(Mark(played = true, since = 4))))
         val marked = marks.onEpisode(episode(1), 3)
         assertEquals(true, marked.watched)
         assertEquals(0.0, marked.position, 0.0)
@@ -36,7 +36,7 @@ class TitleFactsTest {
     }
 
     @Test fun anEpisodesOwnChangeCountsMoreThanItsShows() {
-        val marks = Marks(mapOf(60L to Mark(played = true, since = 9), 1L to Mark(played = false, since = 9)))
+        val marks = Marks(mapOf(60L to listOf(Mark(played = true, since = 9)), 1L to listOf(Mark(played = false, since = 9))))
         assertEquals(false, marks.onEpisode(episode(1), 1).watched)
         assertEquals(true, marks.onEpisode(episode(2), 1).watched)
         assertEquals(0, marks.onSeason(Item(id = 50, kind = "season", showId = 60, childCount = 4, unplayedCount = 3), 1).unplayedCount)

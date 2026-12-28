@@ -113,7 +113,7 @@ private fun EpisodeRow(item: Item, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val title = item.shownTitle(prefs)
     Row(
-        Modifier.pressable(source).card(source, "Open", onClick) { actions.options(item) }.semantics { if (item.watched) stateDescription = "Watched" }.padding(horizontal = Side, vertical = 8.dp),
+        Modifier.pressable(source).card(source, "Open", onClick) { actions.options(item) }.semantics { if (item.watched) stateDescription = "Watched" }.padding(start = Side, end = Side + endInset(), top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(if (item.isSpoiler(prefs)) Images.safeWide(item, 480) else Images.wide(item, 480), "", Modifier.width(128.dp).aspectRatio(16f / 9)) { item.progress?.let { ProgressLine(it) } }

@@ -45,6 +45,7 @@ import io.github.mynamearnav.lex.ui.common.Page
 import io.github.mynamearnav.lex.ui.common.PosterCard
 import io.github.mynamearnav.lex.ui.common.PosterGrid
 import io.github.mynamearnav.lex.ui.common.Problem
+import io.github.mynamearnav.lex.ui.common.Whole
 import io.github.mynamearnav.lex.ui.common.Repeating
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.TitleTabs
@@ -91,8 +92,8 @@ fun LibraryScreen(id: Long, genre: String? = null) {
     ) { free ->
         val error = state.error
         when {
-            state.libraries?.isEmpty() == true -> Message(R.drawable.ic_library, "No libraries yet", "Whoever runs this Lex server can add one, or let you see one, in Lex on the web.", Modifier.padding(free))
-            titles.total == null && error != null -> Problem(error, vm::retry, Modifier.padding(free))
+            state.libraries?.isEmpty() == true -> Whole(free) { Message(R.drawable.ic_library, "No libraries yet", "Whoever runs this Lex server can add one, or let you see one, in Lex on the web.") }
+            titles.total == null && error != null -> Whole(free) { Problem(error, vm::retry) }
             else -> PosterGrid(grid, free, end = if (room) RailWidth else Side) {
                 wide("choices") { ChoicesRow(titles, state.choice, cells.size) { sheet = true } }
                 if (titles.total == null) items(24, { "wait-$it" }, contentType = { "gap" }) { if (rememberSlow(100)) CardPlaceholder() }

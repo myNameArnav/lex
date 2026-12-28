@@ -83,13 +83,16 @@ fun Artwork(image: LexImage?, name: String, modifier: Modifier = Modifier, shape
             AsyncImage(
                 if (meanwhile.isEmpty()) image else rememberRequest(image, meanwhile), null, Modifier.fillMaxSize(), contentScale = scale,
                 onSuccess = { state = Picture.Fine },
-                onError = { state = if (it.result.throwable is HttpException) Picture.None else Picture.Unreachable },
+                onError = { state = if (it.result.throwable.saysNone()) Picture.None else Picture.Unreachable },
             )
         }
         over()
     }
     if (state == Picture.Unreachable) LaunchedEffect(tries) { delay(10_000); tries++ }
 }
+
+/** Whether the server says that there is no such picture, and not just that it has trouble now. */
+private fun Throwable.saysNone() = this is HttpException && response.code in 400..<500 && response.code != 408 && response.code != 429
 
 @Composable
 private fun rememberRequest(image: LexImage?, meanwhile: List<LexImage>): ImageRequest {

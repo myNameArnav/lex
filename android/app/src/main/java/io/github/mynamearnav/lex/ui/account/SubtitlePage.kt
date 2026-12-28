@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -52,6 +50,7 @@ import io.github.mynamearnav.lex.data.LexImage
 import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
+import io.github.mynamearnav.lex.ui.common.PageInsets
 import io.github.mynamearnav.lex.ui.common.Side
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.roundToInt
@@ -122,7 +121,7 @@ private fun Preview(prefs: Preferences, width: Dp = PageWidth) {
     val repository = LocalContext.current.graph.repository
     val picture by produceState<LexImage?>(null) { value = (repository.savedHome() ?: runCatching { repository.home() }.getOrNull())?.rows?.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.isMovie } }?.let { Images.backdrop(it, 960) } }
     BoxWithConstraints(
-        Modifier.widthIn(max = width).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = Side).padding(top = 4.dp)
+        Modifier.widthIn(max = width).windowInsetsPadding(PageInsets.only(WindowInsetsSides.End)).padding(horizontal = Side).padding(top = 4.dp)
             .fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium).background(Color(0xFF15171C)).clearAndSetSemantics { contentDescription = "Preview" },
         Alignment.BottomCenter,
     ) {

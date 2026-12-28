@@ -151,7 +151,7 @@ private fun Version(page: TitlePage) {
         ChoiceSheet(
             if (files.inParts()) "Parts" else "Versions", files, file, { it.id },
             name = { it.versionName(files) },
-            detail = { if (it.unreadable) "Can’t be read" else listOf(length(it.duration), Formatter.formatShortFileSize(context, it.size)).joinToString("\u00a0· ") },
+            detail = { if (it.unreadable) "Can’t be read" else listOfNotNull(if (it.duration > 0) length(it.duration) else null, Formatter.formatShortFileSize(context, it.size)).joinToString("\u00a0· ") },
             onPick = { page.choose(it.id) },
         ) { choosing = false }
     }

@@ -27,6 +27,7 @@ import io.github.mynamearnav.lex.ui.common.Page
 import io.github.mynamearnav.lex.ui.common.PosterCard
 import io.github.mynamearnav.lex.ui.common.PosterGrid
 import io.github.mynamearnav.lex.ui.common.Problem
+import io.github.mynamearnav.lex.ui.common.Whole
 import io.github.mynamearnav.lex.ui.common.TitleTabs
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.common.rememberSlow
@@ -60,7 +61,7 @@ fun MyListScreen(favoritesFirst: Boolean) {
     ) { free ->
         val error = state.error
         when {
-            items == null && error != null -> Problem(error, loader::retry, Modifier.padding(free))
+            items == null && error != null -> Whole(free) { Problem(error, loader::retry) }
             items?.isEmpty() == true -> Empty(favorites, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(free))
             else -> PosterGrid(grid, free) {
                 if (items == null) items(12, { "gap-$it" }, contentType = { "gap" }) { if (rememberSlow()) CardPlaceholder() }

@@ -36,21 +36,19 @@ import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.data.ServerAddress
 import io.github.mynamearnav.lex.data.plainly
-import io.github.mynamearnav.lex.data.read
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.facts
 import io.github.mynamearnav.lex.ui.common.lexViewModel
+import io.github.mynamearnav.lex.ui.common.open
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 private const val PROJECT = "https://github.com/myNameArnav/lex"
 
@@ -62,7 +60,7 @@ class AccountModel(private val graph: Graph, private val context: Context) : Vie
 
     init {
         viewModelScope.launch {
-            val me = runCatching { graph.api.me() }.getOrNull() ?: return@launch
+            val me = graph.me() ?: return@launch
             version.value = me.version.substringBefore(' ')
             graph.account.current.value?.let { if (me.serverName.isNotEmpty() && it.serverName != me.serverName) graph.account.set(it.copy(serverName = me.serverName)) }
         }
@@ -81,11 +79,8 @@ class AccountModel(private val graph: Graph, private val context: Context) : Vie
         }
     }
 
-    /** Doesn't wait for the server: someone who wants out is out, also when it is away. */
     fun signOut() {
-        val account = graph.account.current.value ?: return
-        val request = Request.Builder().url("${account.url}/api/auth/logout").header("Authorization", "Bearer ${account.token}").post("{}".toRequestBody()).build()
-        graph.scope.launch { runCatching { graph.plain.newCall(request).read() } }
+        graph.account.current.value?.let(graph::revoke)
         graph.signOut()
     }
 }
@@ -163,7 +158,7 @@ fun AccountHome(onBack: () -> Unit, open: (AccountPage) -> Unit) {
             RowLine()
             ValueRow("Open-source licenses", opens = true) { open(AccountPage.Licenses) }
             RowLine()
-            ValueRow("Lex on GitHub", end = { Icon(painterResource(R.drawable.ic_external_link), null, Modifier.size(18.dp), tint = Lex.colors.faint) }) { runCatching { browser.openUri(PROJECT) } }
+            ValueRow("Lex on GitHub", end = { Icon(painterResource(R.drawable.ic_external_link), null, Modifier.size(18.dp), tint = Lex.colors.faint) }) { if (!browser.open(PROJECT)) actions.say("There’s no browser on this phone.") }
         }
     }
 

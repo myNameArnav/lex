@@ -45,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -97,8 +99,11 @@ fun LexApp() {
     Surface(color = MaterialTheme.colorScheme.background) {
         CompositionLocalProvider(LocalPreferences provides prefs, LocalMarks provides marks) {
             // Someone else signing in starts over with nothing of the last one left.
-            AnimatedContent(account?.let { it.url to it.userId }, transitionSpec = { fadeIn(tweenIn) togetherWith fadeOut(tweenOut) }, label = "account") {
-                if (it == null) OnboardingScreen() else SignedInApp(graph)
+            AnimatedContent(account?.signedInAt, transitionSpec = { fadeIn(tweenIn) togetherWith fadeOut(tweenOut) }, label = "account") {
+                // Not the window's, which would keep every view model, and go on loading for whoever left.
+                CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
+                    if (it == null) OnboardingScreen() else SignedInApp(graph)
+                }
             }
         }
     }
@@ -109,25 +114,26 @@ private class Actions(private val context: Context, private val graph: Graph, pr
         val here = nav.currentBackStackEntry
         // A second tap while the page is opening, or a link to the page this one was opened from.
         if (here.shows(item)) return
-        if (!instead && nav.previousBackStackEntry.shows(item)) { nav.popBackStack(); return }
+        if (!instead && nav.previousBackStackEntry.shows(item)) { nav.back(); return }
         graph.repository.saw(item)
         nav.navigate(TitleRoute(item.id, item.kind, item.title, item.updatedAt, art)) {
             if (instead && here != null) popUpTo(here.destination.id) { inclusive = true }
         }
     }
     private fun NavBackStackEntry?.shows(item: Item) = this != null && destination.hasRoute<TitleRoute>() && toRoute<TitleRoute>().id == item.id
-    override fun openPerson(name: String) = nav.navigate(PersonRoute(name))
-    override fun openCollection(id: Long, name: String) = nav.navigate(CollectionRoute(id, name))
+    // For these two launchSingleTop is about double taps too: neither page leads to another of its kind.
+    override fun openPerson(name: String) = nav.navigate(PersonRoute(name)) { launchSingleTop = true }
+    override fun openCollection(id: Long, name: String) = nav.navigate(CollectionRoute(id, name)) { launchSingleTop = true }
     override fun openLibrary(id: Long, genre: String?) = nav.navigate(LibraryRoute(id, genre)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
     override fun openMyList(favorites: Boolean) = nav.navigate(MyListRoute(favorites)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
     override fun openSearch() = toTab(Tab.Search)
     override fun openAccount() = nav.navigate(AccountRoute) { launchSingleTop = true }
-    override fun back() { nav.popBackStack() }
+    override fun back() = nav.back()
     override fun play(item: Item, from: Double?, file: Long) = context.startActivity(PlayerActivity.intent(context, item, from, file))
     override fun options(item: Item) = show(item)
 
-    // Of a whole show or season, nobody knows any more which episodes were watched before: no Undo.
-    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, if (item.isPlayable) ({ setPlayed(item, !on) }) else null)
+    // Lex forgets the place in it, and for a whole show or season which episodes were watched before. Undo couldn't bring that back.
+    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, if (item.isPlayable && item.position == 0.0) ({ setPlayed(item, !on) }) else null)
     override fun setWatchlist(item: Item, on: Boolean) = change(if (on) "Added to your watchlist" else "Removed from your watchlist", { setWatchlist(item, on) }, { setWatchlist(item, !on) })
     override fun setFavorite(item: Item, on: Boolean) = change(if (on) "Added to your favorites" else "Removed from your favorites", { setFavorite(item, on) }, { setFavorite(item, !on) })
     // The place in it is gone for good, so there is no Undo.

@@ -59,13 +59,16 @@ class SearchViewModel(private val graph: Graph, saved: SavedStateHandle) : ViewM
         val asked = graph.repository.version.value
         try {
             val result = graph.api.search(q)
-            _state.update { it.copy(found = Found(q, result, asked), error = null) }
+            _state.update { if (outdated(it, q, asked)) it else it.copy(found = Found(q, result, asked), error = null) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { it.copy(error = e) }
+            _state.update { if (outdated(it, q, asked)) it else it.copy(error = e) }
         }
     }
+
+    /** Two can be on their way, as trying again doesn't wait for the other. */
+    private fun outdated(now: SearchState, q: String, asked: Int) = q != field.text.toString().trim() || now.found.let { it != null && it.query == q && it.asked > asked }
 
     /** Looks for this at once. */
     fun search(q: String) {

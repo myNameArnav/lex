@@ -26,7 +26,7 @@ class TitlesTest {
     }
 
     @Test fun `a watched title leaves the unwatched ones until newer data comes`() {
-        val marks = Marks(mapOf(2L to Mark(played = true, since = 5)))
+        val marks = Marks(mapOf(2L to listOf(Mark(played = true, since = 5))))
         fun ids(unwatched: Boolean, asked: Int) = Titles(Choice(unwatched = unwatched), 3, mapOf(0 to page(1, 2, 3, asked = asked))).cells(marks).map { it.item?.id }
         assertEquals(listOf(1L, 3L), ids(true, 4))
         assertEquals(listOf(1L, 2L, 3L), ids(false, 4))

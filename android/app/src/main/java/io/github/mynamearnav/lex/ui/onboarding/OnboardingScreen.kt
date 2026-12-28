@@ -33,6 +33,7 @@ import androidx.navigation.toRoute
 import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.data.Server
 import io.github.mynamearnav.lex.ui.common.IconAction
+import io.github.mynamearnav.lex.ui.nav.back
 import kotlinx.serialization.Serializable
 
 @Serializable private object WelcomeRoute
@@ -54,8 +55,8 @@ fun OnboardingScreen() {
         predictivePopEnterTransition = { backEnter }, predictivePopExitTransition = { backExit },
     ) {
         composable<WelcomeRoute> { WelcomeStep(::signIn) { nav.navigate(AddressRoute) { launchSingleTop = true } } }
-        composable<AddressRoute> { AddressStep(nav::popBackStack, ::signIn) }
-        composable<SignInRoute> { SignInStep(it.toRoute(), nav::popBackStack) }
+        composable<AddressRoute> { AddressStep(nav::back, ::signIn) }
+        composable<SignInRoute> { SignInStep(it.toRoute(), nav::back) }
     }
 }
 
