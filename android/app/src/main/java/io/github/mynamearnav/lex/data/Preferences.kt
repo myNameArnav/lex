@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -48,6 +50,7 @@ data class Preferences(private val raw: JsonObject = JsonObject(emptyMap())) {
     val subEdge get() = text("subEdge", "auto")
     val subEdgeColor get() = text("subEdgeColor", "black")
 
+    fun value(key: String) = raw[key] as? JsonPrimitive
     fun with(key: String, value: JsonPrimitive?) = Preferences(JsonObject(if (value == null) raw - key else raw + (key to value)))
     fun json() = raw.toString()
 }
@@ -57,10 +60,15 @@ class PreferenceStore(context: Context, private val scope: CoroutineScope, priva
     private val saved = context.getSharedPreferences("preferences", Context.MODE_PRIVATE)
     private val _current = MutableStateFlow(Preferences(saved.getString("prefs", null)?.let { runCatching { lexJson.parseToJsonElement(it) as JsonObject }.getOrNull() } ?: JsonObject(emptyMap())))
     val current: StateFlow<Preferences> = _current
+    /** What the server has, for taking a change back. */
+    private var accepted = _current.value
+    /** Changes go out one by one, so that the last one is also the last to arrive. */
+    private val turn = Mutex()
     val caps = MutableStateFlow(saved.getString("caps", null)?.let { runCatching { lexJson.decodeFromString<ServerCaps>(it) }.getOrNull() } ?: ServerCaps())
 
     fun received(prefs: JsonObject?, caps: ServerCaps) {
         _current.value = Preferences(JsonObject(prefs.orEmpty().filterValues { it !is JsonNull }))
+        accepted = _current.value
         this.caps.value = caps
         saved.edit().putString("prefs", _current.value.json()).putString("caps", lexJson.encodeToString(ServerCaps.serializer(), caps)).apply()
     }
@@ -68,21 +76,27 @@ class PreferenceStore(context: Context, private val scope: CoroutineScope, priva
     /** Counts at once, and is taken back if the server doesn't accept it. The types must be those in Preferences. */
     fun set(key: String, value: JsonPrimitive?, failed: (Throwable) -> Unit = {}) {
         val user = account.current.value?.userId ?: return
-        val before = _current.value
         _current.update { it.with(key, value) }
-        saved.edit().putString("prefs", _current.value.json()).apply()
+        save()
         scope.launch {
-            runCatching { api().setPreference(user, key, value) }.onFailure {
-                _current.value = before
-                saved.edit().putString("prefs", before.json()).apply()
-                failed(it)
+            turn.withLock {
+                val result = runCatching { api().setPreference(user, key, value) }
+                if (account.current.value?.userId != user) return@launch
+                result.onSuccess { accepted = accepted.with(key, value) }.onFailure {
+                    _current.update { now -> now.with(key, accepted.value(key)) }
+                    save()
+                    failed(it)
+                }
             }
         }
     }
 
+    private fun save() = saved.edit().putString("prefs", _current.value.json()).apply()
+
     fun clear() {
         saved.edit().clear().apply()
         _current.value = Preferences()
+        accepted = _current.value
         caps.value = ServerCaps()
     }
 }

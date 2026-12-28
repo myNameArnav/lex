@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -55,7 +56,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.github.mynamearnav.lex.Entry
 import io.github.mynamearnav.lex.Graph
+import io.github.mynamearnav.lex.Shortcuts
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.graph
@@ -79,6 +82,7 @@ import io.github.mynamearnav.lex.ui.search.SearchScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Tells a tab that its button was tapped while it was open: go to the top. Search also opens the keyboard. */
@@ -101,7 +105,17 @@ fun LexApp() {
 }
 
 private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val show: (Item) -> Unit) : AppActions {
-    override fun open(item: Item, art: String?) = nav.navigate(TitleRoute(item.id, item.kind, item.title, item.updatedAt, art)) { launchSingleTop = true }
+    override fun open(item: Item, art: String?, instead: Boolean) {
+        val here = nav.currentBackStackEntry
+        // A second tap while the page is opening, or a link to the page this one was opened from.
+        if (here.shows(item)) return
+        if (!instead && nav.previousBackStackEntry.shows(item)) { nav.popBackStack(); return }
+        graph.repository.saw(item)
+        nav.navigate(TitleRoute(item.id, item.kind, item.title, item.updatedAt, art)) {
+            if (instead && here != null) popUpTo(here.destination.id) { inclusive = true }
+        }
+    }
+    private fun NavBackStackEntry?.shows(item: Item) = this != null && destination.hasRoute<TitleRoute>() && toRoute<TitleRoute>().id == item.id
     override fun openPerson(name: String) = nav.navigate(PersonRoute(name))
     override fun openCollection(id: Long, name: String) = nav.navigate(CollectionRoute(id, name))
     override fun openLibrary(id: Long, genre: String?) = nav.navigate(LibraryRoute(id, genre)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
@@ -112,7 +126,8 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     override fun play(item: Item, from: Double?, file: Long) = context.startActivity(PlayerActivity.intent(context, item, from, file))
     override fun options(item: Item) = show(item)
 
-    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, { setPlayed(item, !on) })
+    // Of a whole show or season, nobody knows any more which episodes were watched before: no Undo.
+    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, if (item.isPlayable) ({ setPlayed(item, !on) }) else null)
     override fun setWatchlist(item: Item, on: Boolean) = change(if (on) "Added to your watchlist" else "Removed from your watchlist", { setWatchlist(item, on) }, { setWatchlist(item, !on) })
     override fun setFavorite(item: Item, on: Boolean) = change(if (on) "Added to your favorites" else "Removed from your favorites", { setFavorite(item, on) }, { setFavorite(item, !on) })
     // The place in it is gone for good, so there is no Undo.
@@ -161,6 +176,14 @@ private fun SignedInApp(graph: Graph) {
     val root = Tab.entries.firstOrNull { t -> here?.hierarchy?.any { it.hasRoute(route(t)::class) } == true }
     if (root != null && root != tab) tab = root
 
+    LaunchedEffect(actions) {
+        nav.currentBackStackEntryFlow.first() // The pages are only there once the screen has a size.
+        Shortcuts.asked.collect {
+            when (it) { Entry.Search -> actions.openSearch(); Entry.Account -> actions.openAccount(); else -> return@collect }
+            Shortcuts.asked.value = null
+        }
+    }
+
     fun tap(t: Tab) {
         if (t != tab) nav.toTab(t)
         else if (root == null) nav.popBackStack(route(t)::class, false) || nav.popBackStack(nav.graph.findStartDestination().id, false)
@@ -170,27 +193,25 @@ private fun SignedInApp(graph: Graph) {
     CompositionLocalProvider(LocalActions provides actions, LocalTabTaps provides taps) {
         BoxWithConstraints {
             val rail = maxWidth >= 600.dp || maxHeight < 480.dp
-            val pages: @Composable (Modifier) -> Unit = { modifier ->
-                Box(modifier) {
-                    Pages(nav)
-                    SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
-                }
-            }
-            if (rail) Row {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+            // The pages keep their place in this whether there is a rail or a bar. If it changed, turning the phone would lose what they saved.
+            Row {
+                if (rail) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     for (t in Tab.entries) NavigationRailItem(
                         t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
                         colors = NavigationRailItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     )
                 }
-                pages(Modifier.weight(1f))
-            } else Column {
-                pages(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars))
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    for (t in Tab.entries) NavigationBarItem(
-                        t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    )
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f).consumeWindowInsets(if (rail) WindowInsets(0) else WindowInsets.navigationBars)) {
+                        Pages(nav)
+                        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+                    }
+                    if (!rail) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                        for (t in Tab.entries) NavigationBarItem(
+                            t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                        )
+                    }
                 }
             }
         }
@@ -205,7 +226,9 @@ private val tweenOut = androidx.compose.animation.core.tween<Float>(120)
 private fun Pages(nav: NavHostController) = SharedTransitionLayout {
     CompositionLocalProvider(LocalSharedScope provides this) {
         // Pages fade and artwork moves between them, as on the web.
-        NavHost(nav, HomeRoute, enterTransition = { fadeIn(tweenIn) }, exitTransition = { fadeOut(tweenOut) }, popEnterTransition = { fadeIn(tweenIn) }, popExitTransition = { fadeOut(tweenOut) }) {
+        NavHost(nav, HomeRoute, enterTransition = { fadeIn(tweenIn) }, exitTransition = { fadeOut(tweenOut) }, popEnterTransition = { fadeIn(tweenIn) }, popExitTransition = { fadeOut(tweenOut) },
+            // The same under a finger. By default the page shrinks, which looks wrong around artwork that moves on its own.
+            predictivePopEnterTransition = { fadeIn(tweenIn) }, predictivePopExitTransition = { fadeOut(tweenOut) }) {
             composable<HomeRoute> { page(this) { HomeScreen() } }
             composable<LibraryRoute> { page(this) { it.toRoute<LibraryRoute>().let { to -> LibraryScreen(to.id, to.genre) } } }
             composable<SearchRoute> { page(this) { SearchScreen() } }

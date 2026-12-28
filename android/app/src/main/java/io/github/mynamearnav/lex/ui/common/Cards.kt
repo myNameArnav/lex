@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -48,23 +49,29 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
 import coil3.network.HttpException
+import coil3.request.ImageRequest
 import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.LexImage
+import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.delay
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private enum class Picture { Fine, None, Unreachable }
 
 /**
  * A picture from the server. If there is none, its [name] in quiet letters. If the server is away
  * the name is there too, until it is back.
+ * @param meanwhile smaller sizes of it that may be in memory, to show until it is there. Artwork that flies from a card needs its card's.
  */
 @Composable
-fun Artwork(image: LexImage?, name: String, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium, scale: ContentScale = ContentScale.Crop, style: TextStyle = MaterialTheme.typography.titleSmall, over: @Composable BoxScope.() -> Unit = {}) {
+fun Artwork(image: LexImage?, name: String, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium, scale: ContentScale = ContentScale.Crop, meanwhile: List<LexImage> = emptyList(), style: TextStyle = MaterialTheme.typography.titleSmall, over: @Composable BoxScope.() -> Unit = {}) {
     var state by remember(image) { mutableStateOf(if (image == null) Picture.None else Picture.Fine) }
     var tries by remember(image) { mutableIntStateOf(0) }
     Box(modifier.clip(shape).background(Lex.colors.placeholder)) {
@@ -74,7 +81,7 @@ fun Artwork(image: LexImage?, name: String, modifier: Modifier = Modifier, shape
         )
         if (state != Picture.None) key(tries) {
             AsyncImage(
-                image, null, Modifier.fillMaxSize(), contentScale = scale,
+                if (meanwhile.isEmpty()) image else rememberRequest(image, meanwhile), null, Modifier.fillMaxSize(), contentScale = scale,
                 onSuccess = { state = Picture.Fine },
                 onError = { state = if (it.result.throwable is HttpException) Picture.None else Picture.Unreachable },
             )
@@ -82,6 +89,17 @@ fun Artwork(image: LexImage?, name: String, modifier: Modifier = Modifier, shape
         over()
     }
     if (state == Picture.Unreachable) LaunchedEffect(tries) { delay(10_000); tries++ }
+}
+
+@Composable
+private fun rememberRequest(image: LexImage?, meanwhile: List<LexImage>): ImageRequest {
+    val context = LocalContext.current
+    return remember(image, meanwhile) {
+        val memory = SingletonImageLoader.get(context).memoryCache
+        val base = context.graph.account.current.value?.url?.toHttpUrlOrNull()
+        val key = meanwhile.firstNotNullOfOrNull { small -> base?.resolve(small.path)?.let { MemoryCache.Key(it.toString()) }?.takeIf { memory?.get(it) != null } }
+        ImageRequest.Builder(context).data(image).placeholderMemoryCacheKey(key).build()
+    }
 }
 
 /** How far along something is, along the bottom edge of its artwork. */
@@ -92,7 +110,7 @@ fun BoxScope.ProgressLine(progress: Float) = Box(Modifier.align(Alignment.Bottom
 
 /** Watched, or how many episodes are left. */
 @Composable
-private fun BoxScope.Badge(item: Item) {
+fun BoxScope.Badge(item: Item) {
     val quiet = Color(0xD90C0D10)
     if (item.watched) Icon(
         painterResource(R.drawable.ic_check), null,
@@ -148,8 +166,10 @@ fun PosterCard(item: Item, shelf: String, modifier: Modifier = Modifier, detail:
             .semantics(mergeDescendants = true) { item.spoken().let { if (it.isNotEmpty()) stateDescription = it } },
     ) {
         Artwork(Images.poster(item), item.title, Modifier.sharedArt(key).fillMaxWidth().aspectRatio(2f / 3).focusRing(source)) {
-            Badge(item)
-            item.progress?.let { ProgressLine(it) }
+            OnCard {
+                Badge(item)
+                item.progress?.let { ProgressLine(it) }
+            }
         }
         CardText(item.cardTitle(prefs), detail ?: item.cardDetail(prefs))
     }
@@ -170,9 +190,11 @@ fun WideCard(item: Item, shelf: String, modifier: Modifier = Modifier, onClick: 
             .semantics(mergeDescendants = true) { item.spoken().let { if (it.isNotEmpty()) stateDescription = it } },
     ) {
         Artwork(if (item.isSpoiler(prefs)) Images.safeWide(item) else Images.wide(item), item.cardTitle(prefs), Modifier.sharedArt(key).fillMaxWidth().aspectRatio(16f / 9).focusRing(source)) {
-            if (onClick == null) PlayMark(Modifier.align(Alignment.Center))
-            Badge(item)
-            item.progress?.let { ProgressLine(it) }
+            OnCard {
+                if (onClick == null) PlayMark(Modifier.align(Alignment.Center))
+                Badge(item)
+                item.progress?.let { ProgressLine(it) }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { CardText(item.cardTitle(prefs), item.cardDetail(prefs)) }

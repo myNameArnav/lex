@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -12,9 +13,14 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.mynamearnav.lex.data.AppSettings
+import io.github.mynamearnav.lex.player.PlayerActivity
 import io.github.mynamearnav.lex.ui.nav.LexApp
 import io.github.mynamearnav.lex.ui.theme.LexTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,6 +31,8 @@ class MainActivity : ComponentActivity() {
         if (graph.account.current.value != null) lifecycleScope.launch {
             runCatching { graph.api.me() }.onSuccess { graph.preferences.received(it.prefs, it.caps) }
         }
+        if (savedInstanceState == null) enter(intent)
+        lifecycleScope.launch { graph.account.current.map { it != null }.distinctUntilChanged().collect { withContext(Dispatchers.Default) { Shortcuts.update(applicationContext, it) } } }
         setContent {
             val theme by graph.settings.theme.collectAsStateWithLifecycle()
             val dark = when (theme) { AppSettings.Theme.System -> isSystemInDarkTheme(); AppSettings.Theme.Light -> false; AppSettings.Theme.Dark -> true }
@@ -34,6 +42,22 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(style, style)
             }
             LexTheme(dark) { LexApp() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        enter(intent)
+    }
+
+    private fun enter(intent: Intent) {
+        val to = Shortcuts.entry(intent) ?: return
+        if (graph.account.current.value == null) return
+        if (to != Entry.Continue) Shortcuts.asked.value = to
+        // Without anything to continue, or a server to ask, the app just opens.
+        else lifecycleScope.launch {
+            val item = runCatching { graph.repository.home() }.getOrNull()?.rows?.firstOrNull { it.id == "continue" }?.items?.firstOrNull() ?: return@launch
+            startActivity(PlayerActivity.intent(this@MainActivity, item, null, 0))
         }
     }
 }
