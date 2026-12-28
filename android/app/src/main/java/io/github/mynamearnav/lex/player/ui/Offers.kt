@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -106,9 +107,9 @@ private fun NextCard(offer: UpNext, narrow: Boolean, prefs: Preferences, onPlay:
             // Read out once, and not with every second.
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                 Text("Up next", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${next.number()} · ${next.shownTitle(prefs)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${next.number()} · ${next.shownTitle(prefs)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = if (narrow) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.padding(top = 4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 val left = offer.left
                 Button(onPlay, Modifier.heightIn(min = 40.dp), shape = MaterialTheme.shapes.medium, colors = ButtonDefaults.buttonColors(Lex.colors.brand, Lex.colors.onBrand), contentPadding = ButtonDefaults.TextButtonContentPadding) {
                     // As wide as with two digits, so that Cancel doesn't move.
@@ -117,7 +118,7 @@ private fun NextCard(offer: UpNext, narrow: Boolean, prefs: Preferences, onPlay:
                         Text(if (left == null) "Play now" else "Play in ${ceil(left).toInt()}", maxLines = 1, style = MaterialTheme.typography.labelLarge.tabular)
                     }
                 }
-                TextButton(onCancel, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text("Cancel") }
+                TextButton(onCancel, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text("Cancel", maxLines = 1) }
             }
         }
     }
@@ -160,6 +161,6 @@ private fun Notice(title: String, text: String?, modifier: Modifier, icon: Int? 
             }
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center)
             if (text != null) Text(text, Modifier.padding(top = 6.dp).widthIn(max = 420.dp), style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center)
-            Row(Modifier.padding(top = 20.dp), Arrangement.spacedBy(12.dp)) { actions() }
+            FlowRow(Modifier.padding(top = 20.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) { actions() }
         }
     }

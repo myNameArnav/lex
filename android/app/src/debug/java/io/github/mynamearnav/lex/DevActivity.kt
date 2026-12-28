@@ -19,7 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * For tests over adb, in debug builds only. Signs in without typing, and can start the player:
- * am start -n <app id>/io.github.mynamearnav.lex.DevActivity --es url … --es name … --es password … [--el play <item id>] [--ef from <seconds>]
+ * am start -n <app id>/io.github.mynamearnav.lex.DevActivity --es url … --es name … --es password … [--el play <item id>] [--ef from <seconds>] [--el file <id>]
  */
 class DevActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,7 +37,7 @@ class DevActivity : ComponentActivity() {
                 }
                 startActivity(Intent(this@DevActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 val play = intent.getLongExtra("play", 0)
-                if (play > 0) startActivity(PlayerActivity.intent(this@DevActivity, graph.api.detail(play).item, if (intent.hasExtra("from")) intent.getFloatExtra("from", 0f).toDouble() else null, 0))
+                if (play > 0) startActivity(PlayerActivity.intent(this@DevActivity, graph.api.detail(play).item, if (intent.hasExtra("from")) intent.getFloatExtra("from", 0f).toDouble() else null, intent.getLongExtra("file", 0)))
             }.onFailure { Log.e("LexDev", "failed", it) }
             finish()
         }

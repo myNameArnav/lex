@@ -123,7 +123,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
 
     init {
         exo.addListener(this)
-        scope.launch { graph.account.current.map { it?.token }.distinctUntilChanged().drop(1).collect { if (item != null) close() } }
+        scope.launch { graph.account.current.map { it?.signedInAt }.distinctUntilChanged().drop(1).collect { if (item != null) close() } }
     }
 
     // Starting
