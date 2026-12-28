@@ -12,7 +12,7 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Preferences
 
 /** How subtitles look: the choices of Lex on the web (web/static/js/substyle.js), drawn by Media3. */

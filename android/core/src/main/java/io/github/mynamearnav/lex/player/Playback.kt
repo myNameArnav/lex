@@ -202,7 +202,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
     fun play() {
         touched()
         sleep.forgetPassed()
-        if (stillThere) return here()
+        if (stillThere) return next()
         if (stage == Stage.Ended) return again()
         if (exo.playbackState == Player.STATE_IDLE && stage == Stage.On) exo.prepare()
         exo.play()
@@ -299,7 +299,6 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         open(next, null, 0, onItsOwn = true)
     }
 
-    fun here() = next()
 
     private fun ended() {
         val n = now ?: return

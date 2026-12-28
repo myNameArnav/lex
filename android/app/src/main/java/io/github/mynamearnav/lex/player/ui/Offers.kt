@@ -130,7 +130,7 @@ fun Interruptions(playback: Playback, item: Item?, prefs: Preferences, onClose: 
     val stage = playback.stage
     when {
         playback.stillThere -> Notice("Still watching?", item?.let { if (it.isEpisode) it.showTitle else it.title }, modifier) {
-            MainButton("Keep watching", playback::here, icon = R.drawable.ic_play_fill)
+            MainButton("Keep watching", playback::next, icon = R.drawable.ic_play_fill)
             SecondButton("I’m done", onClose)
         }
         stage is Stage.Failed -> Notice(stage.title, stage.text, modifier, R.drawable.ic_triangle_alert) {

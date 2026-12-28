@@ -141,9 +141,9 @@ fun Context.field(hint: String, secret: Boolean, action: Int, address: Boolean =
     minimumHeight = dp(48)
     setTextColor(context.getColor(R.color.text))
     setHintTextColor(context.getColor(R.color.quiet))
-    typeface = resources.getFont(R.font.fredoka_medium)
     inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else if (address) InputType.TYPE_TEXT_VARIATION_URI else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-    if (secret) typeface = resources.getFont(R.font.fredoka_medium)
+    // Asking for a password sets a typeface of its own.
+    typeface = resources.getFont(Icons.font.fredoka_medium)
     imeOptions = action or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     setPadding(dp(16), dp(8), dp(16), dp(8))
     fun box(on: Boolean) = GradientDrawable().apply { cornerRadius = resources.getDimension(R.dimen.corner); setColor(context.getColor(R.color.field)); setStroke(dp(2), context.getColor(if (on) R.color.brand else R.color.control)) }

@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 
 // The colours of Lex on the web (web/static/css/app.css).
 

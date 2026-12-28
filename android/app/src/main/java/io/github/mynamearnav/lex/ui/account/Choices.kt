@@ -9,8 +9,8 @@ import java.util.Locale
 
 // The same choices as in Lex on the web (web/static/js/substyle.js, ui.js), because both share them.
 
-val Countdowns = listOf(5, 10, 15, 30).map { Choice(it, "$it seconds") }
-val SkipsBack = listOf(5, 10, 15, 30).map { Choice(it, "$it seconds") }
+/** For the countdown to the next episode, and for skipping back. */
+val FewSeconds = listOf(5, 10, 15, 30).map { Choice(it, "$it seconds") }
 val SkipsForward = listOf(10, 15, 30, 60).map { Choice(it, "$it seconds") }
 
 val SubtitleModes = listOf(

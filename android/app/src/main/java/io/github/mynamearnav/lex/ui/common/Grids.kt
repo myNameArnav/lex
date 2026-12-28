@@ -15,10 +15,10 @@ import androidx.compose.ui.unit.dp
 
 /** Posters in as many columns as fit: three on a phone, or two with big text. [free] is the space a [Page] wants kept free. */
 @Composable
-fun PosterGrid(state: LazyGridState, free: PaddingValues, modifier: Modifier = Modifier, end: Dp = Side, scrolls: Boolean = true, content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
-    GridCells.Adaptive(when { hasBigText() -> 150.dp; isWide() -> 124.dp; else -> 102.dp }), modifier.fillMaxSize(), state,
+fun PosterGrid(state: LazyGridState, free: PaddingValues, end: Dp = Side, content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
+    GridCells.Adaptive(when { hasBigText() -> 150.dp; isWide() -> 124.dp; else -> 102.dp }), Modifier.fillMaxSize(), state,
     PaddingValues(start = Side, end = end + endInset(), top = free.calculateTopPadding(), bottom = free.calculateBottomPadding()),
-    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp), userScrollEnabled = scrolls, content = content,
+    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content,
 )
 
 /** Something across the whole width of a grid. */

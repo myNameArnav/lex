@@ -187,18 +187,18 @@ fun PosterCard(item: Item, shelf: String, modifier: Modifier = Modifier, detail:
  * Its options button leads to the rest.
  */
 @Composable
-fun WideCard(item: Item, shelf: String, modifier: Modifier = Modifier, onClick: ((String) -> Unit)? = null) {
+fun WideCard(item: Item, shelf: String, modifier: Modifier = Modifier) {
     val actions = LocalActions.current
     val prefs = LocalPreferences.current
     val source = remember { MutableInteractionSource() }
     val key = "$shelf/${item.id}"
     Column(
-        modifier.pressable(source).card(source, if (onClick == null) "Play" else "Open", { onClick?.invoke(key) ?: actions.play(item) }, { actions.options(item) })
+        modifier.pressable(source).card(source, "Play", { actions.play(item) }, { actions.options(item) })
             .semantics(mergeDescendants = true) { item.spoken().let { if (it.isNotEmpty()) stateDescription = it } },
     ) {
         Artwork(if (item.isSpoiler(prefs)) Images.safeWide(item) else Images.wide(item), item.cardTitle(prefs), Modifier.sharedArt(key).fillMaxWidth().aspectRatio(16f / 9).focusRing(source)) {
             OnCard {
-                if (onClick == null) PlayMark(Modifier.align(Alignment.Center))
+                PlayMark(Modifier.align(Alignment.Center))
                 Badge(item)
                 item.progress?.let { ProgressLine(it) }
             }

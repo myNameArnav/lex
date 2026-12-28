@@ -151,7 +151,10 @@ fun Whole(free: PaddingValues, content: @Composable () -> Unit) =
 /** Says at the bottom that what is on the page may be old. Lies over the page, so nothing moves. */
 @Composable
 fun TroubleStrip(trouble: Throwable?, onRetry: () -> Unit, below: Dp) {
-    val text = rememberLast(trouble)?.plainly().orEmpty()
+    // The last one stays while the strip fades away.
+    val last = remember { arrayOf(trouble) }
+    if (trouble != null) last[0] = trouble
+    val text = last[0]?.plainly().orEmpty()
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = Side, end = 4.dp + endInset(), bottom = below).heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -160,15 +163,6 @@ fun TroubleStrip(trouble: Throwable?, onRetry: () -> Unit, below: Dp) {
         Text(text, Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         TextButton(onRetry) { Text("Try again") }
     }
-}
-
-/** Keeps the last value while something that showed it fades away. */
-@Composable
-private fun <T : Any> rememberLast(value: T?): T? {
-    val last = remember { arrayOfNulls<Any>(1) }
-    if (value != null) last[0] = value
-    @Suppress("UNCHECKED_CAST")
-    return last[0] as T?
 }
 
 /** Loads again by itself every so often, so that a page is well again soon after the server is. */

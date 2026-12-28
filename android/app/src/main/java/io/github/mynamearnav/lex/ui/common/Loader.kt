@@ -7,8 +7,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.data.LexRepository
 import io.github.mynamearnav.lex.graph
@@ -36,8 +34,8 @@ data class Loaded<T>(
 )
 
 /** Loads at once, and again whenever something on the server changed. */
-class Loader<T>(private val scope: CoroutineScope, private val repository: LexRepository, first: Loaded<T> = Loaded(), private val fetch: suspend () -> T) {
-    private val _state = MutableStateFlow(first)
+class Loader<T>(private val scope: CoroutineScope, private val repository: LexRepository, private val fetch: suspend () -> T) {
+    private val _state = MutableStateFlow(Loaded<T>())
     val state: StateFlow<Loaded<T>> = _state
     private var job: Job? = null
 
@@ -80,12 +78,12 @@ class Loader<T>(private val scope: CoroutineScope, private val repository: LexRe
 @Composable
 inline fun <reified VM : ViewModel> lexViewModelSaving(crossinline make: (Graph, SavedStateHandle) -> VM): VM {
     val graph = LocalContext.current.graph
-    return viewModel(factory = viewModelFactory { initializer { make(graph, createSavedStateHandle()) } })
+    return viewModel { make(graph, createSavedStateHandle()) }
 }
 
 /** A view model that is given the app's parts. */
 @Composable
 inline fun <reified VM : ViewModel> lexViewModel(key: String? = null, crossinline make: (Graph) -> VM): VM {
     val graph = LocalContext.current.graph
-    return viewModel(key = key, factory = viewModelFactory { initializer { make(graph) } })
+    return viewModel(key = key) { make(graph) }
 }

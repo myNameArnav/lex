@@ -10,9 +10,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
-import android.text.Editable
 import android.text.TextUtils
-import android.text.TextWatcher
+import androidx.core.widget.doAfterTextChanged
 import android.text.method.PasswordTransformationMethod
 import android.util.Log
 import android.view.Gravity
@@ -690,11 +689,12 @@ class MainActivity : Activity() {
             look(false)
         }
         look(false)
-        box.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(t: Editable?) { eager = false; turn++; box.removeCallbacks(soon); box.postDelayed(soon, 350) }
-        })
+        box.doAfterTextChanged {
+            eager = false
+            turn++
+            box.removeCallbacks(soon)
+            box.postDelayed(soon, 350)
+        }
         s.refresh = { look(true) }
         if (speak != null) speak.requestFocus()
         else {

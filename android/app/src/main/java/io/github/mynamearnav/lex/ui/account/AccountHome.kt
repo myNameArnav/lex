@@ -166,8 +166,8 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
     val close = { ask = null }
     when (ask) {
         null -> Unit
-        Ask.Countdown -> ChoiceSheet("Up next countdown", Countdowns, prefs.countdown, close) { set("countdown", JsonPrimitive(it)) }
-        Ask.SkipBack -> ChoiceSheet("Skip back", SkipsBack, prefs.skipBack, close) { set("skipBack", JsonPrimitive(it)) }
+        Ask.Countdown -> ChoiceSheet("Up next countdown", FewSeconds, prefs.countdown, close) { set("countdown", JsonPrimitive(it)) }
+        Ask.SkipBack -> ChoiceSheet("Skip back", FewSeconds, prefs.skipBack, close) { set("skipBack", JsonPrimitive(it)) }
         Ask.SkipForward -> ChoiceSheet("Skip forward", SkipsForward, prefs.skipForward, close) { set("skipFwd", JsonPrimitive(it)) }
         Ask.Audio -> ChoiceSheet("Audio language", remember { listOf(Choice<String?>("", "Original")) + languageChoices(prefs.audioLang) }, prefs.audioLang, close) { set("audioLang", JsonPrimitive(it.orEmpty())) }
         Ask.Subtitles -> ChoiceSheet("Subtitles", SubtitleModes, prefs.subMode, close) { set("subMode", JsonPrimitive(it)) }
