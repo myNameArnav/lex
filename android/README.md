@@ -2,10 +2,12 @@
 
 One app for phones, tablets and Android TV. Android opens the right screens by itself.
 
+- `core`: what both share, with no screens in it. The API client and its models, sign-in and the saved account,
+  finding a server, settings, and the words for what went wrong. Fix a bug here and it is fixed on both.
 - `app`: phones and tablets, in Jetpack Compose. Also the app itself: its name, icon, version and signing.
 - `tv`: the screens for a TV and its remote, and the player from [Plonk](https://github.com/myNameArnav/plonk)
-  (MIT, in `app.plonk.tv`). Both have their own code for talking to Lex and for playback. New work should
-  bring them closer together, not further apart.
+  (MIT, in `app.plonk.tv`). The TV still has its own code for playback. New work should bring the two
+  closer together, not further apart.
 
 The version comes from `internal/version/VERSION`, so the app is released with the server.
 

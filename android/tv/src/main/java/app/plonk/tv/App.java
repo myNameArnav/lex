@@ -6,8 +6,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
-import android.os.Build;
+import io.github.mynamearnav.lex.GraphKt;
 
 /** Holds the one player on a TV, where Plonk has a background service. Phones never start it. */
 public class App extends ContextWrapper {
@@ -25,7 +24,7 @@ public class App extends ContextWrapper {
   public static void start(Context c) {
     if (running != null) return;
     App app = running = new App(c);
-    agent = app.agent();
+    agent = GraphKt.getGraph(c).getAgent();
     app.playback = new Playback(app);
     app.playback.host = Session.INSTANCE;
     IntentFilter dreams = new IntentFilter(Intent.ACTION_DREAMING_STARTED);
@@ -33,13 +32,6 @@ public class App extends ContextWrapper {
     app.registerReceiver(new BroadcastReceiver() {
       @Override public void onReceive(Context c, Intent i) { app.dreaming = Intent.ACTION_DREAMING_STARTED.equals(i.getAction()); }
     }, dreams);
-  }
-
-  private String agent() {
-    String version = "";
-    try { version = "/" + getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException ignored) {}
-    // A header takes plain letters only.
-    return "Lex" + version + " (Android " + Build.VERSION.RELEASE + "; " + Build.MODEL.replaceAll("[^ -~]", "") + ")";
   }
 
   void show(Class<? extends Activity> screen) {

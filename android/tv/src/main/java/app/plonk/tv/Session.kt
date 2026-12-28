@@ -23,7 +23,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import app.plonk.tv.fcast.Media
 import io.github.mynamearnav.lex.tv.Lex
-import io.github.mynamearnav.lex.tv.Refusal
+import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.tv.TAG
 import io.github.mynamearnav.lex.tv.objects
 import io.github.mynamearnav.lex.tv.text
@@ -65,8 +65,6 @@ object Session : Host {
     private var watched: ExoPlayer? = null
     private val beat = Runnable { beat() }
     private val playback get() = App.running.playback
-    /** Something on the server changed because of playback. */
-    var changed: () -> Unit = {}
 
     // Starting
 
@@ -255,10 +253,7 @@ object Session : Host {
                 if (e.code == 410) {
                     playback.stop()
                     Toast.makeText(App.running, "Someone stopped this from the Lex dashboard.", Toast.LENGTH_LONG).show()
-                } else if (e.code == 401) {
-                    playback.stop()
-                    Lex.signedOut()
-                }
+                } else if (e.code == 401) playback.stop()
             }
         }
     }
@@ -276,7 +271,7 @@ object Session : Host {
     private fun close(sid: String, position: Double) {
         Lex.reports.execute {
             runCatching { Lex.request("POST", "/api/playback/stop", JSONObject().put("sessionId", sid).put("position", maxOf(position, 0.0))) }
-            Lex.ui.post { changed() }
+            Lex.ui.post { Lex.graph.repository.changed() }
         }
     }
 
@@ -371,7 +366,7 @@ object Session : Host {
                     val c = URL("${Lex.base}/api/files/${n.fileId}/subs/$index.$ext").openConnection() as HttpURLConnection
                     c.connectTimeout = 8000
                     c.readTimeout = 60000
-                    c.setRequestProperty("Authorization", "Bearer ${Lex.token}")
+                    Lex.headers().forEach(c::setRequestProperty)
                     if (c.responseCode != 200) throw Refusal(c.responseCode, "error ${c.responseCode}")
                     val bytes = c.inputStream.use { it.readBytes() }
                     if (c.getHeaderField("X-Lex-Partial") != "1") {

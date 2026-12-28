@@ -30,7 +30,6 @@ import android.widget.ProgressBar
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
-import androidx.media3.common.util.Util
 import androidx.leanback.widget.HorizontalGridView
 import androidx.leanback.widget.OnChildViewHolderSelectedListener
 import androidx.leanback.widget.VerticalGridView
@@ -38,7 +37,29 @@ import androidx.recyclerview.widget.RecyclerView
 import app.plonk.tv.R
 import app.plonk.tv.App
 import app.plonk.tv.Session
-import org.json.JSONObject
+import io.github.mynamearnav.lex.data.Detail
+import io.github.mynamearnav.lex.data.Home
+import io.github.mynamearnav.lex.data.Images
+import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.Languages
+import io.github.mynamearnav.lex.data.LexRepository
+import io.github.mynamearnav.lex.data.Library
+import io.github.mynamearnav.lex.data.MediaFile
+import io.github.mynamearnav.lex.data.NoServer
+import io.github.mynamearnav.lex.data.Server
+import io.github.mynamearnav.lex.data.ServerAddress
+import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.length
+import io.github.mynamearnav.lex.data.number
+import io.github.mynamearnav.lex.data.words
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private const val LISTEN = 1 // what the voice window's answer comes back as
 
@@ -63,15 +84,9 @@ class MainActivity : Activity() {
     private var heard: (String) -> Unit = {}
     private var behind: View? = null // what the TV's listening window covers
 
-    private val signedOut: () -> Unit = {
-        Lex.signOut(false)
-        Toast.makeText(this, "Please sign in again.", Toast.LENGTH_LONG).show()
-        start(Lex.base)
-    }
-    private val changed: () -> Unit = {
-        screens.forEach { it.stale = true }
-        if (resumed) refreshTop()
-    }
+    private val scope = MainScope()
+    /** Whether the pages for someone signed in are on. */
+    private var inside = false
 
     override fun onCreate(state: Bundle?) {
         App.start(this)
@@ -94,18 +109,31 @@ class MainActivity : Activity() {
         }
         setContentView(FrameLayout(this).apply { addView(root); addView(busy) })
         Log.i(TAG, "device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        Lex.signedOut = signedOut
-        Session.changed = changed
+        // The server may end a sign-in, and so may a page that asks it something.
+        scope.launch {
+            Lex.graph.account.current.collect {
+                if (it != null || !inside) return@collect
+                Toast.makeText(this@MainActivity, "Please sign in again.", Toast.LENGTH_LONG).show()
+                start()
+            }
+        }
+        scope.launch {
+            Lex.graph.repository.version.drop(1).collect {
+                screens.forEach { s -> s.stale = true }
+                if (resumed) refreshTop()
+            }
+        }
         // For tests of debug builds over adb: --es url, name and password sign in, and --el item plays something.
         // Any app could send these, so a released one doesn't listen.
         val name = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("name") else null
-        val url = if (name != null) intent.getStringExtra("url").orEmpty() else ""
-        if (name != null) Lex.signIn(url, name, intent.getStringExtra("password").orEmpty(), { Log.e(TAG, "sign-in failed: $it"); start(url) }) {
-            start(url)
+        if (name == null) return start()
+        val url = intent.getStringExtra("url").orEmpty()
+        Lex.signOut()
+        Lex.signIn(url, "", name, intent.getStringExtra("password").orEmpty(), { Log.e(TAG, "sign-in failed: $it"); start() }) {
+            start()
             val item = intent.getLongExtra("item", 0)
             if (item > 0) play(item, if (intent.hasExtra("from")) intent.getIntExtra("from", 0).toDouble() else null)
         }
-        else start(url)
     }
 
     override fun onResume() {
@@ -133,15 +161,18 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // A newer one may have taken over already.
-        if (Lex.signedOut === signedOut) Lex.signedOut = {}
-        if (Session.changed === changed) Session.changed = {}
+        scope.cancel()
     }
 
-    private fun start(url: String) {
+    /** @param elsewhere whether to look for other servers than the last one */
+    private fun start(elsewhere: Boolean = false) {
         screens.clear()
         root.removeAllViews()
-        if (Lex.signedIn) home() else signIn(url)
+        inside = Lex.signedIn
+        val last = Lex.graph.account.lastUrl
+        if (!inside) return signIn(if (last.isEmpty() || elsewhere) null else Server(last, "", false))
+        scope.launch { Lex.graph.me() }
+        home()
     }
 
     // Voice
@@ -274,28 +305,22 @@ class MainActivity : Activity() {
     }
 
     /** What holding OK on a card offers. */
-    private fun options(i: JSONObject) {
-        val id = i.getLong("id")
-        val kind = i.text("kind")
-        val data = i.optJSONObject("userData")
-        val col = column(title(if (kind == "episode") i.text("showTitle").ifEmpty { i.text("title") } else i.text("title")).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-        if (kind == "episode") col.addView(body("S${i.optInt("season")} E${i.optInt("episode")}  ·  ${i.text("title")}").apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+    private fun options(i: Item) {
+        val col = column(title(if (i.isEpisode) i.showTitle.ifEmpty { i.title } else i.title).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+        if (i.isEpisode) col.addView(body(facts(i.number(), i.title)).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         fun add(text: String, icon: Int = 0, act: () -> Unit) = col.addView(button(text, icon) { onBackPressed(); act() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (col.childCount < 3) 14 else 10) })
-        if (kind == "show") add("Open") { detail(id) }
+        if (i.isShow) add("Open") { detail(i.id) }
         else {
-            val at = data?.optDouble("position", 0.0) ?: 0.0
-            add(if (at > 0) "Resume" else "Play", R.drawable.play) { play(id) }
-            if (at > 0) add("From the start") { play(id, 0.0) }
-            add(if (kind == "episode") "About this episode" else "About this movie") { detail(id) }
-            val show = i.optLong("showId")
-            if (show > 0 && screens.none { it.item == show }) add("All episodes") { detail(show, i.optInt("season"), episode = id) }
-            val seen = data?.optBoolean("played") == true
-            if (at > 0) add("Remove from Continue Watching") { Lex.delete("/api/items/$id/progress", { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) { Session.changed() } }
-            add(if (seen) "Mark not watched" else "Mark watched", if (seen) 0 else R.drawable.check) { tell(id, "played", "played", !seen, if (seen) "Marked not watched" else "Marked watched") }
+            add(if (i.position > 0) "Resume" else "Play", R.drawable.play) { play(i.id) }
+            if (i.position > 0) add("From the start") { play(i.id, 0.0) }
+            add(if (i.isEpisode) "About this episode" else "About this movie") { detail(i.id) }
+            if (i.showId > 0 && screens.none { it.item == i.showId }) add("All episodes") { detail(i.showId, i.season, episode = i.id) }
+            if (i.position > 0) add("Remove from Continue Watching") { change { forgetProgress(i) } }
+            add(if (i.watched) "Mark not watched" else "Mark watched", if (i.watched) 0 else R.drawable.check) { change(if (i.watched) "Marked not watched" else "Marked watched") { setPlayed(i, !i.watched) } }
         }
-        if (kind != "episode") {
-            val listed = data?.optBoolean("watchlist") == true
-            add(if (listed) "Remove from watchlist" else "Add to watchlist") { tell(id, "watchlist", "watchlist", !listed, if (listed) "Removed from your watchlist" else "Added to your watchlist") }
+        if (!i.isEpisode) {
+            val listed = i.userData?.watchlist == true
+            add(if (listed) "Remove from watchlist" else "Add to watchlist") { change(if (listed) "Removed from your watchlist" else "Added to your watchlist") { setWatchlist(i, !listed) } }
         }
         open(FrameLayout(this).apply {
             setBackgroundColor(Color.argb(235, 12, 13, 16))
@@ -304,11 +329,10 @@ class MainActivity : Activity() {
         (0 until col.childCount).map(col::getChildAt).first { it.isFocusable }.requestFocus()
     }
 
-    /** Marks a title, and brings the pages up to date. */
-    private fun tell(id: Long, path: String, key: String, on: Boolean, done: String = "") = Lex.post("/api/items/$id/$path", JSONObject().put(key, on), { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }) {
-        Session.changed()
-        if (done.isNotEmpty()) Toast.makeText(this, done, Toast.LENGTH_SHORT).show()
-    }
+    /** Marks a title. The pages bring themselves up to date. */
+    private fun change(done: String = "", act: suspend LexRepository.() -> Unit) = Lex.ask({ Lex.graph.repository.act() }, ::toast) { if (done.isNotEmpty()) Toast.makeText(this, done, Toast.LENGTH_SHORT).show() }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private fun problem(text: String) {
         val ok = button("Close") { onBackPressed() }
@@ -333,7 +357,8 @@ class MainActivity : Activity() {
 
     // Signing in
 
-    private fun signIn(url: String) {
+    /** @param to where to sign in, or null to look for servers */
+    private fun signIn(to: Server?) {
         val view = FrameLayout(this)
         val s = open(view)
         val col = column()
@@ -349,8 +374,11 @@ class MainActivity : Activity() {
         fun add(v: View) = col.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
 
         lateinit var servers: () -> Unit
-        fun account(server: String, called: String = "") {
-            shell("Sign in", listOf(called, Lex.address(server).substringAfter("://").removeSuffix(":8420")).filter { it.isNotEmpty() }.joinToString("  ·  "), true)
+        var looking: Job? = null
+        val unready = "This server is new. Set it up in a browser first, then choose it again."
+        fun account(server: Server) {
+            looking?.cancel()
+            shell("Sign in", facts(server.name, ServerAddress.short(server.url).removeSuffix(":${ServerAddress.PORT}")), true)
             s.back = { servers(); true }
             val wrong = body("").apply { setTextColor(getColor(R.color.problem)); visibility = View.GONE }
             lateinit var name: EditText
@@ -363,14 +391,14 @@ class MainActivity : Activity() {
                 val form = col.getChildAt(0)
                 wrong.visibility = View.GONE
                 go.text = "Signing in…"
-                Lex.signIn(server, name.text.toString(), pass.text.toString(), {
+                Lex.signIn(server.url, server.name, name.text.toString(), pass.text.toString(), {
                     if (!form.isAttachedToWindow) return@signIn
                     sending = false
                     go.text = "Sign in"
-                    wrong.text = if (it.startsWith("Invalid username")) "That name and password don’t go together." else it
+                    wrong.text = it
                     wrong.visibility = View.VISIBLE
                     if (go.isFocused) pass.requestFocus()
-                }, { form.isAttachedToWindow }) { start(server) }
+                }, { form.isAttachedToWindow }) { start() }
             }
             name = field("Name", false, EditorInfo.IME_ACTION_NEXT) {}
             pass = field("Password", true, EditorInfo.IME_ACTION_DONE) { send() }
@@ -388,25 +416,42 @@ class MainActivity : Activity() {
             name.requestFocus()
         }
         fun byHand(asked: Boolean = true) {
+            looking?.cancel()
             shell("Where is Lex?", "The address you open Lex with in a browser, such as 192.168.1.10", true)
             // The search that led here by itself would only lead here again.
             s.back = { if (asked) servers(); asked }
             lateinit var at: EditText
-            val wrong = body("The rest of the address is missing.").apply { setTextColor(getColor(R.color.problem)); visibility = View.GONE }
+            val wrong = body("").apply { setTextColor(getColor(R.color.problem)); visibility = View.GONE }
+            lateinit var go: TextView
+            fun no(why: String) {
+                go.text = "Continue"
+                wrong.text = why
+                wrong.visibility = View.VISIBLE
+                at.requestFocus()
+            }
             fun next() {
+                if (looking?.isActive == true) return
                 val typed = at.text.trim().toString()
-                if (typed.isEmpty() || typed.endsWith(".")) {
-                    wrong.visibility = View.VISIBLE
-                    at.requestFocus()
-                } else account(typed)
+                if (typed.isEmpty() || typed.endsWith(".")) return no("The rest of the address is missing.")
+                wrong.visibility = View.GONE
+                go.text = "Connecting…"
+                looking = scope.launch {
+                    val server = try { Lex.finder.at(typed) } catch (e: NoServer) { return@launch no(e.why.words(typed, "TV")) }
+                    if (server.isNew) no(unready) else account(server)
+                }
             }
             at = field("Address", false, EditorInfo.IME_ACTION_DONE, true) { next() }
             add(at)
             add(wrong)
-            col.addView(line(12, button("Continue") { next() }, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
+            go = button("Continue") { next() }
+            col.addView(line(12, go, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
             // Most likely it is on the same network as the TV.
-            at.setText(Lex.nearby())
-            at.setSelection(at.text.length)
+            scope.launch {
+                val network = Lex.finder.networks().first().singleOrNull() ?: return@launch
+                if (at.text.isNotEmpty()) return@launch
+                at.setText("$network.")
+                at.setSelection(at.text.length)
+            }
             at.requestFocus()
         }
         servers = {
@@ -416,17 +461,19 @@ class MainActivity : Activity() {
             val typed = button("Type an address") { byHand() }
             add(typed)
             typed.requestFocus()
-            Lex.find { found ->
-                if (!top(s) || !typed.isAttachedToWindow) return@find
+            looking?.cancel()
+            looking = scope.launch {
+                val found = Lex.finder.scan(Lex.finder.networks().first(), Lex.graph.account.lastUrl).toList().distinctBy { it.url }.sortedBy { it.url }
+                if (!top(s) || !typed.isAttachedToWindow) return@launch
                 Log.i(TAG, "found ${found.size} servers")
-                if (found.isEmpty()) return@find byHand(false)
+                if (found.isEmpty()) return@launch byHand(false)
                 shell("Welcome", if (found.size == 1) "Found Lex on your network" else "Choose your Lex server")
-                val all = found.map { (name, at) -> button("$name   ${at.substringAfter("://").substringBefore(':')}") { account(at, name) } }
+                val all = found.map { server -> button("${server.name}   ${server.url.toHttpUrl().host}") { if (server.isNew) toast(unready) else account(server) } }
                 (all + button("Type an address") { byHand() }).forEach(::add)
                 all[0].requestFocus()
             }
         }
-        if (url.isEmpty()) servers() else account(url)
+        if (to == null) servers() else account(to)
     }
 
     // Home
@@ -455,25 +502,25 @@ class MainActivity : Activity() {
             (places.getChildAt(0) ?: tools.getChildAt(0))?.requestFocus() == true
         }
 
-        fun fill(r: JSONObject) {
+        fun fill(r: Home) {
             if (places.childCount == 0) {
-                for (l in r.optJSONArray("libraries").objects()) places.addView(button(l.text("name")) { library(l) })
+                for (l in r.libraries) places.addView(button(l.name) { library(l) })
                 tools.addView(button("Search", R.drawable.search) { search() })
                 tools.addView(button("Account", R.drawable.account) { account() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(24) })
                 for (i in 0 until places.childCount) (places.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
             }
-            val found = r.optJSONArray("rows").objects()
+            val found = r.rows
             Log.i(TAG, "home: ${found.size} rows")
-            val ids = found.map { it.text("id") }
+            val ids = found.map { it.id }
             if (ids == rows.keys.toList() && rows.isNotEmpty()) {
-                for (row in found) rows[row.text("id")]?.update(row.getJSONArray("items").objects())
+                for (row in found) rows[row.id]?.update(row.items)
                 return
             }
             val held = shelves.list.indexOfChild(content) >= 0 && content.hasFocus()
             // Shelves come and go. Focus stays on its title if that is still there, and else nearby.
             val shelf = rows.values.indexOfFirst { it.hasFocus() }
             val shelfId = rows.keys.elementAtOrNull(shelf).orEmpty()
-            val card = rows[shelfId]?.let { (it.adapter as Cards).items.getOrNull(it.selectedPosition)?.getLong("id") }
+            val card = rows[shelfId]?.let { (it.adapter as Cards).items.getOrNull(it.selectedPosition)?.id }
             val fresh = rows.isEmpty()
             rows.clear()
             // The shelves sit directly in the list, which scrolls to them one by one.
@@ -483,44 +530,53 @@ class MainActivity : Activity() {
                 return note(content, "Nothing here yet. Titles appear once Lex has found them.") { s.refresh() }
             }
             for (row in found) {
-                val cards = Cards(row.text("kind") == "landscape", false, { play(it.getLong("id")) }, ::options) { detail(it.getLong("id")) }
-                cards.submit(row.getJSONArray("items").objects())
+                val cards = Cards(row.kind == "landscape", false, { play(it.id) }, ::options) { detail(it.id) }
+                cards.submit(row.items)
                 val grid = strip(cards)
-                rows[row.text("id")] = grid
-                shelves.list.addView(column(title(row.text("title"), 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, grid), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                rows[row.id] = grid
+                shelves.list.addView(column(title(row.title, 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, grid), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             }
             if (!top(s)) return
             if (Lex.first("tip")) Toast.makeText(this, "Tip: hold OK on a poster for more choices.", Toast.LENGTH_LONG).show()
             if (shelf >= 0) {
                 val grid = rows[shelfId] ?: rows.values.elementAt(minOf(shelf, rows.size - 1))
-                grid.selectedPosition = maxOf(0, (grid.adapter as Cards).items.indexOfFirst { it.getLong("id") == card })
+                grid.selectedPosition = maxOf(0, (grid.adapter as Cards).items.indexOfFirst { it.id == card })
                 grid.requestFocus()
             } else if (fresh || held || view.findFocus() == null) shelves.list.getChildAt(1).requestFocus()
         }
         s.refresh = {
-            Lex.get("/api/home", { if (rows.isEmpty()) note(content, it, button("Other server") { Lex.signOut(false); start("") }) { s.refresh() } else Toast.makeText(this, it, Toast.LENGTH_LONG).show() }, ::fill)
+            Lex.ask({ Lex.graph.repository.home() }, { if (rows.isEmpty()) note(content, it, button("Other server") { leave(true) }) { s.refresh() } else toast(it) }, ::fill)
         }
         s.refresh()
     }
 
+    private fun leave(elsewhere: Boolean) {
+        inside = false
+        Lex.signOut()
+        start(elsewhere)
+    }
+
     private fun account() {
-        val out = button("Sign out") { Lex.signOut(true); start(Lex.base) }
+        val out = button("Sign out") { leave(false) }
         val close = button("Cancel") { onBackPressed() }
-        val words = body("Connected to ${Lex.base.substringAfter("://")}", 18f)
+        val at = ServerAddress.short(Lex.base)
+        val words = body("Connected to $at", 18f)
         open(FrameLayout(this).apply {
             setBackgroundColor(Color.argb(235, 12, 13, 16))
             addView(column(title("Account"), words, line(12, close, out)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
         })
         close.requestFocus()
-        Lex.get("/api/me", {}) { words.text = "Signed in as ${it.optJSONObject("user")?.text("name")}\n${it.text("serverName").ifEmpty { "Lex" }} ${it.text("version").substringBefore(" (")} at ${Lex.base.substringAfter("://")}\n\nTip: hold OK on a poster for more choices." }
+        Lex.ask({ me() }, {}) { words.text = "Signed in as ${it.user.name}\n${it.serverName.ifEmpty { "Lex" }} ${it.version.substringBefore(" (")} at $at\n\nTip: hold OK on a poster for more choices." }
     }
 
     // A library
 
-    private fun library(l: JSONObject) {
+    private data class Sort(val by: String, val descending: Boolean)
+
+    private fun library(l: Library) {
         val view = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.tv_ground)) }
         val s = open(view)
-        val head = title(l.text("name"))
+        val head = title(l.name)
         val sorts = Picks(this)
         val empty = column()
         val grid = (layoutInflater.inflate(R.layout.grid, root, false) as VerticalGridView).apply {
@@ -532,14 +588,14 @@ class MainActivity : Activity() {
             clipToPadding = false
             itemAnimator = null
         }
-        val cards = Cards(false, false, { play(it.getLong("id")) }, ::options) { detail(it.getLong("id")) }
+        val cards = Cards(false, false, { play(it.id) }, ::options) { detail(it.id) }
         grid.adapter = cards
         view.addView(column(line(28, head, sorts).apply { setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8)) }, empty).apply {
             // In a frame of its own, so that it scrolls away under the buttons and not over them.
             addView(FrameLayout(context).apply { addView(grid) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         })
-        var sort = "latest&desc=1"
-        var filter = ""
+        var sort = Sort("latest", true)
+        var filter: String? = null
         var turn = 0
         var loading = false
         var more = true
@@ -547,29 +603,29 @@ class MainActivity : Activity() {
             val t = ++turn
             loading = true
             if (from == 0 && cards.items.isEmpty()) note(empty, "")
-            Lex.get("/api/items?library=${l.getLong("id")}&sort=$sort&filter=$filter&limit=$count&offset=$from", {
-                if (t != turn) return@get
+            Lex.ask({ items(l.id, sort.by, sort.descending, filter = filter, offset = from, limit = count) }, {
+                if (t != turn) return@ask
                 loading = false
                 if (cards.items.isEmpty()) note(empty, it) { load(0, count, true) }
             }) { r ->
-                if (t != turn) return@get
+                if (t != turn) return@ask
                 loading = false
-                val got = r.getJSONArray("items").objects()
+                val got = r.items
                 // Lex gives at most 500 at once. What lies beyond stays as it was.
                 val rest = if (keep && got.size == count) cards.items.drop(count) else emptyList()
                 if (rest.isEmpty()) more = got.size == count
                 cards.submit(if (from == 0) got + rest else cards.items + got)
                 empty.removeAllViews()
-                if (cards.items.isEmpty()) note(empty, if (filter.isEmpty()) "Nothing here yet." else "You’ve watched everything here.")
-                head.text = l.text("name")
+                if (cards.items.isEmpty()) note(empty, if (filter == null) "Nothing here yet." else "You’ve watched everything here.")
+                head.text = l.name
                 if (focus && top(s)) grid.requestFocus()
             }
         }
-        val chips = listOf("Recently added" to "latest&desc=1", "A to Z" to "title", "Newest" to "premiere&desc=1", "Best rated" to "rating&desc=1")
+        val chips = listOf("Recently added" to sort, "A to Z" to Sort("title", false), "Newest" to Sort("premiere", true), "Best rated" to Sort("rating", true))
         fun mark() {
             sorts.chosen = sorts.getChildAt(chips.indexOfFirst { it.second == sort })
             chips.forEachIndexed { i, c -> sorts.getChildAt(i).alpha = if (c.second == sort) 1f else 0.6f }
-            sorts.getChildAt(chips.size).alpha = if (filter.isEmpty()) 0.6f else 1f
+            sorts.getChildAt(chips.size).alpha = if (filter == null) 0.6f else 1f
         }
         fun again() {
             mark()
@@ -578,7 +634,7 @@ class MainActivity : Activity() {
             load(0, 60, false)
         }
         for ((n, by) in chips) sorts.addView(button(n) { sort = by; again() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
-        sorts.addView(button("Unwatched only") { filter = if (filter.isEmpty()) "unplayed" else ""; again() })
+        sorts.addView(button("Unwatched only") { filter = if (filter == null) "unplayed" else null; again() })
         mark()
         grid.addOnChildViewHolderSelectedListener(object : OnChildViewHolderSelectedListener() {
             override fun onChildViewHolderSelected(parent: RecyclerView, child: RecyclerView.ViewHolder?, position: Int, sub: Int) {
@@ -631,25 +687,24 @@ class MainActivity : Activity() {
                 tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
                 if (Lex.searches.isNotEmpty()) shelves.list.addView(title("Searched before", 20f).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), 0) })
                 for (old in Lex.searches) shelves.list.addView(button(old) { box.setText(old); box.setSelection(old.length); found() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(12), dp(SIDE), 0) })
-                if (Lex.searches.isNotEmpty()) shelves.list.addView(button("Clear these") { Lex.forgetSearches(); look(false) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(24), dp(SIDE), 0) })
+                if (Lex.searches.isNotEmpty()) shelves.list.addView(button("Clear these") { Lex.graph.settings.forgetSearches(); look(false) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(24), dp(SIDE), 0) })
                 return
             }
-            Lex.get("/api/search?q=${Lex.encode(q)}", { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
-                if (t != turn) return@get
-                val all = listOf("movies" to "Movies", "shows" to "Shows", "episodes" to "Episodes").filter { r.optJSONArray(it.first).objects().isNotEmpty() }
+            Lex.ask({ search(q) }, { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
+                if (t != turn) return@ask
+                val all = listOf("Movies" to r.movies, "Shows" to r.shows, "Episodes" to r.episodes).filter { it.second.isNotEmpty() }
                 if (again && rows.isNotEmpty() && all.map { it.first } == rows.keys.toList()) {
-                    for ((key, _) in all) rows[key]?.update(r.optJSONArray(key).objects())
-                    return@get
+                    for ((name, items) in all) rows[name]?.update(items)
+                    return@ask
                 }
                 val held = rows.values.any { it.hasFocus() }
                 clear()
-                for ((key, name) in all) {
-                    val found = r.optJSONArray(key).objects()
+                for ((name, found) in all) {
                     // Only a search that led somewhere is worth keeping.
-                    val cards = Cards(key == "episodes", false, { Lex.searched(q); play(it.getLong("id")) }, { Lex.searched(q); options(it) }) { Lex.searched(q); detail(it.getLong("id")) }
+                    val cards = Cards(name == "Episodes", false, { Lex.graph.settings.searched(q); play(it.id) }, { Lex.graph.settings.searched(q); options(it) }) { Lex.graph.settings.searched(q); detail(it.id) }
                     cards.submit(found)
                     val grid = strip(cards)
-                    rows[key] = grid
+                    rows[name] = grid
                     shelves.list.addView(column(title(name, 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, grid), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 }
                 if (shelves.list.childCount == 1) tell("Nothing found for “$q”. Try fewer words, or another spelling.")
@@ -711,42 +766,40 @@ class MainActivity : Activity() {
         /** Until a season is there, nobody can open an episode of the one before. */
         fun ready(on: Boolean) { episodes?.apply { alpha = if (on) 1f else 0.35f; descendantFocusability = if (on) FrameLayout.FOCUS_AFTER_DESCENDANTS else FrameLayout.FOCUS_BLOCK_DESCENDANTS } }
 
-        fun showSeason(it: JSONObject, focusOn: Long?) {
-            val n = it.optInt("season")
+        fun showSeason(it: Item, focusOn: Long?) {
+            val n = it.season
             val t = ++turn
             picked = n
             mark(n)
             ready(n == shown)
-            Lex.get("/api/items/${it.getLong("id")}", { m ->
-                if (t != turn) return@get
+            Lex.ask({ detail(it.id) }, { m ->
+                if (t != turn) return@ask
                 if (shown >= 0) picked = shown
                 mark(picked)
                 ready(true)
-                Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+                toast(m)
             }) { r ->
-                if (t != turn) return@get
-                val list = r.optJSONArray("children").objects()
-                val grid = episodes ?: strip(Cards(true, true, { e -> play(e.getLong("id")) }, ::options) { e -> detail(e.getLong("id")) }).also { g ->
+                if (t != turn) return@ask
+                val list = r.children
+                val grid = episodes ?: strip(Cards(true, true, { e -> play(e.id) }, ::options) { e -> detail(e.id) }).also { g ->
                     episodes = g
                     shelves.list.addView(g, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 }
                 if (shown == n && focusOn == null) grid.update(list)
                 else {
                     (grid.adapter as Cards).submit(list)
-                    grid.selectedPosition = maxOf(0, list.indexOfFirst { e -> e.getLong("id") == focusOn })
+                    grid.selectedPosition = maxOf(0, list.indexOfFirst { e -> e.id == focusOn })
                 }
                 shown = n
                 ready(true)
             }
         }
 
-        fun fill(r: JSONObject) {
-            val item = r.getJSONObject("item")
-            val kind = item.text("kind")
-            val children = r.optJSONArray("children").objects()
-            val show = r.optJSONObject("show")
-            val data = item.optJSONObject("userData")
-            val file = r.optJSONArray("files").objects().firstOrNull()
+        fun fill(r: Detail) {
+            val item = r.item
+            val children = r.children
+            val show = r.show
+            val file = r.files.firstOrNull()
             // Keeps focus on the same button when the page is brought up to date.
             val held = buttons?.let { b -> (0 until b.childCount).firstOrNull { i -> b.getChildAt(i).isFocused }?.let { i -> b.getChildAt(i).tag } }
             val inHead = head.hasFocus()
@@ -759,18 +812,18 @@ class MainActivity : Activity() {
             }
             head.removeAllViews()
             fun words(v: View, top: Int, width: Int = 560) = head.addView(v, LinearLayout.LayoutParams(dp(width), WRAP_CONTENT).apply { topMargin = dp(top) })
-            if (kind == "episode" && show != null) words(body(show.text("title"), 18f).apply { setTextColor(getColor(R.color.brand)) }, 0)
-            words(title(item.text("title"), 36f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 2)
-            val length = file?.optDouble("duration", 0.0) ?: 0.0
+            if (item.isEpisode && show != null) words(body(show.title, 18f).apply { setTextColor(getColor(R.color.brand)) }, 0)
+            words(title(item.title, 36f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 2)
+            val length = file?.duration ?: 0.0
             words(body(listOf(
-                if (kind == "episode") "Season ${item.optInt("season")}, episode ${item.optInt("episode")}" else "",
-                item.optInt("year").takeIf { y -> y > 0 }?.toString().orEmpty(),
-                if (length > 0) minutes(length) else "",
-                item.text("contentRating"),
-                item.optDouble("rating", 0.0).takeIf { n -> n > 0 }?.let { n -> "★ %.1f".format(n) }.orEmpty(),
-                item.optJSONArray("genres")?.let { g -> (0 until minOf(3, g.length())).joinToString(", ") { i -> g.getString(i) } }.orEmpty(),
+                if (item.isEpisode) "Season ${item.season}, episode ${item.episode}" else "",
+                item.year.takeIf { y -> y > 0 }?.toString().orEmpty(),
+                if (length > 0) length(length) else "",
+                item.contentRating,
+                item.rating.takeIf { n -> n > 0 }?.let { n -> "★ %.1f".format(n) }.orEmpty(),
+                item.genres.take(3).joinToString(", "),
             ).filter { t -> t.isNotEmpty() }.joinToString("   ·   "), 15f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, 6)
-            val about = item.text("overview").ifEmpty { item.text("tagline") }
+            val about = item.overview.ifEmpty { item.tagline }
             if (about.isNotEmpty()) words(body(about, 16f).apply { maxLines = if (children.isEmpty()) 6 else 3; ellipsize = TextUtils.TruncateAt.END; setTextColor(getColor(R.color.text)) }, 14)
             if (file != null) words(body(facts(file), 14f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 12)
 
@@ -778,31 +831,30 @@ class MainActivity : Activity() {
             buttons = row
             fun add(key: String, b: TextView) = row.addView(b.apply { tag = key })
             if (children.isEmpty()) {
-                val at = data?.optDouble("position", 0.0) ?: 0.0
-                add("play", button(if (at > 0) "Resume, ${minutes(length - at)} left" else "Play", R.drawable.play) { play(id) })
+                val at = item.position
+                add("play", button(if (at > 0) "Resume, ${length(length - at)} left" else "Play", R.drawable.play) { play(id) })
                 if (at > 0) add("start", button("From the start") { play(id, 0.0) })
-                r.optJSONObject("next")?.let { n -> add("next", button("Next episode") { detail(n.getLong("id"), instead = true) }) }
+                r.next?.let { n -> add("next", button("Next episode") { detail(n.id, instead = true) }) }
                 if (show != null) add("all", button("All episodes") {
-                    val at = screens.indexOfLast { p -> p.item == show.getLong("id") }
-                    if (at < 0) detail(show.getLong("id"), item.optInt("season"), true, id)
+                    val page = screens.indexOfLast { p -> p.item == show.id }
+                    if (page < 0) detail(show.id, item.season, true, id)
                     else {
-                        screens[at].season(item.optInt("season"), id)
-                        goBack(at)
+                        screens[page].season(item.season, id)
+                        goBack(page)
                     }
                 })
-            } else r.optJSONObject("nextEpisode")?.let { n ->
-                val at = n.optJSONObject("userData")?.optDouble("position", 0.0) ?: 0.0
-                add("play", button("${if (at > 0) "Resume" else "Play"} S${n.optInt("season")} E${n.optInt("episode")}", R.drawable.play) { play(n.getLong("id")) })
+            } else r.nextEpisode?.let { n ->
+                add("play", button("${if (n.position > 0) "Resume" else "Play"} ${n.number()}", R.drawable.play) { play(n.id) })
             }
-            val seen = if (children.isEmpty()) data?.optBoolean("played") == true else children.isNotEmpty() && children.all { c -> c.optInt("unplayedCount") == 0 }
-            fun toggle(path: String, key: String, on: Boolean) = tell(id, path, key, on)
+            val seen = if (children.isEmpty()) item.watched else children.all { c -> c.unplayedCount == 0 }
             add("seen", button(if (seen) "Watched" else "Mark watched", if (seen) R.drawable.check else 0) {
-                if (children.isEmpty()) toggle("played", "played", !seen)
-                else ask(if (seen) "Mark all of it as not watched?" else "Mark all of it as watched?", "This changes every episode of ${item.text("title")}${if (seen) "" else ", ${children.sumOf { c -> c.optInt("unplayedCount") }} in all"}.", if (seen) "Mark not watched" else "Mark watched") { toggle("played", "played", !seen) }
+                val mark = { change { setPlayed(item, !seen) } }
+                if (children.isEmpty()) mark()
+                else ask(if (seen) "Mark all of it as not watched?" else "Mark all of it as watched?", "This changes every episode of ${item.title}${if (seen) "" else ", ${children.sumOf { c -> c.unplayedCount }} in all"}.", if (seen) "Mark not watched" else "Mark watched") { mark() }
             })
-            if (kind != "episode") {
-                val listed = data?.optBoolean("watchlist") == true
-                add("list", button(if (listed) "On your watchlist" else "Add to watchlist", if (listed) R.drawable.check else 0) { toggle("watchlist", "watchlist", !listed) })
+            if (!item.isEpisode) {
+                val listed = item.userData?.watchlist == true
+                add("list", button(if (listed) "On your watchlist" else "Add to watchlist", if (listed) R.drawable.check else 0) { change { setWatchlist(item, !listed) } })
             }
             for (i in 0 until row.childCount) (row.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
             // It scrolls when the buttons are too many, and clips nothing that grows in focus.
@@ -810,42 +862,38 @@ class MainActivity : Activity() {
             head.addView(sideways(row), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = -dp(SIDE); topMargin = dp(16); bottomMargin = dp(12) })
             if (top(s) && (inHead || view.findFocus() == null)) ((0 until row.childCount).map(row::getChildAt).firstOrNull { b -> b.tag == held } ?: row.getChildAt(0)).requestFocus()
 
-            if (back.drawable == null) Art.show(back, Art.url(id, if (kind == "episode") "thumb" else "backdrop", 1280, item.optLong("updatedAt")))
+            if (back.drawable == null) Art.show(back, if (item.isEpisode) Images.wide(item, 1280) else Images.backdrop(item))
             if (children.isEmpty()) return
             // A show: its seasons, and the episodes of one.
-            val next = r.optJSONObject("nextEpisode")
-            val all = children.filter { c -> c.text("kind") == "season" }
+            val next = r.nextEpisode
+            val all = children.filter { c -> c.isSeason }
             if (all.isEmpty()) return
-            val open = all.firstOrNull { c -> c.optInt("season") == picked } ?: all.firstOrNull { c -> c.optInt("season") == (next?.optInt("season") ?: 1) } ?: all[0]
+            val open = all.firstOrNull { c -> c.season == picked } ?: all.firstOrNull { c -> c.season == (next?.season ?: 1) } ?: all[0]
             if (seasons == null) {
                 val names = Picks(this).apply { setPadding(dp(SIDE), dp(6), dp(SIDE), dp(6)) }
                 // Resting on a season shows it. Whoever then goes down gets that season's episodes.
-                for (c in all) names.addView(button(c.text("title").ifEmpty { "Season ${c.optInt("season")}" }) { showSeason(c, 0) }.apply {
-                    tag = c.optInt("season")
+                for (c in all) names.addView(button(c.title.ifEmpty { "Season ${c.season}" }) { showSeason(c, 0) }.apply {
+                    tag = c.season
                     val soon = Runnable { if (picked != tag) showSeason(c, 0) }
                     setOnFocusChangeListener { v, on -> v.removeCallbacks(soon); if (on) v.postDelayed(soon, 250) }
                 }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
                 seasons = names
                 shelves.list.addView(sideways(names), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-                showSeason(open, wanted.takeIf { e -> e > 0 } ?: next?.optLong("id"))
+                showSeason(open, wanted.takeIf { e -> e > 0 } ?: next?.id)
             } else showSeason(open, wanted.takeIf { e -> e > 0 })
             wanted = 0
         }
-        s.refresh = { Lex.get("/api/items/$id", { if (buttons == null) note(head, it) { s.refresh() } }, ::fill) }
+        s.refresh = { Lex.ask({ detail(id) }, { if (buttons == null) note(head, it) { s.refresh() } }, ::fill) }
         s.refresh()
     }
 
     /** What is in the file: picture, sound and subtitles. */
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun facts(file: JSONObject): String {
-        val h = file.optInt("height")
-        val w = file.optInt("width")
+    private fun facts(file: MediaFile): String {
+        val (w, h) = file.width to file.height
         val size = when { w >= 3200 || h >= 2000 -> "4K"; w >= 1800 || h >= 1000 -> "1080p"; w >= 1200 || h >= 700 -> "720p"; h > 0 -> "${h}p"; else -> "" }
-        val streams = file.optJSONObject("info")?.optJSONArray("streams").objects()
-        fun language(o: JSONObject) = o.text("language").let { l -> if (l.isEmpty() || l == "und") "" else java.util.Locale.forLanguageTag(Util.normalizeLanguageCode(l)).displayLanguage }
-        val sound = streams.filter { it.text("type") == "audio" }.map { listOf(language(it), when (it.optInt("channels")) { 0 -> ""; 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "" }).filter(String::isNotEmpty).joinToString(" ") }.filter(String::isNotEmpty).distinct()
-        val text = file.optJSONArray("subtitles").objects().map(::language).filter(String::isNotEmpty).distinct()
+        val sound = file.audio.map { listOf(Languages.name(it.language), when (it.channels) { 0 -> ""; 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "" }).filter(String::isNotEmpty).joinToString(" ") }.filter(String::isNotEmpty).distinct()
+        val text = file.subtitles.orEmpty().map { Languages.name(it.language) }.filter(String::isNotEmpty).distinct()
         fun few(l: List<String>) = l.take(3).joinToString(", ") + if (l.size > 3) " and ${l.size - 3} more" else ""
-        return listOf(listOf(size, file.text("hdr")).filter(String::isNotEmpty).joinToString(" "), few(sound), if (text.isEmpty()) "" else "Subtitles: ${few(text)}").filter(String::isNotEmpty).joinToString("   ·   ")
+        return listOf(listOf(size, file.hdr).filter(String::isNotEmpty).joinToString(" "), few(sound), if (text.isEmpty()) "" else "Subtitles: ${few(text)}").filter(String::isNotEmpty).joinToString("   ·   ")
     }
 }

@@ -27,7 +27,12 @@ import android.widget.TextView
 import androidx.leanback.widget.HorizontalGridView
 import androidx.recyclerview.widget.RecyclerView
 import app.plonk.tv.R
-import org.json.JSONObject
+import io.github.mynamearnav.lex.data.Images
+import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.left
+import io.github.mynamearnav.lex.data.length
+import io.github.mynamearnav.lex.data.number
 
 const val SIDE = 48 // dp kept free at the edges, for TVs that cut them off
 
@@ -222,61 +227,50 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
     }
 
     /** @param inShow whether the show's name goes without saying */
-    fun fill(i: JSONObject, inShow: Boolean) {
-        val episode = i.text("kind") == "episode"
-        val code = if (episode) "S${i.optInt("season")} E${i.optInt("episode")}" else ""
-        val data = i.optJSONObject("userData")
-        val length = i.optDouble("duration", 0.0)
-        val at = data?.optDouble("position", 0.0) ?: 0.0
+    fun fill(i: Item, inShow: Boolean) {
         name.text = when {
-            !episode -> i.text("title")
-            inShow -> "${i.optInt("episode")}. ${i.text("title")}"
-            else -> i.text("showTitle").ifEmpty { i.text("title") }
+            !i.isEpisode -> i.title
+            inShow -> "${i.episode}. ${i.title}"
+            else -> i.showTitle.ifEmpty { i.title }
         }
         about.text = when {
-            episode && !inShow -> listOf(code, i.text("title")).filter { it.isNotEmpty() }.joinToString("  ·  ")
-            at > 0 && length > at -> "${minutes(length - at)} left"
-            episode -> if (length > 0) minutes(length) else ""
-            i.optInt("year") > 0 -> i.optInt("year").toString()
+            i.isEpisode && !inShow -> facts(i.number(), i.title)
+            i.progress != null -> i.left()
+            i.isEpisode -> if (i.duration > 0) length(i.duration) else ""
+            i.year > 0 -> i.year.toString()
             else -> ""
         }
-        stand.text = i.text("title")
-        val unseen = i.optInt("unplayedCount")
-        badge.visibility = if (data?.optBoolean("played") == true || unseen > 0) View.VISIBLE else View.GONE
-        badge.text = if (unseen > 0) unseen.toString() else "✓"
-        val progress = if (length > 0) (at / length).toFloat().coerceIn(0f, 1f) else 0f
+        stand.text = i.title
+        badge.visibility = if (i.watched || i.unplayedCount > 0) View.VISIBLE else View.GONE
+        badge.text = if (i.unplayedCount > 0) i.unplayedCount.toString() else "✓"
+        val progress = i.progress ?: 0f
         track.visibility = if (progress > 0) View.VISIBLE else View.GONE
         bar.visibility = track.visibility
         bar.scaleX = progress
         contentDescription = "${name.text}, ${about.text}"
-        Art.show(picture, Art.url(i.getLong("id"), if (wide) "thumb" else "poster", if (wide) 480 else 240, i.optLong("updatedAt")))
+        Art.show(picture, if (wide) Images.wide(i, 480) else Images.poster(i, 240))
     }
 
     fun clear() = Art.show(picture, null)
 }
 
-fun minutes(s: Double): String {
-    val m = maxOf(1, Math.round(s / 60).toInt())
-    return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
-}
-
-class Cards(private val wide: Boolean, private val inShow: Boolean, private val play: (JSONObject) -> Unit, private val hold: (JSONObject) -> Unit, private val open: (JSONObject) -> Unit) : RecyclerView.Adapter<Cards.Holder>() {
+class Cards(private val wide: Boolean, private val inShow: Boolean, private val play: (Item) -> Unit, private val hold: (Item) -> Unit, private val open: (Item) -> Unit) : RecyclerView.Adapter<Cards.Holder>() {
     class Holder(val card: Card) : RecyclerView.ViewHolder(card)
-    var items: List<JSONObject> = emptyList(); private set
+    var items: List<Item> = emptyList(); private set
 
     init { setHasStableIds(true) }
 
     @SuppressLint("NotifyDataSetChanged")
-    fun submit(new: List<JSONObject>) {
+    fun submit(new: List<Item>) {
         val old = items
         // Lex may list a title twice, and a list may not.
-        items = new.distinctBy { it.getLong("id") }
-        if (old.isNotEmpty() && items.size > old.size && old.indices.all { items[it] === old[it] }) notifyItemRangeInserted(old.size, items.size - old.size)
-        else if (old.map { it.toString() } != items.map { it.toString() }) notifyDataSetChanged()
+        items = new.distinctBy { it.id }
+        if (old.isNotEmpty() && items.size > old.size && old.indices.all { items[it] == old[it] }) notifyItemRangeInserted(old.size, items.size - old.size)
+        else if (old != items) notifyDataSetChanged()
     }
 
     override fun getItemCount() = items.size
-    override fun getItemId(p: Int) = items[p].getLong("id")
+    override fun getItemId(p: Int) = items[p].id
     override fun onCreateViewHolder(parent: ViewGroup, type: Int) = Holder(Card(parent.context, wide)).also { h ->
         h.card.setOnClickListener { items.getOrNull(h.bindingAdapterPosition)?.let(open) }
         h.card.setOnLongClickListener { items.getOrNull(h.bindingAdapterPosition)?.let(hold); true }
@@ -288,7 +282,7 @@ class Cards(private val wide: Boolean, private val inShow: Boolean, private val 
                 return@setOnKeyListener true
             }
             if ((key != KeyEvent.KEYCODE_MEDIA_PLAY && key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) || i == null) return@setOnKeyListener false
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) if (i.text("kind") == "show") open(i) else play(i)
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) if (i.isShow) open(i) else play(i)
             true
         }
     }
@@ -297,11 +291,11 @@ class Cards(private val wide: Boolean, private val inShow: Boolean, private val 
 }
 
 /** Brings a row up to date. Focus stays on the same title, also if that moved. */
-fun HorizontalGridView.update(items: List<JSONObject>) {
+fun HorizontalGridView.update(items: List<Item>) {
     val cards = adapter as Cards
-    val held = cards.items.getOrNull(selectedPosition)?.getLong("id")
+    val held = cards.items.getOrNull(selectedPosition)?.id
     cards.submit(items)
-    val at = cards.items.indexOfFirst { it.getLong("id") == held }
+    val at = cards.items.indexOfFirst { it.id == held }
     if (at >= 0 && at != selectedPosition) selectedPosition = at
 }
 
