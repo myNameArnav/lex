@@ -153,7 +153,7 @@ fun Interruptions(playback: Playback, item: Item?, prefs: Preferences, onClose: 
 
 @Composable
 private fun Notice(title: String, text: String?, modifier: Modifier, icon: Int? = null, actions: @Composable () -> Unit) =
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f)).then(modifier), Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .84f)).then(modifier), Alignment.Center) {
         Column(Modifier.padding(horizontal = 32.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center, Alignment.CenterHorizontally) {
             if (icon != null) {
                 Icon(painterResource(icon), null, Modifier.size(28.dp), tint = Color.White.copy(alpha = .8f))
