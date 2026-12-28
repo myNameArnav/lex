@@ -81,7 +81,6 @@ private fun Film(
     LaunchedEffect(playback.item?.id) { controls.shown = true; controls.panel = null }
     // Also when something else paused it, such as a headset or the screen going off.
     LaunchedEffect(playback.playing) { if (!playback.playing && stage == Stage.On && !small && controls.panel == null) controls.shown = true }
-    LaunchedEffect(small) { if (small) { controls.panel = null; controls.shown = false } }
     BackHandler(controls.panel != null) { controls.back() }
     BackHandler(controls.locked) { signs.locked++ }
 
@@ -156,6 +155,17 @@ private fun Film(
             if (far) onClose()
             else scope.launch { pulled.animateTo(0f, fast) }
         }
+    }
+
+    LaunchedEffect(small) {
+        if (!small) return@LaunchedEffect
+        controls.panel = null
+        controls.shown = false
+        // What fingers are doing ends here, as nothing sees them let go.
+        if (signs.fast) gestures.release()
+        gestures.slid()
+        down = 0f
+        pulled.snapTo(0f)
     }
 
     VideoLayer(playback, { if (small) 0f else zoom.value }, moved)

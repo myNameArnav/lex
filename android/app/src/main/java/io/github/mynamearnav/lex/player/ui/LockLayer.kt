@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.ui.common.SecondButton
@@ -23,11 +24,12 @@ import kotlinx.coroutines.delay
 /** While the screen is locked, a touch only shows how to unlock it. */
 @Composable
 fun LockLayer(controls: Controls, signs: Signs) {
+    val context = LocalContext.current
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(controls.locked, signs.locked) {
         shown = controls.locked
         if (!shown) return@LaunchedEffect
-        delay(3000)
+        delay(context.patience() ?: return@LaunchedEffect)
         shown = false
     }
     Box(Modifier.fillMaxSize().safe()) {
