@@ -1,0 +1,41 @@
+package io.github.mynamearnav.lex.ui.common
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.Marks
+import io.github.mynamearnav.lex.data.Preferences
+
+/** What any screen can ask of the app around it. */
+interface AppActions {
+    /**
+     * Opens a title's page.
+     * @param art the [sharedArt] key of the poster that was tapped, which then flies there
+     */
+    fun open(item: Item, art: String? = null)
+    fun openPerson(name: String)
+    fun openCollection(id: Long, name: String)
+    /** The Library tab, at this library. */
+    fun openLibrary(id: Long)
+    fun openSearch()
+    fun openAccount()
+    fun back()
+
+    /** Starts the player. @param from seconds, or null to go on where someone stopped */
+    fun play(item: Item, from: Double? = null, file: Long = 0)
+    /** The sheet with everything that can be done with a title. Long press on a card. */
+    fun options(item: Item)
+
+    /** These show at once, offer Undo, and say so if the server didn't accept them. */
+    fun setPlayed(item: Item, on: Boolean)
+    fun setWatchlist(item: Item, on: Boolean)
+    fun setFavorite(item: Item, on: Boolean)
+    fun forgetProgress(item: Item)
+
+    /** A short message at the bottom. */
+    fun say(message: String, action: String? = null, onAction: () -> Unit = {})
+}
+
+val LocalActions = staticCompositionLocalOf<AppActions> { error("No actions here") }
+val LocalPreferences = staticCompositionLocalOf { Preferences() }
+/** Lay these over items before showing them: marks.on(item, loaded.asked). */
+val LocalMarks = staticCompositionLocalOf { Marks() }
