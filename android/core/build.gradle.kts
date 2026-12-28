@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-// What the phone's and the TV's screens share: talking to Lex, and who is signed in.
+// What the phone's and the TV's screens share: talking to Lex, who is signed in, and playing.
 android {
     namespace = "io.github.mynamearnav.lex.core"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -24,6 +24,12 @@ dependencies {
     api("com.squareup.okhttp3:okhttp:5.5.1")
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    val media3 = "1.11.2"
+    api("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3")
+    implementation("io.github.peerless2012:ass-kt:0.5.1") // styled subtitles
 
     testImplementation("junit:junit:4.13.2")
 }

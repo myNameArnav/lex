@@ -11,7 +11,7 @@ import androidx.media3.exoplayer.text.TextOutput
 
 /** Shows subtitles earlier or later than the file says, by telling only their part of the player another time. */
 @OptIn(UnstableApi::class)
-class ShiftedText(context: Context) : DefaultRenderersFactory(context) {
+open class ShiftedText(context: Context) : DefaultRenderersFactory(context) {
     /** How much later, in milliseconds. The player reads it on its own thread. */
     @Volatile var shift = 0L
 

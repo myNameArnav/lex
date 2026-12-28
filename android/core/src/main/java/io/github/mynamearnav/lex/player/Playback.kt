@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -23,22 +22,18 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.MediaSource
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.data.Chapter
 import io.github.mynamearnav.lex.data.Extra
-import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.Segment
 import io.github.mynamearnav.lex.data.Stream
+import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.data.plainly
-import io.github.mynamearnav.lex.player.text.ShiftedText
 import io.github.mynamearnav.lex.player.text.SubtitleLoader
 import io.github.mynamearnav.lex.player.text.fetchable
-import io.github.mynamearnav.lex.data.isSpoiler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -53,10 +48,11 @@ import kotlin.math.abs
 
 /**
  * Plays a title from Lex: asks how it will be sent, plays that, and tells Lex how far someone got.
- * Lives in [PlaybackService] and only on the main thread. The screen reads its fields and calls it.
+ * The phone and the TV both play with it. It keeps to the main thread; a screen reads its fields and calls it.
  */
 @OptIn(UnstableApi::class)
-class Playback(private val context: Context, private val graph: Graph, val exo: ExoPlayer, shift: ShiftedText, private val reports: Reports, private val scope: CoroutineScope, private val sources: () -> MediaSource.Factory) : Player.Listener {
+class Playback(context: Context, private val graph: Graph, private val host: Host, private val reports: Reports, private val scope: CoroutineScope) : Player.Listener {
+    val exo = host.exo
     var stage by mutableStateOf<Stage>(Stage.Idle)
         private set
     /** What was asked for. Known before anything else, to show its picture and name. */
@@ -85,9 +81,9 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     /** Lex is asked for the same film in another form, while the old one plays on. */
     var changing by mutableStateOf(false)
         private set
-    val upNext get() = auto.upNext
+    val upNext get() = host.pilot.upNext
     /** Asks whether someone is still there, instead of playing on. */
-    val stillThere get() = auto.asks
+    val stillThere get() = host.pilot.asks
     var trickplay by mutableStateOf<Trickplay?>(null)
         private set
     /** kbit/s, or 0 for the original. */
@@ -97,18 +93,14 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     var notice by mutableStateOf<String?>(null)
 
     val sleep = SleepTimer()
-    val tracks = TrackControl(exo, shift, SubtitleLoader(context, graph), scope, ::position)
+    val tracks = TrackControl(exo, host.shift, SubtitleLoader(context, graph), scope, ::position)
     val ready by derivedStateOf { stage == Stage.On || stage == Stage.Ended }
     /** Nothing is on any more, so the screen can go. */
     var onClosed: () -> Unit = {}
-    /** For the media session. */
-    var onItem: () -> Unit = {}
 
     private val planner = Planner(context, graph, reports) { busy ->
         if (busy != null && stage != Stage.On) stage = Stage.Queued(busy) else if (busy == null && stage is Stage.Queued) stage = Stage.Starting
     }
-    private val memory = TrackMemory(context, graph.account)
-    private val auto = Autopilot { prefs }
     private var wishes = Wishes()
     /** What was chosen last. [tracks] only follows once the film is there in a form that has it. */
     private var wantedAudio: Stream? = null
@@ -158,7 +150,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         val file = detail.pick(fileId) ?: return fail("Nothing to play", "Lex has no video for this title that it can read.", false)
         val length = file.duration.takeIf { it > 0 } ?: detail.item.duration
         val start = (from ?: if (extra == null) detail.item.position else 0.0).let { if (length > 0 && it > length - 3) 0.0 else it }
-        wishes = memory.wishes(detail.item, prefs)
+        wishes = host.choices.wishes(detail.item)
         val sound = TrackChoice.audio(file.audio, wishes.audioLang)
         val chapters = file.info?.chapters.orEmpty().filter { length <= 0 || it.start < length }.sortedBy { it.start }
         val moments = Moments(if (extra == null) detail.segments else emptyList(), chapters, length, extra == null && detail.next != null && detail.partAfter(file) == null, prefs.countdown)
@@ -178,7 +170,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         wantedSub = sub
         load(start)
         // Not part of opening, which another choice of sound or quality cancels.
-        scope.launch { graph.api.runCatching { trickplay(file.id) }.onSuccess { if (it.usable && now === fresh) trickplay = Trickplay(graph, scope, file.id, it) } }
+        if (host.previews) scope.launch { graph.api.runCatching { trickplay(file.id) }.onSuccess { if (it.usable && now === fresh) trickplay = Trickplay(graph, scope, file.id, it) } }
     }
 
     private fun load(start: Double) {
@@ -186,9 +178,9 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         val old = exo.currentMediaItem?.takeIf { it.mediaId == n.item.id.toString() }?.mediaMetadata
         // A decoder that is kept can fail to notice that the picture now has another size.
         if (old != null) exo.stop()
-        exo.setMediaSource(sources().createMediaSource(
+        exo.setMediaSource(graph.source().createMediaSource(
             MediaItem.Builder().setMediaId(n.item.id.toString()).setUri(graph.api.url(n.plan.url).toString())
-                .setMimeType(if (n.plan.hls) MimeTypes.APPLICATION_M3U8 else null).setMediaMetadata(old ?: n.metadata(prefs)).build()),
+                .setMimeType(if (n.plan.hls) MimeTypes.APPLICATION_M3U8 else null).setMediaMetadata(old ?: host.metadata(n)).build()),
             (start * 1000).toLong(),
         )
         tracks.prepare(n.file, n.plan, wantedAudio, wantedSub?.takeIf(n.plan::shows))
@@ -196,23 +188,13 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         stage = Stage.On
         reported = SystemClock.elapsedRealtime()
         if (ticking?.isActive != true) ticking = scope.launch { while (isActive) { delay(TICK); tick() } }
-        onItem()
-        if (old == null) scope.launch { artwork(n) }
-    }
-
-    /** Android can't sign in to Lex, so it gets the picture itself. */
-    private suspend fun artwork(n: Now) {
-        val image = if (n.item.isSpoiler(prefs)) Images.safeWide(n.item) else Images.wide(n.item)
-        val bytes = runCatching { graph.http.bytes(graph.api.url(image.path)) }.getOrNull() ?: return
-        val at = exo.currentMediaItem ?: return
-        if (now !== n) return
-        exo.replaceMediaItem(0, at.buildUpon().setMediaMetadata(at.mediaMetadata.buildUpon().setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()).build())
+        host.loaded(n, again = old != null)
     }
 
     // Playing
 
     /** Someone is there. */
-    fun touched() = auto.touched()
+    fun touched() = host.pilot.touched()
 
     fun play() {
         touched()
@@ -260,10 +242,10 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     fun rate(to: Float) { exo.setPlaybackSpeed(to) }
 
     /** What the skip button would skip now, or null. */
-    fun skippable(): Segment? = now?.moments?.takeIf { stage == Stage.On }?.skippable(position() / 1000.0, now?.next == null || auto.declined)
+    fun skippable(): Segment? = now?.moments?.takeIf { stage == Stage.On }?.skippable(position() / 1000.0, now?.next == null || host.pilot.declined)
 
     fun skip(s: Segment) {
-        if (s.kind == "intro") auto.introSkipped()
+        if (s.kind == "intro") host.pilot.introSkipped()
         seek(now?.moments?.after(s) ?: s.end)
     }
 
@@ -277,12 +259,12 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         if (buffering && !network.there) offline = true
         if (buffering && clock - waiting > PATIENCE) doubt(clock)
         if (!playing || buffering || scrubbing) return
-        when (val move = auto.pass(position() / 1000.0, TICK / 1000.0, n.moments, n.next, sleep.atEnd)) {
-            is Autopilot.Move.Jump -> {
+        when (val move = host.pilot.pass(position() / 1000.0, TICK / 1000.0, n.moments, n.next, sleep.atEnd)) {
+            is Pilot.Move.Jump -> {
                 exo.seekTo((move.to * 1000).toLong())
                 notice = move.words
             }
-            Autopilot.Move.Next -> advance()
+            Pilot.Move.Next -> advance()
             null -> Unit
         }
     }
@@ -298,7 +280,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
 
     fun declineNext() {
         touched()
-        auto.decline()
+        host.pilot.decline()
     }
 
     fun next() {
@@ -309,7 +291,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     /** Goes on by itself, unless nobody seems to be watching any more. */
     private fun advance() {
         val next = now?.next ?: return
-        if (!auto.mayGoOn()) return pause()
+        if (!host.pilot.mayGoOn()) return pause()
         if (stage != Stage.Ended) report(ended = true)
         open(next, null, 0, onItsOwn = true)
     }
@@ -331,7 +313,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         when {
             sleep.atEnd -> sleep.off()
             n.extra != null -> close()
-            n.next != null && prefs.autoplayNext && !auto.declined -> advance()
+            n.next != null && host.pilot.goesOn && !host.pilot.declined -> advance()
         }
     }
 
@@ -376,7 +358,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         visible = false
         offline = false
         changing = false
-        auto.startOver(onItsOwn)
+        host.pilot.startOver(onItsOwn)
         trickplay = null
         duration = 0.0
         size = VideoSize.UNKNOWN
@@ -415,7 +397,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     fun hear(s: Stream) {
         touched()
         val n = now ?: return
-        want(wishes.copy(audioLang = s.language))
+        wishes = host.choices.heard(n.item, wishes, s, n.file.audio)
         wantedAudio = s
         if (changing || n.plan.hls || !planner.hears(s)) replan() else tracks.hear(s)
     }
@@ -423,7 +405,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     fun read(s: Stream?) {
         touched()
         val n = now ?: return
-        want(TrackChoice.remember(wishes, s))
+        wishes = host.choices.read(n.item, wishes, s, wantedSub)
         wantedSub = s
         if (changing || n.plan.burnSubs || s != null && !n.plan.shows(s)) replan() else tracks.show(s)
     }
@@ -433,12 +415,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
 
     fun shiftSubtitles(ms: Long) {
         tracks.shift(ms)
-        want(wishes.copy(subOffset = ms))
-    }
-
-    private fun want(w: Wishes) {
-        now?.let { memory.remember(it.item, wishes, w) }
-        wishes = w
+        now?.let { wishes = host.choices.shifted(it.item, wishes, ms) }
     }
 
     fun limit(kbps: Int) {
@@ -579,7 +556,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     private fun another(format: Boolean) {
         val n = now ?: return
         if (planner.another(n.plan)) replan()
-        else fail("Can’t play this", if (format) "This phone can’t play the file, and Lex couldn’t convert it." else "Something went wrong on the way.")
+        else fail("Can’t play this", if (format) "This ${host.device} can’t play the file, and Lex couldn’t convert it." else "Something went wrong on the way.")
     }
 
     // From the player
@@ -634,9 +611,11 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         // Lex counts only time between two reports that say it was playing.
         val at = position() / 1000.0
         val told = n.reported(at)
+        val session = n.plan.sessionId
         // Held back near the end of a part, it would look stuck to Lex.
         reports.progress(exo.progress(n, told, paused = !ended && !exo.playWhenReady || told < at)) {
-            if (now !== n) return@progress
+            // An answer to an earlier session, or to a film that is over, says nothing about this one.
+            if (now !== n || stage != Stage.On || n.plan.sessionId != session) return@progress
             if (it is Refusal && it.code == 410) stopped()
             else if (it is Refusal && it.code == 404 && renewable()) replan(fresh = true)
         }

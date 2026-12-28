@@ -1,9 +1,5 @@
 package io.github.mynamearnav.lex.player
 
-import io.github.mynamearnav.lex.data.shownTitle
-import io.github.mynamearnav.lex.data.number
-import io.github.mynamearnav.lex.data.Preferences
-import androidx.media3.common.MediaMetadata
 import io.github.mynamearnav.lex.data.Languages
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Stream
@@ -72,13 +68,13 @@ object Names {
         else -> "Converted by Lex"
     }
 
-    /** Lex gives its reasons in its own words (internal/stream/decide.go). */
-    fun reason(r: String): String {
+    /** Lex gives its reasons in its own words (internal/stream/decide.go). @param device phone or TV */
+    fun reason(r: String, device: String): String {
         val words = r.split(' ')
         return when {
-            r.startsWith("audio codec") -> "This phone can’t play ${codec(words[2])} sound"
-            r.startsWith("video codec") -> "This phone can’t play ${codec(words[2])} video"
-            r.startsWith("container") -> "This phone can’t read ${words[1].uppercase()} files"
+            r.startsWith("audio codec") -> "This $device can’t play ${codec(words[2])} sound"
+            r.startsWith("video codec") -> "This $device can’t play ${codec(words[2])} video"
+            r.startsWith("container") -> "This $device can’t read ${words[1].uppercase()} files"
             r == "non-default audio track" -> "Another sound than the file’s own was chosen"
             r.startsWith("bitrate") -> "The file needs ${megabits(words[1].toIntOrNull() ?: 0)}, more than the quality allows"
             r.startsWith("burning in") -> "The subtitles are drawn into the picture"
@@ -87,15 +83,4 @@ object Names {
             else -> r.replaceFirstChar { it.uppercase() }
         }
     }
-}
-
-/** What the notification and the lock screen say. */
-fun Now.metadata(prefs: Preferences): MediaMetadata {
-    val (title, below) = when {
-        item.isEpisode -> item.showTitle to "${item.number()} · ${item.shownTitle(prefs)}"
-        extra != null -> extra.shownTitle() to item.title
-        else -> item.title to item.year.takeIf { it > 0 }?.toString()
-    }
-    return MediaMetadata.Builder().setTitle(title).setArtist(below)
-        .setMediaType(if (item.isEpisode) MediaMetadata.MEDIA_TYPE_TV_SHOW else MediaMetadata.MEDIA_TYPE_MOVIE).build()
 }

@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.util.AttributeSet;
 import android.util.Log;
 import android.view.View;
 import io.github.mynamearnav.lex.player.text.StyledText.Font;
@@ -38,6 +39,8 @@ public final class StyledView extends View {
   private float scale = 1;
 
   public StyledView(Context c) { super(c); }
+
+  public StyledView(Context c, AttributeSet a) { super(c, a); }
 
   /** The time to draw for, in milliseconds. */
   public void setClock(LongSupplier c) { clock = c; }

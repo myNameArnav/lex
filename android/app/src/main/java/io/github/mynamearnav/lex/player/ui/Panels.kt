@@ -192,7 +192,7 @@ fun InfoPanel(playback: Playback) {
     val counters = playback.exo.videoDecoderCounters
     val rows = listOf(
         "Sent as" to Names.method(plan),
-        "Why" to plan.reasons.joinToString("\n", transform = Names::reason),
+        "Why" to plan.reasons.joinToString("\n") { Names.reason(it, "phone") },
         "Picture" to listOfNotNull(
             if (plan.videoCopy || !plan.hls) Names.codec(now.file.vcodec) else "${Names.codec(now.file.vcodec)}, sent as H.264",
             if (shown.width > 0) "${shown.width} × ${shown.height}" else null, video?.frameRate?.takeIf { it > 0 }?.let { "%.3f".format(it).trimEnd('0').trimEnd('.', ',') + " fps" }, now.file.hdr.ifEmpty { null },

@@ -22,7 +22,7 @@ class Planner(context: Context, private val graph: Graph, private val reports: R
     fun hears(s: Stream) = s.codec in caps.audio()
 
     /**
-     * Lex can repackage what the phone can't play, or else convert it. Each way gets one try.
+     * Lex can repackage what the device can't play, or else convert it. Each way gets one try.
      * @return whether there is one left
      */
     fun another(failed: Plan): Boolean {
@@ -35,7 +35,7 @@ class Planner(context: Context, private val graph: Graph, private val reports: R
 
     /**
      * Asks how the file will be sent. The player can choose among the tracks of an original, so [sound]
-     * only matters to Lex when it has to repackage the film, or when this phone can't decode it.
+     * only matters to Lex when it has to repackage the film, or when this device can't decode it.
      * @param sub Lex draws it into the picture when nobody else can. Only its answer tells whether that is so
      * @param quality kbit/s, or 0 for the original
      */
@@ -70,7 +70,7 @@ class Planner(context: Context, private val graph: Graph, private val reports: R
             }
             if (answer.wait == null) return answer.plan.also { Log.i(Playback.TAG, "item ${n.item.id}: ${it.method}, hls ${it.hls}, audio ${it.audio}, ${it.reasons}") }
             request = request.copy(session = answer.plan.sessionId)
-            // It is open already, so whoever stops waiting has to end it.
+            // Nothing is open under it yet, but the next request has to come with it.
             n.plan = n.plan.copy(sessionId = request.session)
             onWait(answer.wait.limit)
             do delay(5000) while (!graph.api.slots(request.session).free)

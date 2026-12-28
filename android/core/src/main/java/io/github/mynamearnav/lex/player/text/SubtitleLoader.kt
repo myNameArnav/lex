@@ -7,6 +7,7 @@ import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.player.bytes
 import io.github.mynamearnav.lex.player.fonts
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -50,9 +51,18 @@ class SubtitleLoader(context: Context, private val graph: Graph) {
         }
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun fonts(file: MediaFile): List<StyledText.Font> = runCatching {
-        graph.api.fonts(file.id).map { StyledText.Font(it.substringBefore('?').substringAfterLast('/'), graph.http.bytes(graph.api.url(it))) }
-    }.getOrDefault(emptyList())
+    /** As many as fit in the memory a TV can spare. Without the rest, their lines show in another font. */
+    private suspend fun fonts(file: MediaFile): List<StyledText.Font> {
+        val found = ArrayList<StyledText.Font>()
+        runCatching {
+            for (path in graph.api.fonts(file.id)) {
+                val font = StyledText.Font(path.substringBefore('?').substringAfterLast('/'), graph.http.bytes(graph.api.url(path)))
+                if (found.sumOf { it.data.size } + font.data.size > StyledText.MAX_FONTS) break
+                found += font
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+        return found
+    }
 
     private fun keep(to: File, bytes: ByteArray) {
         runCatching {

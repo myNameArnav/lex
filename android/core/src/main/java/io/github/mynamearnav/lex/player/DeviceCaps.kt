@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** What this phone, and what it is plugged into, can play. In the words Lex plans with. */
+/** What this phone or TV, and what it is plugged into, can play. In the words Lex plans with. */
 @OptIn(UnstableApi::class)
 class DeviceCaps(private val context: Context) {
     private val decoders by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS) }
@@ -41,7 +41,7 @@ class DeviceCaps(private val context: Context) {
         return audioDecoders + PASSED_ON.filterValues(out::supportsEncoding).keys
     }
 
-    /** @param width the picture's: a phone may decode a format, but not in 4K */
+    /** @param width the picture's: a device may decode a format, but not in 4K */
     fun forLex(width: Int = 1920, height: Int = 1080): JsonObject {
         val w = maxOf(width, height).coerceAtLeast(16)
         val h = minOf(width, height).coerceAtLeast(16)

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -49,7 +50,7 @@ fun Preview(t: Double, duration: Double, trickplay: Trickplay?, chapter: String?
         val size = if (ratio > 1) Modifier.size(wide * .6f, wide * .6f * ratio) else Modifier.size(wide, wide * ratio)
         Canvas(size.clip(shape).background(Lex.colors.placeholder).border(1.dp, Color.White.copy(alpha = .3f), shape)) {
             trickplay.sheet(tile.sheet)?.let {
-                drawImage(it, IntOffset(tile.x, tile.y), IntSize(info.width, info.height), dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()), filterQuality = FilterQuality.Medium)
+                drawImage(it.asImageBitmap(), IntOffset(tile.x, tile.y), IntSize(info.width, info.height), dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()), filterQuality = FilterQuality.Medium)
             }
         }
     }

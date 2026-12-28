@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * Whether the phone is on a network. A request that was under way when one went can wait for its
+ * Whether the phone or TV is on a network. A request that was under way when one went can wait for its
  * answer for long, so playback shouldn't find out from that.
  * @param onBack is told when there is one again, or another one
  */

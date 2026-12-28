@@ -32,7 +32,7 @@ class Moments(segments: List<Segment>, chapters: List<Chapter>, private val dura
         return Segment("credits", c.start, if (c.end > c.start) c.end else chapters.getOrNull(i + 1)?.start ?: duration)
     }
 
-    private companion object { val CREDITS = Regex("credit|outro|ending|ed\\b", RegexOption.IGNORE_CASE) }
+    private companion object { val CREDITS = Regex("credit|outro|\\bending|\\bed\\b", RegexOption.IGNORE_CASE) }
 }
 
 /** Runs down while the film plays, and tells once when it is over. */

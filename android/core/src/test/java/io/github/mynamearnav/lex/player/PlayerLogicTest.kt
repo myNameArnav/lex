@@ -53,6 +53,8 @@ class MomentsTest {
         assertEquals(800.0, found.start, 0.0)
         assertEquals(900.0, found.end, 0.0)
         assertNull(Moments(emptyList(), listOf(Chapter(800.0, 900.0, "Wedding night")), 1000.0, false, 10).credits)
+        assertNull(Moments(emptyList(), listOf(Chapter(800.0, 900.0, "United")), 1000.0, false, 10).credits)
+        assertEquals(800.0, Moments(emptyList(), listOf(Chapter(800.0, 900.0, "ED")), 1000.0, false, 10).credits!!.start, 0.0)
     }
 
     @Test fun `the countdown is up once`() {
@@ -86,7 +88,7 @@ class AutopilotTest {
         assertNull(a.pass(900.0, 1.0, moments, next, false))
         assertEquals(5.0, a.upNext!!.left!!, 0.0)
         repeat(4) { assertNull(a.pass(901.0 + it, 1.0, moments, next, false)) }
-        assertEquals(Autopilot.Move.Next, a.pass(905.0, 1.0, moments, next, false))
+        assertEquals(Pilot.Move.Next, a.pass(905.0, 1.0, moments, next, false))
     }
 
     @Test fun `going back or declining takes the offer away`() {
@@ -108,7 +110,7 @@ class AutopilotTest {
 
     @Test fun `skips the intro only once`() {
         val a = Autopilot { prefs("autoSkipIntro" to JsonPrimitive(true)) }
-        assertEquals(40.0, (a.pass(10.0, 1.0, moments, next, false) as Autopilot.Move.Jump).to, 0.0)
+        assertEquals(40.0, (a.pass(10.0, 1.0, moments, next, false) as Pilot.Move.Jump).to, 0.0)
         assertNull(a.pass(10.0, 1.0, moments, next, false))
     }
 

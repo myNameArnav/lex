@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import io.github.mynamearnav.lex.Graph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -18,36 +19,59 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.IOException
 
 /**
  * Plans, progress and stops, one after the other: a late progress report would open a stopped
  * session again. Runs in the app's own scope, so that the last stop gets there after the player is gone.
  */
-class Reports(private val graph: Graph) {
+class Reports(private val scope: CoroutineScope, private val lex: Wire) {
+    /** What is sent, and by whom. */
+    interface Wire {
+        suspend fun plan(request: PlanRequest): PlanAnswer
+        suspend fun progress(body: JsonElement)
+        /** @return what to send it with later, as they may have signed out by then. Null when nobody is signed in */
+        fun stop(session: String, position: Double): (suspend () -> Unit)?
+    }
+
+    constructor(graph: Graph) : this(graph.scope, object : Wire {
+        override suspend fun plan(request: PlanRequest) = graph.api.plan(request)
+        override suspend fun progress(body: JsonElement) = graph.api.progress(body)
+        override fun stop(session: String, position: Double): (suspend () -> Unit)? {
+            val by = graph.account.current.value ?: return null
+            return { if (graph.account.current.value?.signedInAt == by.signedInAt) graph.api.stop(session, position) else graph.plain.stop(by, session, position) }
+        }
+    })
+
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private var beats = 0
 
-    init { graph.scope.launch { for (job in queue) job() } }
+    init { scope.launch { for (job in queue) job() } }
 
     /** If the caller doesn't wait for the answer, its session is closed again. */
     suspend fun plan(request: PlanRequest): PlanAnswer {
         val answer = CompletableDeferred<PlanAnswer>()
         val gone = Job()
-        queue.trySend {
-            if (gone.isCompleted) return@trySend
+        val asked = queue.trySend {
+            if (gone.isCompleted) {
+                // Never asked, so there is no session to wait for.
+                answer.cancel()
+                return@trySend
+            }
             runCatching {
                 coroutineScope {
                     // The answer names the session to close, so it is worth a moment, but the next title waits behind this.
                     val late = launch { gone.join(); delay(GRACE); this@coroutineScope.cancel() }
-                    graph.api.plan(request).also { late.cancel() }
+                    lex.plan(request).also { late.cancel() }
                 }
             }.onSuccess(answer::complete).onFailure(answer::completeExceptionally)
         }
+        if (asked.isFailure) throw IOException("the player is gone")
         try {
             return answer.await()
         } catch (e: CancellationException) {
             gone.complete()
-            if (request.session.isEmpty()) graph.scope.launch { runCatching { answer.await() }.onSuccess { stop(it.plan.sessionId, 0.0) } }
+            if (request.session.isEmpty()) scope.launch { runCatching { answer.await() }.onSuccess { stop(it.plan.sessionId, 0.0) } }
             throw e
         }
     }
@@ -57,16 +81,15 @@ class Reports(private val graph: Graph) {
         if (beats > 1) return
         beats++
         queue.trySend {
-            runCatching { withTimeout(8000) { graph.api.progress(body) } }.onFailure(failed)
+            runCatching { withTimeout(8000) { lex.progress(body) } }.onFailure(failed)
             beats--
         }
     }
 
     fun stop(session: String, position: Double, then: () -> Unit = {}) {
-        // They may have signed out by the time it is sent.
-        val by = graph.account.current.value ?: return
+        val send = lex.stop(session, position) ?: return
         queue.trySend {
-            runCatching { withTimeout(8000) { if (graph.account.current.value?.signedInAt == by.signedInAt) graph.api.stop(session, position) else graph.plain.stop(by, session, position) } }
+            runCatching { withTimeout(8000) { send() } }
             then()
         }
     }

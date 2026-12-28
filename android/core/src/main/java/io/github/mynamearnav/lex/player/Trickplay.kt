@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import io.github.mynamearnav.lex.Graph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -32,12 +30,12 @@ data class TrickplayInfo(val interval: Double = 0.0, val width: Int = 0, val hei
 /** Loads the sheets as someone gets near them. */
 class Trickplay(private val graph: Graph, private val scope: CoroutineScope, private val file: Long, val info: TrickplayInfo) {
     // A sheet takes about 5 MB.
-    private val sheets = LruCache<Int, ImageBitmap>(3)
+    private val sheets = LruCache<Int, Bitmap>(3)
     private val loading = HashSet<Int>()
     /** Read by whoever draws, to draw again once a sheet is there. */
     private val arrived = mutableIntStateOf(0)
 
-    fun sheet(n: Int): ImageBitmap? {
+    fun sheet(n: Int): Bitmap? {
         arrived.intValue
         return sheets[n]
     }
@@ -48,7 +46,7 @@ class Trickplay(private val graph: Graph, private val scope: CoroutineScope, pri
             try {
                 val bytes = graph.http.bytes(graph.api.url("/api/files/$file/trickplay/$n.jpg", "v" to info.version))
                 val sheet = withContext(Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })?.asImageBitmap()
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
                 }
                 if (sheet != null) {
                     sheets.put(n, sheet)

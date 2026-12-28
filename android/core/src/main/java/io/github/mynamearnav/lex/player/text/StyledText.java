@@ -28,12 +28,15 @@ import androidx.media3.extractor.text.SubtitleTranscodingExtractorOutput;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 
 /**
  * Reads styled (ASS and SSA) subtitles for {@link StyledView}. Media3 keeps only their basic looks.
@@ -54,7 +57,11 @@ public final class StyledText implements SubtitleParser.Factory, ExtractorsFacto
   private static final Map<Integer, WeakReference<Script>> scripts = new ConcurrentHashMap<>();
   private static final AtomicInteger last = new AtomicInteger();
   private static final char MARK = '\u0001';
-  private static final int MAX_FONTS = 24 << 20;
+  /** In bytes, for one film. */
+  static final int MAX_FONTS = 24 << 20;
+  private static final Pattern TAGS = Pattern.compile("\\{[^}]*\\}"), DRAWING = Pattern.compile("\\{[^}]*\\\\p[1-9]"),
+      /** At the top, or at a place of its own. */
+      PLACED = Pattern.compile("\\{[^}]*\\\\(an[7-9]|pos|move)");
 
   private final SubtitleParser.Factory others = new DefaultSubtitleParserFactory();
   private final DefaultExtractorsFactory extractors = new DefaultExtractorsFactory();
@@ -78,6 +85,30 @@ public final class StyledText implements SubtitleParser.Factory, ExtractorsFacto
     WeakReference<Script> r = scripts.get(Integer.parseInt(p[0]));
     Script s = r == null ? null : r.get();
     return new Line(s, Long.parseLong(p[1]), Long.parseLong(p[2]), p[3]);
+  }
+
+  /** What lines say without their styles: what is spoken, and what is written in the picture. */
+  public record Words(String spoken, String written) { }
+
+  public static Words words(List<Line> lines) {
+    // Effects are often the same words several times over.
+    Set<String> spoken = new LinkedHashSet<>(), written = new LinkedHashSet<>();
+    for (Line l : lines) {
+      String[] p = l.text.split(",", 9);
+      if (p.length < 9 || DRAWING.matcher(p[8]).find()) continue;
+      String s = TAGS.matcher(p[8]).replaceAll("").replace("\\N", "\n").replace("\\n", " ").replace("\\h", "\u00a0").trim();
+      if (!s.isEmpty()) (PLACED.matcher(p[8]).find() ? written : spoken).add(s);
+    }
+    return new Words(String.join("\n", spoken), String.join("\n", written));
+  }
+
+  /** The lines without their styles. What is written in the picture goes to the top, clear of what is spoken. */
+  public static List<Cue> plain(List<Line> lines) {
+    Words w = words(lines);
+    List<Cue> all = new ArrayList<>();
+    if (!w.spoken.isEmpty()) all.add(new Cue.Builder().setText(w.spoken).build());
+    if (!w.written.isEmpty()) all.add(new Cue.Builder().setText(w.written).setLine(0.05f, Cue.LINE_TYPE_FRACTION).setLineAnchor(Cue.ANCHOR_TYPE_START).build());
+    return all;
   }
 
   private int register(Script s) {

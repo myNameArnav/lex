@@ -58,13 +58,9 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.10.2")
 
     val media3 = "1.11.2"
-    implementation("androidx.media3:media3-exoplayer:$media3")
-    implementation("androidx.media3:media3-exoplayer-hls:$media3")
-    implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-ui-compose:$media3")
-    implementation("io.github.peerless2012:ass-kt:0.5.1") // styled subtitles
 
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")

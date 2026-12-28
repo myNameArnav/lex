@@ -9,30 +9,37 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.datasource.HttpDataSource
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import io.github.mynamearnav.lex.data.Images
+import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.number
+import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.player.text.ShiftedText
-import io.github.mynamearnav.lex.player.text.StyledText
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Keeps the player, so that playback doesn't depend on a screen, and tells Android about it: the
  * notification, the lock screen, headset buttons. The player's screen binds to it and uses [Playback] directly.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaSessionService(), Host {
+    override lateinit var exo: ExoPlayer
+        private set
+    override val shift by lazy { ShiftedText(this).apply { setEnableDecoderFallback(true) } }
+    override val device = "phone"
+    override val choices by lazy { TrackMemory(this, graph.account) { graph.preferences.current.value } }
+    override val pilot = Autopilot { graph.preferences.current.value }
+    override val previews = true
     private val scope = MainScope()
     private lateinit var playback: Playback
     private lateinit var session: MediaSession
@@ -42,10 +49,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val shift = ShiftedText(this).apply { setEnableDecoderFallback(true) }
         // Media3 would buffer up to 130 MB, which is more than some phones let an app have.
         val room = minOf(getSystemService(ActivityManager::class.java).memoryClass / 3 * 1024 * 1024, DefaultLoadControl.DEFAULT_VIDEO_BUFFER_SIZE)
-        val exo = ExoPlayer.Builder(this)
+        exo = ExoPlayer.Builder(this)
             .setRenderersFactory(shift)
             // What was just seen is kept, so that skipping back is instant.
             .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(room).setBackBuffer(15_000, true).build())
@@ -54,20 +60,39 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         reports = Reports(graph)
-        val data = OkHttpDataSource.Factory(graph.http)
-        playback = Playback(this, graph, exo, shift, reports, scope) {
-            // One for each film, as it keeps the styles and fonts of its subtitles.
-            val styled = StyledText()
-            DefaultMediaSourceFactory(data, styled).setSubtitleParserFactory(styled).setLoadErrorHandlingPolicy(Refused)
-        }
+        playback = Playback(this, graph, this, reports, scope)
         val screen = PendingIntent.getActivity(this, 0, Intent(this, PlayerActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, Remote(exo, playback)).setSessionActivity(screen).build()
-        playback.onItem = { session.setMediaButtonPreferences(buttons()) }
         addSession(session)
         graph.ending = {
             playback.close()
             reports.sent()
         }
+    }
+
+    override fun metadata(now: Now): MediaMetadata = now.run {
+        val prefs = graph.preferences.current.value
+        val (title, below) = when {
+            item.isEpisode -> item.showTitle to "${item.number()} · ${item.shownTitle(prefs)}"
+            extra != null -> extra!!.shownTitle() to item.title
+            else -> item.title to item.year.takeIf { it > 0 }?.toString()
+        }
+        MediaMetadata.Builder().setTitle(title).setArtist(below)
+            .setMediaType(if (item.isEpisode) MediaMetadata.MEDIA_TYPE_TV_SHOW else MediaMetadata.MEDIA_TYPE_MOVIE).build()
+    }
+
+    override fun loaded(now: Now, again: Boolean) {
+        session.setMediaButtonPreferences(buttons())
+        if (!again) scope.launch { artwork(now) }
+    }
+
+    /** Android can't sign in to Lex, so it gets the picture itself. */
+    private suspend fun artwork(n: Now) {
+        val image = if (n.item.isSpoiler(graph.preferences.current.value)) Images.safeWide(n.item) else Images.wide(n.item)
+        val bytes = runCatching { graph.http.bytes(graph.api.url(image.path)) }.getOrNull() ?: return
+        val at = exo.currentMediaItem ?: return
+        if (playback.now !== n) return
+        exo.replaceMediaItem(0, at.buildUpon().setMediaMetadata(at.mediaMetadata.buildUpon().setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()).build())
     }
 
     private fun buttons(): List<CommandButton> {
@@ -135,11 +160,4 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val LOCAL = "io.github.mynamearnav.lex.PLAYER"
     }
-}
-
-/** Asking again doesn't help when Lex refuses. A new plan may, so the player should say so at once. */
-@OptIn(UnstableApi::class)
-private object Refused : DefaultLoadErrorHandlingPolicy() {
-    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-        if ((info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode in 400..499) C.TIME_UNSET else super.getRetryDelayMsFor(info)
 }
