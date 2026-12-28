@@ -46,7 +46,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.ui.common.IconAction
 import io.github.mynamearnav.lex.ui.common.PageInsets
 import io.github.mynamearnav.lex.ui.common.Side
@@ -74,7 +74,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, showTitle: () -> Boolean = {
 
 /** A section. Its rows are apart by a fine line, and the section by space. */
 @Composable
-fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(top = 28.dp)) {
+fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(top = 32.dp)) {
     Text(title, Modifier.padding(horizontal = Side).padding(bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
     content()
 }
@@ -91,7 +91,7 @@ private fun Labels(label: String, detail: String?, modifier: Modifier, color: Co
 /** Opens or does something. [value] is what is chosen now. */
 @Composable
 fun ValueRow(label: String, value: String? = null, enabled: Boolean = true, opens: Boolean = false, color: Color = MaterialTheme.colorScheme.onSurface, end: @Composable () -> Unit = {}, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = Side, vertical = 10.dp).alpha(if (enabled) 1f else .45f), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = Side, vertical = 12.dp).alpha(if (enabled) 1f else .45f), verticalAlignment = Alignment.CenterVertically) {
         Labels(label, value, Modifier.weight(1f), color)
         end()
         if (opens) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.padding(start = 12.dp).size(20.dp), tint = Lex.colors.faint)
@@ -99,7 +99,7 @@ fun ValueRow(label: String, value: String? = null, enabled: Boolean = true, open
 
 /** Something to know, and nothing to do. */
 @Composable
-fun FactRow(label: String, value: String) = Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = 60.dp).padding(horizontal = Side, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+fun FactRow(label: String, value: String) = Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = 60.dp).padding(horizontal = Side, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
     Labels(label, value, Modifier.weight(1f))
 }
 
@@ -111,7 +111,7 @@ fun SwitchRow(label: String, on: Boolean, detail: String? = null, onChange: (Boo
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) {
             haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
             onChange(it)
-        }.heightIn(min = 60.dp).padding(horizontal = Side, vertical = 10.dp),
+        }.heightIn(min = 60.dp).padding(horizontal = Side, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Labels(label, detail, Modifier.weight(1f).padding(end = 16.dp))

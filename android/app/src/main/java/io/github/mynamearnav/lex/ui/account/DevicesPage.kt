@@ -68,9 +68,9 @@ fun DevicesPage(onBack: () -> Unit) {
             }
             state.error != null -> Problem(state.error!!, model.devices::retry)
             rememberSlow() -> repeat(3) {
-                Column(Modifier.heightIn(min = 72.dp).padding(horizontal = Side, vertical = 14.dp)) {
-                    Placeholder(Modifier.width(170.dp).heightIn(min = 18.dp))
-                    Placeholder(Modifier.padding(top = 8.dp).width(220.dp).heightIn(min = 14.dp))
+                Column(Modifier.heightIn(min = 72.dp).padding(horizontal = Side, vertical = 12.dp)) {
+                    Placeholder(Modifier.width(170.dp).heightIn(min = 20.dp))
+                    Placeholder(Modifier.padding(top = 8.dp).width(220.dp).heightIn(min = 16.dp))
                 }
             }
         }
@@ -83,7 +83,7 @@ fun DevicesPage(onBack: () -> Unit) {
 @Composable
 private fun DeviceRow(device: Device, onSignOut: () -> Unit) {
     val name = if (device.current) "This phone" else device.client.ifEmpty { "Unknown device" }
-    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = Side, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = Side, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
             Text(name, style = MaterialTheme.typography.titleMedium)
             val used = if (device.current) null else lastUsed(device.lastSeen * 1000)

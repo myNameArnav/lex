@@ -30,7 +30,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Server
 import io.github.mynamearnav.lex.ui.common.IconAction
 import io.github.mynamearnav.lex.ui.nav.back

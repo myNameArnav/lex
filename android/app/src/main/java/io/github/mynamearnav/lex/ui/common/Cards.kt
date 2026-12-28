@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.ui.common
 
+import io.github.mynamearnav.lex.ui.theme.OnArt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -54,7 +55,7 @@ import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.network.HttpException
 import coil3.request.ImageRequest
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.LexImage
@@ -80,7 +81,7 @@ fun Artwork(image: LexImage?, name: String, modifier: Modifier = Modifier, shape
     var tries by remember(image) { mutableIntStateOf(0) }
     Box(modifier.clip(shape).background(Lex.colors.placeholder)) {
         if (state != Picture.Fine) Text(
-            name, Modifier.align(Alignment.Center).padding(10.dp),
+            name, Modifier.align(Alignment.Center).padding(12.dp),
             style = style, color = Lex.colors.faint, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
         )
         if (state != Picture.None) key(tries) {
@@ -118,15 +119,14 @@ fun BoxScope.ProgressLine(progress: Float) = Box(Modifier.align(Alignment.Bottom
 /** Watched, or how many episodes are left. */
 @Composable
 fun BoxScope.Badge(item: Item) {
-    val quiet = Color(0xD90C0D10)
     if (item.watched) Icon(
         painterResource(R.drawable.ic_check), null,
-        Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).background(quiet, CircleShape).padding(4.dp), tint = Color(0xFFE9EBF0),
+        Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).background(OnArt.shade, CircleShape).padding(4.dp), tint = OnArt.ink,
     )
     else if (!item.isPlayable && item.unplayedCount > 0) Text(
         "${item.unplayedCount}",
-        Modifier.align(Alignment.TopEnd).padding(6.dp).background(quiet, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
-        style = MaterialTheme.typography.labelSmall, color = Color(0xFFE9EBF0),
+        Modifier.align(Alignment.TopEnd).padding(8.dp).background(OnArt.shade, CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelSmall, color = OnArt.ink,
     )
 }
 
@@ -223,13 +223,13 @@ fun CardPlaceholder(modifier: Modifier = Modifier, ratio: Float = 2f / 3) = Colu
 @Composable
 fun PlaceholderLine(style: TextStyle, width: Float) = Box(contentAlignment = Alignment.CenterStart) {
     Text(" ", style = style)
-    Placeholder(Modifier.fillMaxWidth(width).height(10.dp), MaterialTheme.shapes.extraSmall)
+    Placeholder(Modifier.fillMaxWidth(width).height(12.dp), MaterialTheme.shapes.extraSmall)
 }
 
 /** Says that a tap plays. */
 @Composable
-fun PlayMark(modifier: Modifier = Modifier) = Box(modifier.size(40.dp).background(Color(0xB30C0D10), CircleShape), Alignment.Center) {
-    Icon(painterResource(R.drawable.ic_play_fill), null, Modifier.size(18.dp), tint = Color.White)
+fun PlayMark(modifier: Modifier = Modifier) = Box(modifier.size(40.dp).background(OnArt.shade, CircleShape), Alignment.Center) {
+    Icon(painterResource(R.drawable.ic_play_fill), null, Modifier.size(20.dp), tint = Color.White)
 }
 
 @Composable

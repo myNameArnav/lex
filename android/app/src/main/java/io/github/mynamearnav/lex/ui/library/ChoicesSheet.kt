@@ -35,7 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.hasBigText
 import io.github.mynamearnav.lex.ui.common.isWide
@@ -91,7 +91,7 @@ private fun <T> Options(all: List<T>, chosen: T, name: (T) -> String, onChoose: 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(name(option), Modifier.weight(1f, false), color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-                    if (here) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    if (here) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }

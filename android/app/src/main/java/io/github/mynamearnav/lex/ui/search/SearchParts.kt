@@ -40,7 +40,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.SearchPerson
@@ -117,11 +117,11 @@ private fun EpisodeRow(item: Item, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(if (item.isSpoiler(prefs)) Images.safeWide(item, 480) else Images.wide(item, 480), "", Modifier.width(128.dp).aspectRatio(16f / 9)) { item.progress?.let { ProgressLine(it) } }
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(facts(item.showTitle, item.number()), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (item.watched) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (item.watched) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = 12.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -129,7 +129,7 @@ private fun EpisodeRow(item: Item, onClick: () -> Unit) {
 fun RecentSearch(q: String, onClick: () -> Unit, onForget: () -> Unit, modifier: Modifier = Modifier) =
     Row(modifier.fillMaxWidth().clickable(onClickLabel = "Search", onClick = onClick).padding(start = Side, end = 4.dp + endInset()).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_history), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(q, Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(q, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconAction(R.drawable.ic_x, "Remove $q", onForget, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
@@ -142,7 +142,7 @@ fun genreColumns() = when {
 
 @Composable
 fun GenreRow(genres: List<String>, columns: Int, onOpen: (String) -> Unit, modifier: Modifier = Modifier) =
-    Row(modifier.fillMaxWidth().padding(start = Side, end = Side + endInset(), bottom = 10.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+    Row(modifier.fillMaxWidth().padding(start = Side, end = Side + endInset(), bottom = 12.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
         for (genre in genres) Box(
             Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = "Show titles") { onOpen(genre) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
             Alignment.CenterStart,

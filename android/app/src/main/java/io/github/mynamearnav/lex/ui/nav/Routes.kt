@@ -1,7 +1,7 @@
 package io.github.mynamearnav.lex.ui.nav
 
 import androidx.annotation.DrawableRes
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import kotlinx.serialization.Serializable
 
 @Serializable object HomeRoute

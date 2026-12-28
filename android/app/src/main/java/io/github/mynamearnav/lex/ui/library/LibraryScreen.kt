@@ -35,7 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.ui.common.ALL_LIBRARIES
 import io.github.mynamearnav.lex.ui.common.CardPlaceholder
 import io.github.mynamearnav.lex.ui.common.LocalMarks
@@ -137,7 +137,7 @@ private fun ChoicesRow(titles: Titles, choice: Choice, count: Int, onOpen: () ->
         onOpen, Modifier.offset(x = 12.dp).semantics { contentDescription = "Sort and filter. Now ${choice.sort.label}" },
         colors = ButtonDefaults.textButtonColors(contentColor = if (choice.filtered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface),
     ) {
-        Icon(painterResource(R.drawable.ic_sliders_horizontal), null, Modifier.size(18.dp))
+        Icon(painterResource(R.drawable.ic_sliders_horizontal), null, Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(choice.sort.label, maxLines = 1)
     }

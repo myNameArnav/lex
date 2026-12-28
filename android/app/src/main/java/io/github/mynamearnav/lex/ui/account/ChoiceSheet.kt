@@ -54,7 +54,7 @@ fun <T> ChoiceSheet(title: String, choices: List<Choice<T>>, chosen: T, onDismis
                         scope.launch { sheet.hide() }.invokeOnCompletion {
                             if (it == null) { onDismiss(); if (choice.value != chosen) onPick(choice.value) }
                         }
-                    }.heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                    }.heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(choice.value == picked, null)

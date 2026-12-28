@@ -62,7 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.ui.nav.LocalTabTaps
 import io.github.mynamearnav.lex.ui.nav.Tab
@@ -156,7 +156,7 @@ fun TroubleStrip(trouble: Throwable?, onRetry: () -> Unit, below: Dp) {
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = Side, end = 4.dp + endInset(), bottom = below).heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_wifi_off), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(painterResource(R.drawable.ic_wifi_off), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text, Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         TextButton(onRetry) { Text("Try again") }
     }

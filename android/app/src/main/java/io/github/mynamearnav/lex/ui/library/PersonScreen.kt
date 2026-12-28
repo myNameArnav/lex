@@ -22,7 +22,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.mynamearnav.lex.Graph
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.PersonImage
 import io.github.mynamearnav.lex.ui.common.Artwork
@@ -49,7 +49,7 @@ fun PersonScreen(name: String) {
     NamedPage(person?.name?.ifEmpty { null } ?: name, grid, vm.loader, state, titles = person?.items?.size, header = { shown ->
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             PersonPicture(if (person == null) null else person.image, if (person == null) "" else shown, Modifier.size(128.dp), MaterialTheme.typography.displaySmall)
-            Text(shown, Modifier.padding(top = 14.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Text(shown, Modifier.padding(top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
             Count(person?.items?.size)
         }
     }) {

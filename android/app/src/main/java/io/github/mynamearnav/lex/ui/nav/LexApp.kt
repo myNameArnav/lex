@@ -205,7 +205,7 @@ private fun SignedInApp(graph: Graph) {
             Row {
                 if (rail) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     for (t in Tab.entries) NavigationRailItem(
-                        t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
+                        t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(24.dp)) }, label = { Text(t.label) },
                         colors = NavigationRailItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     )
                 }
@@ -216,7 +216,7 @@ private fun SignedInApp(graph: Graph) {
                     }
                     if (!rail) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                         for (t in Tab.entries) NavigationBarItem(
-                            t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
+                            t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(24.dp)) }, label = { Text(t.label) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                         )
                     }

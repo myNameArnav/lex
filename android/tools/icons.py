@@ -9,7 +9,7 @@ import re, sys, pathlib
 import xml.etree.ElementTree as ET
 
 src = pathlib.Path(sys.argv[1])
-out = pathlib.Path(__file__).parent.parent / "app/src/main/res/drawable"
+out = pathlib.Path(__file__).parent.parent / "core/src/main/res/drawable"
 
 def n(v): return f"{float(v):g}"
 

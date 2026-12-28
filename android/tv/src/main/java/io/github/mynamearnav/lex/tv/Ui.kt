@@ -27,6 +27,7 @@ import android.widget.TextView
 import androidx.leanback.widget.HorizontalGridView
 import androidx.recyclerview.widget.RecyclerView
 import app.plonk.tv.R
+import io.github.mynamearnav.lex.core.R as Icons
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.facts
@@ -34,14 +35,18 @@ import io.github.mynamearnav.lex.data.left
 import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.data.number
 
+// Distances are in steps of 4, see docs/design.md. These three have names, as every screen has them.
 const val SIDE = 48 // dp kept free at the edges, for TVs that cut them off
+const val TOP = 24
+const val GAP = 12 // between things side by side
 
 fun Context.dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
 fun Context.title(s: String, size: Float = 28f) = TextView(this, null, 0, R.style.Title).apply { text = s; textSize = size }
 fun Context.body(s: String, size: Float = 16f) = TextView(this, null, 0, R.style.Body).apply { text = s; textSize = size }
 
-fun Context.button(s: String, icon: Int = 0, click: (View) -> Unit) = TextView(this, null, 0, R.style.Button).apply {
+/** @param look R.style.MainButton for the one thing to do on a page, Pick for one of several, Row for a line in a card */
+fun Context.button(s: String, icon: Int = 0, look: Int = R.style.Button, click: (View) -> Unit) = TextView(this, null, 0, look).apply {
     text = s
     if (icon != 0) setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
     setOnClickListener(click)
@@ -133,15 +138,16 @@ class Field(c: Context) : EditText(c) {
 
 fun Context.field(hint: String, secret: Boolean, action: Int, address: Boolean = false, done: () -> Unit) = Field(this).apply {
     this.hint = hint
-    textSize = 18f
+    textSize = 16f
+    minimumHeight = dp(48)
     setTextColor(context.getColor(R.color.text))
     setHintTextColor(context.getColor(R.color.quiet))
     typeface = resources.getFont(R.font.fredoka_medium)
     inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else if (address) InputType.TYPE_TEXT_VARIATION_URI else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     if (secret) typeface = resources.getFont(R.font.fredoka_medium)
     imeOptions = action or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-    setPadding(dp(18), dp(11), dp(18), dp(11))
-    fun box(on: Boolean) = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(28, 31, 38)); setStroke(dp(2), context.getColor(if (on) R.color.brand else R.color.control)) }
+    setPadding(dp(16), dp(8), dp(16), dp(8))
+    fun box(on: Boolean) = GradientDrawable().apply { cornerRadius = resources.getDimension(R.dimen.corner); setColor(context.getColor(R.color.field)); setStroke(dp(2), context.getColor(if (on) R.color.brand else R.color.control)) }
     background = box(false)
     setOnFocusChangeListener { _, on -> background = box(on) }
     setOnEditorActionListener { v, a, e ->
@@ -180,44 +186,56 @@ class Shelves(c: Context) : ScrollView(c) {
     }
 }
 
-/** A picture with rounded corners and, in focus, a ring. */
+/** A picture with rounded corners. */
 private fun Context.art() = FrameLayout(this).apply {
     outlineProvider = object : ViewOutlineProvider() {
-        override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(10).toFloat())
+        override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, resources.getDimension(R.dimen.corner))
     }
     clipToOutline = true
-    setBackgroundColor(Color.rgb(28, 31, 38))
+    setBackgroundColor(getColor(R.color.placeholder))
 }
+
+/** Six posters and the space between them fill the width of the screen. */
+const val POSTER = 124
+const val BETWEEN = 24
 
 class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
     private val frame = c.art()
     private val picture = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    private val stand = c.title("", 15f).apply { gravity = Gravity.CENTER; setPadding(c.dp(10), 0, c.dp(10), 0); maxLines = 4 }
-    private val badge = c.title("", 12f).apply { setTextColor(c.getColor(R.color.tv_ground)); gravity = Gravity.CENTER; setPadding(c.dp(7), c.dp(2), c.dp(7), c.dp(2)); background = GradientDrawable().apply { cornerRadius = c.dp(9).toFloat(); setColor(c.getColor(R.color.brand)) } }
-    private fun pill(color: Int) = GradientDrawable().apply { cornerRadius = context.dp(2).toFloat(); setColor(color) }
-    private val track = View(c).apply { background = pill(Color.argb(170, 60, 62, 68)) }
-    private val bar = View(c).apply { background = pill(c.getColor(R.color.brand)); pivotX = 0f }
+    private val stand = c.title("", 14f).apply { gravity = Gravity.CENTER; setPadding(c.dp(12), 0, c.dp(12), 0); maxLines = 4 }
+    private fun round() = GradientDrawable().apply { cornerRadius = context.dp(12).toFloat(); setColor(context.getColor(R.color.shade)) } // design: half its height, so round
+    /** How many episodes are left. */
+    private val badge = c.title("", 12f).apply { gravity = Gravity.CENTER; minWidth = c.dp(24); setPadding(c.dp(8), 0, c.dp(8), 0); background = round() }
+    private val seen = ImageView(c).apply { setImageResource(Icons.drawable.ic_check); setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(4)); background = round(); imageTintList = c.getColorStateList(R.color.text) }
+    private val track = View(c).apply { setBackgroundColor(c.getColor(R.color.track)) }
+    private val bar = View(c).apply { setBackgroundColor(c.getColor(R.color.brand)); pivotX = 0f }
+    // Around the picture and not on it, where it would cover how far someone got.
+    private val ring = View(c).apply { background = GradientDrawable().apply { cornerRadius = c.resources.getDimension(R.dimen.corner) + c.dp(4); setStroke(c.dp(3), c.getColor(R.color.text)) }; alpha = 0f }
     private val name = c.title("", 14f).apply { isSingleLine = true; marqueeRepeatLimit = -1; ellipsize = TextUtils.TruncateAt.END; alpha = 0.85f }
-    private val about = c.body("", 13f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    private val about = c.body("", 14f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
 
     init {
         orientation = VERTICAL
         isFocusable = true
         isClickable = true
         clipChildren = false
-        val w = c.dp(if (wide) 244 else 128)
-        val h = c.dp(if (wide) 137 else 192)
+        val w = c.dp(if (wide) 240 else POSTER)
+        val h = c.dp(if (wide) 135 else POSTER * 3 / 2)
         frame.addView(stand, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(picture, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        frame.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, c.dp(7), c.dp(7), 0) })
-        frame.addView(track, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM).apply { setMargins(c.dp(9), 0, c.dp(9), c.dp(9)) })
-        frame.addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM).apply { setMargins(c.dp(9), 0, c.dp(9), c.dp(9)) })
-        addView(frame, LayoutParams(w, h))
+        frame.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, c.dp(24), Gravity.TOP or Gravity.END).apply { setMargins(0, c.dp(8), c.dp(8), 0) })
+        frame.addView(seen, FrameLayout.LayoutParams(c.dp(24), c.dp(24), Gravity.TOP or Gravity.END).apply { setMargins(0, c.dp(8), c.dp(8), 0) })
+        frame.addView(track, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM))
+        frame.addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, c.dp(4), Gravity.BOTTOM))
+        addView(FrameLayout(c).apply {
+            clipChildren = false
+            addView(frame, FrameLayout.LayoutParams(w, h))
+            addView(ring, FrameLayout.LayoutParams(w + 2 * c.dp(4), h + 2 * c.dp(4)).apply { setMargins(-c.dp(4), -c.dp(4), -c.dp(4), -c.dp(4)) })
+        }, LayoutParams(w, h))
         addView(name, LayoutParams(w, WRAP_CONTENT).apply { topMargin = c.dp(8) })
         addView(about, LayoutParams(w, WRAP_CONTENT))
-        val ring = GradientDrawable().apply { cornerRadius = c.dp(10).toFloat(); setStroke(c.dp(3), c.getColor(R.color.text)) }
         setOnFocusChangeListener { _, on ->
-            frame.foreground = if (on) ring else null
+            ring.animate().alpha(if (on) 1f else 0f).setDuration(130)
             name.alpha = if (on) 1f else 0.85f
             // A title that doesn't fit moves past.
             name.ellipsize = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
@@ -241,13 +259,14 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
             else -> ""
         }
         stand.text = i.title
-        badge.visibility = if (i.watched || i.unplayedCount > 0) View.VISIBLE else View.GONE
-        badge.text = if (i.unplayedCount > 0) i.unplayedCount.toString() else "✓"
+        seen.visibility = if (i.watched) View.VISIBLE else View.GONE
+        badge.visibility = if (!i.watched && i.unplayedCount > 0) View.VISIBLE else View.GONE
+        badge.text = i.unplayedCount.toString()
         val progress = i.progress ?: 0f
         track.visibility = if (progress > 0) View.VISIBLE else View.GONE
         bar.visibility = track.visibility
         bar.scaleX = progress
-        contentDescription = "${name.text}, ${about.text}"
+        contentDescription = listOf(name.text, about.text, if (i.watched) "Watched" else "").filter { it.isNotEmpty() }.joinToString(", ")
         Art.show(picture, if (wide) Images.wide(i, 480) else Images.poster(i, 240))
     }
 
@@ -303,10 +322,13 @@ fun HorizontalGridView.update(items: List<Item>) {
 fun Context.strip(cards: Cards) = HorizontalGridView(this).apply {
     setNumRows(1)
     setRowHeight(WRAP_CONTENT)
-    setItemSpacing(dp(18))
-    setPadding(dp(SIDE), dp(12), dp(SIDE), dp(12))
+    setItemSpacing(dp(BETWEEN))
+    setPadding(dp(SIDE), dp(8), dp(SIDE), dp(8))
     clipToPadding = false
     clipChildren = false
     itemAnimator = null
     adapter = cards
 }
+
+/** Says aloud what an icon shows, where Android can. */
+fun View.stateDescription(s: String) { if (android.os.Build.VERSION.SDK_INT >= 30) stateDescription = s }

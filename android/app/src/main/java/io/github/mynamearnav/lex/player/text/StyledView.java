@@ -122,7 +122,7 @@ public final class StyledView extends View {
     for (AssTex t : images) {
       if (t.getBitmap() == null) continue;
       int rgba = t.getColor();
-      paint.setColor(Color.argb(255 - (rgba & 255), rgba >>> 24, rgba >> 16 & 255, rgba >> 8 & 255));
+      paint.setColor(Color.argb(255 - (rgba & 255), rgba >>> 24, rgba >> 16 & 255, rgba >> 8 & 255)); // design: what the subtitles ask for
       c.drawBitmap(t.getBitmap(), t.getX(), t.getY(), paint);
     }
   }

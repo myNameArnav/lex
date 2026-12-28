@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.player.ui
 
+import io.github.mynamearnav.lex.ui.theme.OnArt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -47,7 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.Preferences
@@ -74,7 +75,7 @@ fun Offers(playback: Playback, controls: Controls, prefs: Preferences, modifier:
     val free = controls.panel == null && controls.scrub == null && !controls.locked && playback.stage == Stage.On && !playback.stillThere
     // Above the seek bar also while that is hidden.
     val bar = with(LocalDensity.current) { controls.height.toDp() }
-    val place = Modifier.align(Alignment.BottomEnd).padding(start = 26.dp, end = 26.dp, bottom = bar + 12.dp)
+    val place = Modifier.align(Alignment.BottomEnd).padding(start = 24.dp, end = 24.dp, bottom = bar + 12.dp)
     val enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 6 }
 
     var segment by remember { mutableStateOf(Segment()) }
@@ -82,7 +83,7 @@ fun Offers(playback: Playback, controls: Controls, prefs: Preferences, modifier:
     AnimatedVisibility(free && skippable != null && playback.upNext == null, place, enter, fadeOut(tween(160))) {
         Button(
             { playback.skip(segment) }, Modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium,
-            colors = ButtonDefaults.buttonColors(Color(0xFFE9EBF0), Color(0xFF0C0D10)),
+            colors = ButtonDefaults.buttonColors(OnArt.ink, OnArt.ground),
         ) { Text(if (segment.kind == "intro") "Skip intro" else "Skip credits") }
     }
 
@@ -96,12 +97,12 @@ fun Offers(playback: Playback, controls: Controls, prefs: Preferences, modifier:
 @Composable
 private fun NextCard(offer: UpNext, narrow: Boolean, prefs: Preferences, onPlay: () -> Unit, onCancel: () -> Unit) =
     Row(
-        Modifier.widthIn(max = if (narrow) 236.dp else 420.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large).padding(12.dp),
+        Modifier.widthIn(max = if (narrow) 236.dp else 420.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.extraLarge).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val next = offer.item
         AnimatedVisibility(!narrow, enter = fadeIn(tween(160)) + expandHorizontally(tween(200)), exit = fadeOut(tween(100)) + shrinkHorizontally(tween(200))) {
-            Artwork(if (next.isSpoiler(prefs)) Images.safeWide(next, 480) else Images.wide(next, 480), next.number(), Modifier.padding(end = 14.dp).width(148.dp).aspectRatio(16 / 9f), MaterialTheme.shapes.small)
+            Artwork(if (next.isSpoiler(prefs)) Images.safeWide(next, 480) else Images.wide(next, 480), next.number(), Modifier.padding(end = 12.dp).width(148.dp).aspectRatio(16 / 9f), MaterialTheme.shapes.medium)
         }
         Column(Modifier.weight(1f, fill = false)) {
             // Read out once, and not with every second.
@@ -160,7 +161,7 @@ private fun Notice(title: String, text: String?, modifier: Modifier, icon: Int? 
                 Spacer(Modifier.height(12.dp))
             }
             Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center)
-            if (text != null) Text(text, Modifier.padding(top = 6.dp).widthIn(max = 420.dp), style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center)
+            if (text != null) Text(text, Modifier.padding(top = 4.dp).widthIn(max = 420.dp), style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center)
             FlowRow(Modifier.padding(top = 20.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) { actions() }
         }
     }

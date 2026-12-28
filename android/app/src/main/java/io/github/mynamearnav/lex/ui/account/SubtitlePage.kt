@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.ui.account
 
+import io.github.mynamearnav.lex.ui.theme.OnArt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -101,7 +102,7 @@ fun SubtitlePage(onBack: () -> Unit) {
 }
 
 @Composable
-private fun Swatch(color: String) = Box(Modifier.size(22.dp).clip(CircleShape).background(subtitleColor(color)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+private fun Swatch(color: String) = Box(Modifier.size(24.dp).clip(CircleShape).background(subtitleColor(color)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,7 +123,7 @@ private fun Preview(prefs: Preferences, width: Dp = PageWidth) {
     val picture by produceState<LexImage?>(null) { value = (repository.savedHome() ?: runCatching { repository.home() }.getOrNull())?.rows?.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.isMovie } }?.let { Images.backdrop(it, 960) } }
     BoxWithConstraints(
         Modifier.widthIn(max = width).windowInsetsPadding(PageInsets.only(WindowInsetsSides.End)).padding(horizontal = Side).padding(top = 4.dp)
-            .fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium).background(Color(0xFF15171C)).clearAndSetSemantics { contentDescription = "Preview" },
+            .fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium).background(OnArt.ground).clearAndSetSemantics { contentDescription = "Preview" },
         Alignment.BottomCenter,
     ) {
         AsyncImage(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

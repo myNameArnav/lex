@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.player.Names
@@ -63,7 +63,7 @@ fun TracksPanel(playback: Playback, controls: Controls) {
     if (tracks.failed) Text("Couldn’t load these subtitles.", Modifier.padding(horizontal = Side, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     if (readable.isEmpty()) return
     HorizontalDivider(Modifier.padding(horizontal = Side, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = Side, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = Side, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Timing", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Stepper(Names.timing(tracks.offset), "Subtitles earlier", "Subtitles later", { playback.shiftSubtitles(tracks.offset - 100) }, { playback.shiftSubtitles(tracks.offset + 100) })
     }
@@ -202,7 +202,7 @@ fun InfoPanel(playback: Playback) {
         "Loaded ahead" to "${(playback.exo.totalBufferedDuration / 1000)} seconds",
         "Dropped frames" to counters?.let { "${it.droppedBufferCount} of ${it.renderedOutputBufferCount + it.droppedBufferCount}" }.orEmpty(),
     )
-    for ((name, value) in rows) if (value.isNotEmpty()) Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = Side, vertical = 7.dp), Arrangement.spacedBy(16.dp)) {
+    for ((name, value) in rows) if (value.isNotEmpty()) Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = Side, vertical = 8.dp), Arrangement.spacedBy(16.dp)) {
         Text(name, Modifier.weight(.38f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, Modifier.weight(.62f), style = MaterialTheme.typography.bodyMedium.tabular)
     }

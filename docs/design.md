@@ -41,6 +41,18 @@ People open Lex to watch something. Make the next action easy to find and keep i
 - Keep warnings and required constraints in view. Move optional explanations to help. Remove instructions that simply narrate the button.
 - Use existing theme colors and motion durations. Start spacing at multiples of four pixels. Avoid glows, decorative gradients, success bounces and blanket transitions.
 
+## The Android apps
+
+The phone and the TV follow the same few measures, so that a thing looks and is called the same on both. `android/tools/check-design.py` runs in CI and says where something else is used.
+
+- **Distances** are steps of 4 dp: 4 between lines that belong together, 8 between an icon and its word, 12 between things side by side, 16 or 24 between groups, 32 between sections. The free edge is 16 on a phone, and 48 at the sides and 24 at the top on a TV, on every page.
+- **Corners** are 12 for anything to look at or press, and 24 for the sheets and cards that hold those. With 12 of padding, inner and outer corners run along with each other. 8 is for small pictures, and a full round for marks on artwork.
+- **Icons** are Lucide, in `android/core/src/main/res/drawable`, added with `android/tools/icons.py`. Never type a character such as a tick or a star as an icon: many TVs draw it as an emoji. In a list of actions every row has an icon, so that the words line up.
+- **Amber** is for the one thing to do on a page, for how far someone got, and for what is chosen or on. White is focus on a TV, and nothing else.
+- **What something does shows before anyone tries it.** A tick means chosen, a switch means on or off, a chevron means there is more behind it. One of several is filled and the others are plain. Don't dim what can be chosen: dim means it can't be.
+- **Something that lies over a page** is a card, with the page still visible behind it.
+- **Words** are the phone's: Start over, Mark as watched, Only unwatched, 7.5/10.
+
 ## Interaction review before merge
 
 - Try mouse, keyboard and touch. Aim for 44 CSS pixels on touch. Check adjacent targets for overlap and preserve a visible, unclipped focus ring.

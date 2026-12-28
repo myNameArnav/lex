@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.player.ui
 
+import io.github.mynamearnav.lex.ui.theme.LexSheetCorner
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -54,7 +55,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.player.Playback
 import io.github.mynamearnav.lex.player.Turn
@@ -82,7 +83,7 @@ fun PanelLayer(playback: Playback, controls: Controls, prefs: Preferences, turne
         Surface(
             (if (wide) Modifier.fillMaxHeight().widthIn(max = 380.dp).fillMaxWidth() else Modifier.fillMaxWidth().widthIn(max = 560.dp).heightIn(max = this@BoxWithConstraints.maxHeight * .7f))
                 .onSizeChanged { controls.beside = if (wide) it.width else 0 }.offset { IntOffset(0, down.roundToInt()) }.semantics { paneTitle = last.title },
-            RoundedCornerShape(topStart = 20.dp, topEnd = if (wide) 0.dp else 20.dp, bottomStart = if (wide) 20.dp else 0.dp), MaterialTheme.colorScheme.surfaceContainerLow,
+            RoundedCornerShape(topStart = LexSheetCorner, topEnd = if (wide) 0.dp else LexSheetCorner, bottomStart = if (wide) LexSheetCorner else 0.dp), MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(if (wide) Modifier.safe(WindowInsetsSides.End + WindowInsetsSides.Vertical) else Modifier.safe(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)) {
                 Row(
@@ -120,7 +121,7 @@ private fun ColumnScope.Contents(panel: Panel, playback: Playback, controls: Con
 /** One of several to choose from. Rows keep room for the tick, so that choosing moves nothing. */
 @Composable
 fun Choice(name: String, detail: String?, chosen: Boolean, onChoose: () -> Unit) = Row(
-    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onChoose).heightIn(min = 52.dp).padding(horizontal = Side, vertical = 6.dp),
+    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onChoose).heightIn(min = 56.dp).padding(horizontal = Side, vertical = 8.dp),
     Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
 ) {
     val ink = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -128,19 +129,19 @@ fun Choice(name: String, detail: String?, chosen: Boolean, onChoose: () -> Unit)
         Text(name, style = MaterialTheme.typography.titleMedium, color = ink)
         if (!detail.isNullOrEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Box(Modifier.size(22.dp)) { if (chosen) Icon(painterResource(R.drawable.ic_check), null, Modifier.fillMaxSize(), tint = ink) }
+    Box(Modifier.size(24.dp)) { if (chosen) Icon(painterResource(R.drawable.ic_check), null, Modifier.fillMaxSize(), tint = ink) }
 }
 
 /** Leads to another list, and says what is chosen there. */
 @Composable
 fun Way(@DrawableRes icon: Int, name: String, value: String?, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = Side, vertical = 6.dp),
+    Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = Side, vertical = 8.dp),
     Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
 ) {
-    Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
     if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-fun Heading(text: String) = Text(text, Modifier.padding(start = Side, end = Side, top = 14.dp, bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Heading(text: String) = Text(text, Modifier.padding(start = Side, end = Side, top = 16.dp, bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

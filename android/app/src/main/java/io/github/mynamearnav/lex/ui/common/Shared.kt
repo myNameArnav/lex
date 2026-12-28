@@ -2,6 +2,7 @@
 
 package io.github.mynamearnav.lex.ui.common
 
+import io.github.mynamearnav.lex.ui.theme.LexCorner
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -32,7 +33,7 @@ val LocalPageScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
  * a card's key names its shelf too: "home/continue/412".
  */
 @Composable
-fun Modifier.sharedArt(key: String?, corner: Dp = 10.dp): Modifier {
+fun Modifier.sharedArt(key: String?, corner: Dp = LexCorner): Modifier {
     val shared = LocalSharedScope.current
     val page = LocalPageScope.current
     if (key == null || shared == null || page == null) return this

@@ -53,6 +53,6 @@ fun Preview(t: Double, duration: Double, trickplay: Trickplay?, chapter: String?
             }
         }
     }
-    Text(clock(t), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium.tabular, color = Color.White)
+    Text(clock(t), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium.tabular, color = Color.White)
     if (chapter != null) Text(chapter, Modifier.widthIn(max = 220.dp), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }

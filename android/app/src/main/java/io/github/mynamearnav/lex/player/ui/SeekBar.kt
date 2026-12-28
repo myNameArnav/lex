@@ -110,7 +110,7 @@ fun SeekBar(
     }
 }
 
-private val THUMB = 10.dp
+private val THUMB = 8.dp
 
 /** Draws within a rounded line that has small gaps where chapters begin. */
 private fun DrawScope.track(start: Float, long: Float, thick: Float, cuts: List<Float>, draw: DrawScope.() -> Unit) {

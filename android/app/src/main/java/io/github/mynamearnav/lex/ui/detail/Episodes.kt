@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.plainly
@@ -158,7 +158,7 @@ private fun SeasonHead(e: Episodes, modifier: Modifier) = Column(modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(e.open.seasonName(), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            Icon(painterResource(R.drawable.ic_chevron_down), "Choose a season", Modifier.padding(start = 6.dp).size(22.dp))
+            Icon(painterResource(R.drawable.ic_chevron_down), "Choose a season", Modifier.padding(start = 4.dp).size(24.dp))
         }
         e.seasons.size > 1 -> PrimaryScrollableTabRow(at, containerColor = Color.Transparent, edgePadding = 0.dp, divider = {}, minTabWidth = 0.dp) {
             e.seasons.forEachIndexed { i, s ->
@@ -188,7 +188,7 @@ private fun SeasonHead(e: Episodes, modifier: Modifier) = Column(modifier) {
 private fun SeasonMenu(e: Episodes) = Box {
     var open by remember { mutableStateOf(false) }
     IconAction(R.drawable.ic_ellipsis_vertical, "Options for ${e.open.seasonName()}", { open = true }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         @Composable
         fun entry(text: String, on: Boolean) = DropdownMenuItem({ Text(text, style = MaterialTheme.typography.titleSmall) }, { open = false; e.mark(e.open, on) })
         if (e.open.unplayedCount > 0) entry("Mark season as watched", true)
@@ -213,7 +213,7 @@ private fun EpisodeRow(item: Item, next: Boolean, modifier: Modifier) {
     Column(
         modifier.fillMaxWidth().card(source, "Open", { actions.open(item, "title/${item.showId}/${item.id}") }, { actions.options(item) })
             .semantics(mergeDescendants = true) { customActions = listOf(CustomAccessibilityAction("Play") { actions.play(item); true }) }
-            .padding(horizontal = Side, vertical = 10.dp),
+            .padding(horizontal = Side, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Artwork(
@@ -226,7 +226,7 @@ private fun EpisodeRow(item: Item, next: Boolean, modifier: Modifier) {
                     item.progress?.let { ProgressLine(it) }
                 }
             }
-            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text(if (hidden) name else "${item.episode}. $name", style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val rest = facts(item.left() ?: item.duration.takeIf { it > 0 }?.let(::length), if (item.watched) "Watched" else null)
                 Text(buildAnnotatedString {
@@ -255,7 +255,7 @@ private fun Story(text: String) {
 
 @Composable
 private fun MissingRow(episode: GuideEpisode, modifier: Modifier) = Row(
-    modifier.fillMaxWidth().padding(horizontal = Side, vertical = 10.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+    modifier.fillMaxWidth().padding(horizontal = Side, vertical = 12.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
 ) {
     val today = remember { LocalDate.now() }
     val faint = Lex.colors.faint
@@ -267,12 +267,12 @@ private fun MissingRow(episode: GuideEpisode, modifier: Modifier) = Row(
 }
 
 @Composable
-private fun WaitingRow() = Column(Modifier.fillMaxWidth().padding(horizontal = Side, vertical = 10.dp).alpha(if (rememberSlow()) 1f else 0f)) {
+private fun WaitingRow() = Column(Modifier.fillMaxWidth().padding(horizontal = Side, vertical = 12.dp).alpha(if (rememberSlow()) 1f else 0f)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Placeholder(Modifier.width(StillWidth).aspectRatio(16f / 9))
-        Column(Modifier.padding(start = 14.dp)) {
-            Placeholder(Modifier.width(140.dp).height(14.dp), MaterialTheme.shapes.extraSmall)
-            Placeholder(Modifier.padding(top = 10.dp).width(70.dp).height(12.dp), MaterialTheme.shapes.extraSmall)
+        Column(Modifier.padding(start = 12.dp)) {
+            Placeholder(Modifier.width(140.dp).height(16.dp), MaterialTheme.shapes.extraSmall)
+            Placeholder(Modifier.padding(top = 8.dp).width(70.dp).height(12.dp), MaterialTheme.shapes.extraSmall)
         }
     }
     Spacer(Modifier.height(48.dp))

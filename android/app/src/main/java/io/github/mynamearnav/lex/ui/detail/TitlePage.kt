@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.ui.detail
 
+import io.github.mynamearnav.lex.ui.theme.OnArt
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,7 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.LocalActivity
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Detail
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.MediaFile
@@ -93,7 +94,7 @@ fun TitleBar(page: TitlePage, solid: () -> Boolean, named: () -> Boolean, overAr
 
     @Composable
     fun button(icon: Int, label: String, onClick: () -> Unit) = Box(contentAlignment = Alignment.Center) {
-        if (overArt) Box(Modifier.size(40.dp).graphicsLayer { alpha = 1 - cover }.background(Color(0x990C0D10), CircleShape))
+        if (overArt) Box(Modifier.size(40.dp).graphicsLayer { alpha = 1 - cover }.background(OnArt.shade, CircleShape))
         IconAction(icon, label, onClick, Modifier.size(48.dp), tint)
     }
     Row(

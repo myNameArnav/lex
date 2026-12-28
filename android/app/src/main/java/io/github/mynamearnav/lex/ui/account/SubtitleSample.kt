@@ -38,7 +38,7 @@ fun SubtitleSample(text: String, prefs: Preferences, size: TextUnit, modifier: M
             else -> null
         },
     )
-    val box = if (prefs.subBg) Modifier.background(subtitleColor(prefs.subBgColor).copy(alpha = prefs.subBgOpacity.toFloat().coerceIn(0f, 1f)), RoundedCornerShape(4.dp)) else Modifier
+    val box = if (prefs.subBg) Modifier.background(subtitleColor(prefs.subBgColor).copy(alpha = prefs.subBgOpacity.toFloat().coerceIn(0f, 1f)), RoundedCornerShape(4.dp)) else Modifier // design: as the player draws it
     Box(modifier.then(box).padding(horizontal = 8.dp, vertical = 2.dp)) {
         if (edge == "outline") BasicText(text, style = style.copy(color = edgeColor, drawStyle = Stroke(em * .13f, join = StrokeJoin.Round)))
         BasicText(text, style = style)

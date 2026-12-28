@@ -43,7 +43,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.player.Playback
 import io.github.mynamearnav.lex.player.SkipCounter
 import io.github.mynamearnav.lex.player.Stage
@@ -96,7 +96,7 @@ fun SignLayer(signs: Signs, playback: Playback, controls: Controls) = Box(Modifi
     }
     val skip = signs.skip ?: 0
     Appears(skipping, Modifier.align(if (skip < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxWidth(.36f)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(painterResource(if (skip < 0) R.drawable.ic_rotate_ccw else R.drawable.ic_rotate_cw), null, Modifier.size(32.dp), tint = Color.White)
             Label("${kotlin.math.abs(skip)} seconds")
         }
@@ -116,7 +116,7 @@ fun SignLayer(signs: Signs, playback: Playback, controls: Controls) = Box(Modifi
     if (text != null) last = text
     Appears(text != null && !(controls.shown && playback.stage == Stage.On && signs.fast), Modifier.align(Alignment.TopCenter).padding(top = if (controls.shown) 68.dp else 20.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (signs.fast) Icon(painterResource(R.drawable.ic_fast_forward), null, Modifier.size(18.dp), tint = Color.White)
+            if (signs.fast) Icon(painterResource(R.drawable.ic_fast_forward), null, Modifier.size(20.dp), tint = Color.White)
             Label(last)
         }
     }
@@ -129,7 +129,7 @@ fun SignLayer(signs: Signs, playback: Playback, controls: Controls) = Box(Modifi
             Box(Modifier.width(4.dp).height(132.dp).clip(CircleShape).background(Color.White.copy(alpha = .3f)), Alignment.BottomCenter) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(level.second).background(Color.White))
             }
-            Icon(painterResource(if (level.first == Level.Volume && level.second == 0f) R.drawable.ic_volume_x else level.first.icon), null, Modifier.size(22.dp), tint = Color.White)
+            Icon(painterResource(if (level.first == Level.Volume && level.second == 0f) R.drawable.ic_volume_x else level.first.icon), null, Modifier.size(24.dp), tint = Color.White)
         }
     }
 

@@ -383,7 +383,7 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
     ImageView art = findViewById(R.id.art), backdrop = findViewById(R.id.backdrop);
     if (m != artFor) {
       int space = getResources().getDimensionPixelSize(R.dimen.art_space);
-      art.setImageResource(R.drawable.music);
+      art.setImageResource(io.github.mynamearnav.lex.core.R.drawable.ic_music);
       art.setImageTintList(ColorStateList.valueOf(getColor(R.color.tv_ground)));
       art.setScaleType(ImageView.ScaleType.FIT_CENTER);
       art.setPadding(space, space, space, space);
@@ -932,7 +932,7 @@ public class PlayerActivity extends Activity implements Playback.Screen, Player.
   private void toggle() {
     if (shown.getPlayWhenReady()) shown.pause();
     else playback.play();
-    flash(shown.getPlayWhenReady() ? R.drawable.play : R.drawable.pause);
+    flash(shown.getPlayWhenReady() ? io.github.mynamearnav.lex.core.R.drawable.ic_play_fill : io.github.mynamearnav.lex.core.R.drawable.ic_pause_fill);
     showPanel();
   }
 

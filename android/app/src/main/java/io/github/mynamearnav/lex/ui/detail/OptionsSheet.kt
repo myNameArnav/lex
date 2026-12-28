@@ -42,7 +42,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.ui.common.Artwork
@@ -69,7 +69,7 @@ fun OptionsSheet(item: Item, here: Boolean = false, file: Long = 0, onDismiss: (
 
     Sheet(onDismiss) { close ->
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(if (item.updatedAt > 0) Images.poster(item) else null, "", Modifier.width(48.dp).aspectRatio(2f / 3), MaterialTheme.shapes.extraSmall)
+            Artwork(if (item.updatedAt > 0) Images.poster(item) else null, "", Modifier.width(48.dp).aspectRatio(2f / 3), MaterialTheme.shapes.small)
             Column(Modifier.padding(start = 16.dp)) {
                 Text(if (item.isSeason) item.showTitle.ifEmpty { item.seasonName() } else item.cardTitle(prefs), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val detail = if (item.isSeason) item.seasonName() else item.cardDetail(prefs)
@@ -118,9 +118,9 @@ private fun Sheet(onDismiss: () -> Unit, scrolls: Boolean = true, content: @Comp
 
 @Composable
 private fun SheetRow(icon: Int, text: String, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(text, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.titleMedium)
 }
 
@@ -139,7 +139,7 @@ fun <T> ChoiceSheet(title: String, all: List<T>, chosen: T, key: (T) -> Any, nam
                     Text(name(one), style = MaterialTheme.typography.titleMedium)
                     Text(detail(one), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = Side).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = Side).size(24.dp), tint = MaterialTheme.colorScheme.primary)
             }
         }
         item { Spacer(Modifier.height(12.dp)) }

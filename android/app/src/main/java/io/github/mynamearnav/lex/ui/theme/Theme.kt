@@ -99,13 +99,27 @@ private val Type = Typography(
     labelSmall = plain(11f, 14, FontWeight.Medium),
 )
 
+/** The corner of anything to look at or press: artwork, buttons, fields. */
+val LexCorner = 12.dp
+val LexCornerShape = RoundedCornerShape(LexCorner)
+/** Of what holds those: sheets, panels and cards. With 12 of padding, the corners inside run along with it. */
+val LexSheetCorner = 24.dp
+
 private val Corners = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(10.dp), // artwork
-    large = RoundedCornerShape(14.dp),
-    extraLarge = RoundedCornerShape(24.dp), // sheets
+    extraSmall = RoundedCornerShape(4.dp), // lines of text to come
+    small = RoundedCornerShape(8.dp),      // small pictures, and what lights up under a finger
+    medium = LexCornerShape,
+    large = LexCornerShape,
+    extraLarge = RoundedCornerShape(LexSheetCorner),
 )
+
+/** On top of artwork and films, which are dark or bright whatever the theme is. */
+object OnArt {
+    val ink = Color(0xFFE9EBF0)
+    val ground = Color(0xFF0C0D10)
+    /** Behind an icon or a number on a picture. */
+    val shade = ground.copy(alpha = .8f)
+}
 
 @Composable
 fun LexTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {

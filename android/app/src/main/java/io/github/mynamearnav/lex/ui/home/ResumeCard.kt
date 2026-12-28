@@ -33,7 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.ui.common.Artwork
@@ -74,7 +74,7 @@ private fun Resume(item: Item) {
     ResumeLayout(
         Modifier.pressable(source).card(source, "Play", { actions.play(item) }, { actions.options(item) }).semantics(mergeDescendants = true) {},
         artwork = { modifier ->
-            Artwork(if (spoiler) Images.safeWide(item, 1280) else Images.wide(item, 1280), title, modifier, MaterialTheme.shapes.large) { Going(item) }
+            Artwork(if (spoiler) Images.safeWide(item, 1280) else Images.wide(item, 1280), title, modifier, MaterialTheme.shapes.medium) { Going(item) }
         },
         text = {
             Column(Modifier.weight(1f)) {
@@ -96,7 +96,7 @@ private fun ResumeLayout(modifier: Modifier, artwork: @Composable (Modifier) -> 
         text()
     } else Column(modifier.then(around)) {
         artwork(Modifier.fillMaxWidth().aspectRatio(16f / 9))
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { text() }
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { text() }
     }
 }
 
@@ -115,7 +115,7 @@ private fun BoxScope.Going(item: Item) {
 }
 
 @Composable
-fun ResumePlaceholder() = ResumeLayout(Modifier, { Placeholder(it, MaterialTheme.shapes.large) }) {
+fun ResumePlaceholder() = ResumeLayout(Modifier, { Placeholder(it, MaterialTheme.shapes.medium) }) {
     Column(Modifier.weight(1f)) {
         PlaceholderLine(MaterialTheme.typography.titleLarge, .5f)
         Spacer(Modifier.height(2.dp))

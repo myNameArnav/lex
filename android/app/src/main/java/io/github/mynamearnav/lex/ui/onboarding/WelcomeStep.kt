@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R as Icons
 import io.github.mynamearnav.lex.data.LocalNetwork
 import io.github.mynamearnav.lex.data.Server
 import io.github.mynamearnav.lex.data.ServerAddress
@@ -146,7 +147,7 @@ private fun LookingLine(nearby: Nearby, onAgain: () -> Unit) = Row(Modifier.fill
         Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Box(Modifier.heightIn(min = 48.dp), Alignment.CenterEnd) {
-        if (nearby.looking && !nearby.offline) CircularProgressIndicator(Modifier.padding(end = 14.dp).size(18.dp), color = Lex.colors.faint, strokeWidth = 2.dp)
+        if (nearby.looking && !nearby.offline) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(20.dp), color = Lex.colors.faint, strokeWidth = 2.dp)
         else if (!nearby.offline) TextButton(onAgain) { Text("Look again") }
     }
 }
@@ -160,7 +161,7 @@ private fun ServerRow(server: Server, noBrowser: Boolean, onClick: () -> Unit) =
                 Text(server.name, style = MaterialTheme.typography.titleLarge)
                 Text(ServerAddress.short(server.url) + if (!server.isNew) "" else if (noBrowser) "\nNew. Set it up in a browser on another device." else "\nNew. Set it up in a browser first.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(painterResource(if (server.isNew) R.drawable.ic_external_link else R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = Lex.colors.faint)
+            Icon(painterResource(if (server.isNew) Icons.drawable.ic_external_link else Icons.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = Lex.colors.faint)
         }
     }
 }

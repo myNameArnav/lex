@@ -1,11 +1,11 @@
 package io.github.mynamearnav.lex.ui.onboarding
 
+import io.github.mynamearnav.lex.ui.theme.LexCornerShape
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -36,11 +36,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.ui.common.IconAction
 import kotlinx.coroutines.flow.collectLatest
 
-private val FieldShape = RoundedCornerShape(12.dp)
+private val FieldShape = LexCornerShape
 /** Nobody dictates an address or a password. Keyboards that know this leave their microphone out. */
 private val NoMicrophone = PlatformImeOptions("nm,com.google.android.inputmethod.latin.noMicrophoneKey")
 

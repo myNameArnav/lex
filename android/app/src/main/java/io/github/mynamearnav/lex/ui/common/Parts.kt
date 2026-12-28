@@ -1,5 +1,7 @@
 package io.github.mynamearnav.lex.ui.common
 
+import io.github.mynamearnav.lex.ui.theme.LexCornerShape
+import io.github.mynamearnav.lex.core.R
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,30 +57,30 @@ val Side = 16.dp
 
 @Composable
 fun IconAction(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSurface, enabled: Boolean = true) =
-    IconButton(onClick, modifier, enabled) { Icon(painterResource(icon), label, Modifier.size(22.dp), tint = if (enabled) tint else tint.copy(alpha = .38f)) }
+    IconButton(onClick, modifier, enabled) { Icon(painterResource(icon), label, Modifier.size(24.dp), tint = if (enabled) tint else tint.copy(alpha = .38f)) }
 
-private val ButtonShape = RoundedCornerShape(12.dp)
+private val ButtonShape = LexCornerShape
 
 /** The one thing to do on a page. */
 @Composable
 fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, enabled: Boolean = true, busy: Boolean = false) = Button(
-    onClick = { if (!busy) onClick() }, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = ButtonShape,
-    colors = ButtonDefaults.buttonColors(Lex.colors.brand, Lex.colors.onBrand), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+    onClick = { if (!busy) onClick() }, modifier = modifier.heightIn(min = 48.dp), enabled = enabled, shape = ButtonShape,
+    colors = ButtonDefaults.buttonColors(Lex.colors.brand, Lex.colors.onBrand), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
 ) {
     if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Lex.colors.onBrand, strokeWidth = 2.dp)
     else if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp))
-    if (busy || icon != null) Spacer(Modifier.width(10.dp))
+    if (busy || icon != null) Spacer(Modifier.width(8.dp))
     Text(text)
 }
 
 @Composable
 fun SecondButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, enabled: Boolean = true) = Button(
-    onClick, modifier.heightIn(min = 50.dp), enabled, ButtonShape,
-    ButtonDefaults.buttonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+    onClick, modifier.heightIn(min = 48.dp), enabled, ButtonShape,
+    ButtonDefaults.buttonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
 ) {
     if (icon != null) {
         Icon(painterResource(icon), null, Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
     }
     Text(text)
 }
@@ -98,14 +99,14 @@ fun Message(@DrawableRes icon: Int, title: String, text: String?, modifier: Modi
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(painterResource(icon), null, Modifier.size(32.dp), tint = Lex.colors.faint)
         Text(title, Modifier.padding(top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        if (text != null) Text(text, Modifier.padding(top = 6.dp).widthIn(max = 360.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (text != null) Text(text, Modifier.padding(top = 4.dp).widthIn(max = 360.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (action != null) SecondButton(action, onAction, Modifier.padding(top = 20.dp))
     }
 
 /** A page that couldn't load. */
 @Composable
 fun Problem(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modifier) =
-    Message(io.github.mynamearnav.lex.R.drawable.ic_wifi_off, "Couldn’t load this", error.plainly(), modifier, "Try again", onRetry)
+    Message(R.drawable.ic_wifi_off, "Couldn’t load this", error.plainly(), modifier, "Try again", onRetry)
 
 /** Keeps quick answers from flashing a placeholder: true once [millis] have passed. */
 @Composable

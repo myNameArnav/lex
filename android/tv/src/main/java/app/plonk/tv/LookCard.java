@@ -59,7 +59,8 @@ final class LookCard {
 
   private void name(View row, Look.Part p) {
     TextView value = row.findViewById(R.id.look_value);
-    value.setText(p == null ? "" : activity.getString(R.string.look_value, look.name(p)));
+    value.setText(p == null ? "" : look.name(p));
+    if (p != null) value.setCompoundDrawablesRelativeWithIntrinsicBounds(io.github.mynamearnav.lex.core.R.drawable.ic_chevron_left, 0, io.github.mynamearnav.lex.core.R.drawable.ic_chevron_right, 0);
     if (p != null) row.setContentDescription(activity.getString(R.string.track_button, activity.getString(p.title), look.name(p)));
   }
 

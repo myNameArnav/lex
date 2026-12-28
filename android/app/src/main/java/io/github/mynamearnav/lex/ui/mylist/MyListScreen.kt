@@ -17,7 +17,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.mynamearnav.lex.Graph
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.ui.common.CardPlaceholder
 import io.github.mynamearnav.lex.ui.common.Loader
 import io.github.mynamearnav.lex.ui.common.LocalMarks

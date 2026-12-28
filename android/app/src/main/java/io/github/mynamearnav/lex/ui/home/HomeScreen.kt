@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R as Icons
 import io.github.mynamearnav.lex.data.Home
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.common.Loader
@@ -93,9 +94,9 @@ fun HomeScreen() {
 
 @Composable
 private fun NothingYet(home: Home) = when {
-    home.libraries.isEmpty() -> Message(R.drawable.ic_library, "No libraries yet", "Whoever runs this Lex server can add one, or let you see one, in Lex on the web.")
-    home.libraries.any { it.lastScan == 0L } -> Message(R.drawable.ic_library, "Looking through your library", "Titles show up here as Lex finds them.")
-    else -> Message(R.drawable.ic_library, "Nothing to watch yet", "Movies and shows show up here once they’re in your library’s folders.")
+    home.libraries.isEmpty() -> Message(Icons.drawable.ic_library, "No libraries yet", "Whoever runs this Lex server can add one, or let you see one, in Lex on the web.")
+    home.libraries.any { it.lastScan == 0L } -> Message(Icons.drawable.ic_library, "Looking through your library", "Titles show up here as Lex finds them.")
+    else -> Message(Icons.drawable.ic_library, "Nothing to watch yet", "Movies and shows show up here once they’re in your library’s folders.")
 }
 
 @Composable
@@ -112,7 +113,7 @@ private fun AccountButton() {
     IconButton(actions::openAccount, Modifier.semantics { contentDescription = "Your account, $name" }) {
         Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), Alignment.Center) {
             // The circle has one size, so the letter does too.
-            val size = with(LocalDensity.current) { 15.dp.toSp() }
+            val size = with(LocalDensity.current) { 16.dp.toSp() }
             Text(name.take(1).uppercase(), Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge.copy(fontSize = size, lineHeight = size), color = MaterialTheme.colorScheme.onSurface)
         }
     }

@@ -1,5 +1,7 @@
 package io.github.mynamearnav.lex.ui.detail
 
+import io.github.mynamearnav.lex.ui.theme.LexCorner
+import io.github.mynamearnav.lex.ui.theme.LexCornerShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.ui.common.Artwork
@@ -89,8 +91,8 @@ fun Hero(page: TitlePage, modifier: Modifier, height: Dp, framed: Boolean) {
     val meanwhile = remember(image, page.hidden) { if (image == null) emptyList() else listOf(640, 480).map { if (page.hidden) Images.safeWide(item, it) else Images.wide(item, it) } }
     val here = pageHere()
     // Leaves a card with its corners, and loses them on the way.
-    val shape = if (framed) RoundedCornerShape(14.dp) else if (page.posterFlies || here.value == 1f) RectangleShape else RoundedCornerShape(10.dp * (1 - here.value))
-    val flies = if (page.posterFlies) Modifier else Modifier.sharedArt(page.art, if (framed) 14.dp else 0.dp)
+    val shape = if (framed) LexCornerShape else if (page.posterFlies || here.value == 1f) RectangleShape else RoundedCornerShape(LexCorner * (1 - here.value))
+    val flies = if (page.posterFlies) Modifier else Modifier.sharedArt(page.art, if (framed) LexCorner else 0.dp)
     val back = MaterialTheme.colorScheme.background
     Box(modifier) {
         Artwork(image, "", flies.fillMaxWidth().height(height), shape, meanwhile = meanwhile) {
@@ -173,7 +175,7 @@ private fun ShowLink(page: TitlePage) {
     val show = page.detail?.show ?: Item(id = item.showId, kind = "show", title = item.showTitle)
     Row(Modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Open show", role = Role.Button) { actions.open(show) }, verticalAlignment = Alignment.CenterVertically) {
         Text(item.showTitle, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.padding(start = 2.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.padding(start = 2.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -210,8 +212,8 @@ private fun MainAction(page: TitlePage, loaded: Boolean, failed: Boolean, arrivi
     }
 }
 
-private val ButtonHeight = 54.dp
-private val ButtonShape = RoundedCornerShape(12.dp)
+private val ButtonHeight = 56.dp
+private val ButtonShape = LexCornerShape
 
 @Composable
 private fun PlayButton(text: String, left: String?, progress: Float?, modifier: Modifier, onClick: () -> Unit) {
@@ -219,8 +221,8 @@ private fun PlayButton(text: String, left: String?, progress: Float?, modifier: 
     Box(modifier.fillMaxWidth().clip(ButtonShape).background(Lex.colors.brand).clickable(remember { MutableInteractionSource() }, ripple(color = ink), role = Role.Button, onClick = onClick)) {
         Row(Modifier.fillMaxWidth().heightIn(min = ButtonHeight).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.Center, Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_play_fill), null, Modifier.size(20.dp), tint = ink)
-            Text(text, Modifier.padding(start = 10.dp), color = ink, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            if (left != null) Text(left, Modifier.padding(start = 10.dp).weight(1f, fill = false), color = ink.copy(alpha = .78f), style = MaterialTheme.typography.bodyMedium)
+            Text(text, Modifier.padding(start = 8.dp), color = ink, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            if (left != null) Text(left, Modifier.padding(start = 8.dp).weight(1f, fill = false), color = ink.copy(alpha = .78f), style = MaterialTheme.typography.bodyMedium)
         }
         if (progress != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(ink.copy(alpha = .2f))) {
             Box(Modifier.fillMaxWidth(progress.coerceAtLeast(.02f)).fillMaxHeight().background(ink.copy(alpha = .85f)))
@@ -268,7 +270,7 @@ private fun MoreActions(page: TitlePage) {
     }
 }
 
-private fun Modifier.actionCell() = heightIn(min = 60.dp).padding(vertical = 10.dp, horizontal = 2.dp)
+private fun Modifier.actionCell() = heightIn(min = 60.dp).padding(vertical = 8.dp, horizontal = 2.dp)
 
 @Composable
 private fun Toggle(icon: Int, filled: Int, label: String, on: Boolean, modifier: Modifier = Modifier, inRow: Boolean = false, set: (Boolean) -> Unit) {
@@ -281,7 +283,7 @@ private fun Toggle(icon: Int, filled: Int, label: String, on: Boolean, modifier:
 
 @Composable
 private fun ActionFace(icon: Int, label: String, color: Color, inRow: Boolean = false) {
-    Icon(painterResource(icon), null, Modifier.size(22.dp), tint = color)
+    Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color)
     if (inRow) Text(label, Modifier.padding(start = 8.dp, end = 4.dp), style = MaterialTheme.typography.titleSmall, color = color)
-    else Text(label, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center, maxLines = 2)
+    else Text(label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center, maxLines = 2)
 }

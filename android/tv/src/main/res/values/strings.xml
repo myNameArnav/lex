@@ -24,6 +24,7 @@
   <string name="audio">Audio</string>
   <string name="track_button">%1$s: %2$s</string>
   <string name="subtitles">Subtitles</string>
+  <string name="on">On</string>
   <string name="off">Off</string>
   <string name="subtitles_off">Subtitles off</string>
   <string name="next_episode">Next episode</string>
@@ -96,7 +97,6 @@
   <string name="later">%1$s s later</string>
   <string name="look">Size and style</string>
   <string name="look_help">Left and right change it. OK when you’re done.</string>
-  <string name="look_value">‹  %1$s  ›</string>
   <string name="look_example">This is how subtitles look</string>
   <string name="look_reset">Back to normal</string>
   <string name="look_tv">Same as the TV</string>

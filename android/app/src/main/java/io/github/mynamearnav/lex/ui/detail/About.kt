@@ -50,7 +50,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Extra
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
@@ -85,7 +85,7 @@ fun About(page: TitlePage, modifier: Modifier) {
             Text("The name and story of this episode are hidden until you’ve watched it.", style = MaterialTheme.typography.bodyMedium, color = quiet)
             SecondButton("Reveal details", page.reveal, Modifier.padding(top = 12.dp), R.drawable.ic_eye)
         } else {
-            if (item.tagline.isNotEmpty()) Text(item.tagline, Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
+            if (item.tagline.isNotEmpty()) Text(item.tagline, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
             when {
                 item.overview.isNotEmpty() -> LongText(item.overview)
                 item.metaStatus == 0 -> Text("Lex is still looking this up.", style = MaterialTheme.typography.bodyMedium, color = quiet)
@@ -98,8 +98,8 @@ fun About(page: TitlePage, modifier: Modifier) {
 
 /** Where the story will be. */
 @Composable
-fun WaitingStory() = Column(Modifier.padding(horizontal = Side, vertical = 12.dp).widthIn(max = TextWidth).alpha(if (rememberSlow()) 1f else 0f), Arrangement.spacedBy(10.dp)) {
-    for (part in listOf(1f, .94f, .6f)) Placeholder(Modifier.fillMaxWidth(part).height(14.dp), MaterialTheme.shapes.extraSmall)
+fun WaitingStory() = Column(Modifier.padding(horizontal = Side, vertical = 12.dp).widthIn(max = TextWidth).alpha(if (rememberSlow()) 1f else 0f), Arrangement.spacedBy(12.dp)) {
+    for (part in listOf(1f, .94f, .6f)) Placeholder(Modifier.fillMaxWidth(part).height(16.dp), MaterialTheme.shapes.extraSmall)
 }
 
 @Composable
@@ -141,7 +141,7 @@ private fun Version(page: TitlePage) {
     if (files.size < 2 || file == null) return
     var choosing by remember { mutableStateOf(false) }
     val what = if (files.inParts()) "Part" else "Version"
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(MaterialTheme.shapes.small).clickable(role = Role.DropdownList) { choosing = true }, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.small).clickable(role = Role.DropdownList) { choosing = true }, verticalAlignment = Alignment.CenterVertically) {
         Text(what, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(file.versionName(files), Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,7 +255,7 @@ private fun FileFacts(page: TitlePage) {
     val context = LocalContext.current
     val size = Formatter.formatShortFileSize(context, file.size)
     SectionTitle("File", Modifier.padding(top = 16.dp))
-    Column(Modifier.padding(horizontal = Side).widthIn(max = TextWidth), Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(horizontal = Side).widthIn(max = TextWidth), Arrangement.spacedBy(8.dp)) {
         when {
             file.unreadable -> Text("Lex can’t read this file.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             file.info == null -> Text("Lex hasn’t looked into this file yet. It does so the first time it’s played.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

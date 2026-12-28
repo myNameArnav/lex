@@ -60,7 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.graph
@@ -147,7 +147,7 @@ private fun Skip(@DrawableRes icon: Int, seconds: Int, label: String, onClick: (
     Box(Modifier.size(60.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label }, Alignment.Center) {
         Icon(painterResource(icon), null, Modifier.size(40.dp), tint = Color.White)
         // Part of the icon, so it doesn't grow with the phone's text.
-        val size = with(androidx.compose.ui.platform.LocalDensity.current) { 11.dp.toSp() }
+        val size = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toSp() }
         Text("$seconds", Modifier.padding(top = 2.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium.copy(fontSize = size, lineHeight = size), color = Color.White)
     }
 
@@ -166,12 +166,12 @@ private fun Bottom(playback: Playback, controls: Controls, scrubbing: Boolean, m
     // Another film, or picture-in-picture, takes the bar from under the finger, which then never lets go.
     DisposableEffect(now, duration) { onDispose { if (controls.scrub != null) letGo() } }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Box(Modifier.padding(horizontal = 10.dp)) {
+        Box(Modifier.padding(horizontal = 8.dp)) {
             controls.scrub?.let { t -> Preview(t, duration, playback.trickplay, now?.chapters?.takeIf { it.size > 1 }?.lastOrNull { it.start <= t }?.title, Modifier.padding(bottom = 4.dp)) }
         }
         Column(Modifier.onSizeChanged { controls.height = it.height }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(clock(shown()), Modifier.padding(start = 10.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium.tabular, color = Color.White)
+                Text(clock(shown()), Modifier.padding(start = 8.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium.tabular, color = Color.White)
                 if (playback.changing) Text("Changing…", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .8f))
                 Spacer(Modifier.weight(1f))
                 val left = clock(duration - shown())
@@ -180,7 +180,7 @@ private fun Bottom(playback: Playback, controls: Controls, scrubbing: Boolean, m
                         controls.touch()
                         remaining = !remaining
                         saved.edit { putBoolean("timeLeft", remaining) }
-                    }.heightIn(min = 40.dp).padding(horizontal = 10.dp),
+                    }.heightIn(min = 40.dp).padding(horizontal = 8.dp),
                     Alignment.Center,
                 ) { if (duration > 0) Text(if (remaining) "−$left" else clock(duration), Modifier.semantics { contentDescription = if (remaining) "$left left" else "Length ${clock(duration)}" }, style = MaterialTheme.typography.bodyMedium.tabular, color = Color.White) }
             }
@@ -203,7 +203,7 @@ private fun Bottom(playback: Playback, controls: Controls, scrubbing: Boolean, m
             if (next == null) Spacer(Modifier.height(8.dp))
             else Box(Modifier.fillMaxWidth().graphicsLayer { alpha = if (scrubbing) 0f else 1f }, Alignment.CenterEnd) {
                 TextButton({ playback.next() }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
-                    Icon(painterResource(R.drawable.ic_skip_forward_fill), null, Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_skip_forward_fill), null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(if (next.isEpisode) "Next episode" else "Next")
                 }

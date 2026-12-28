@@ -2,6 +2,7 @@ package app.plonk.tv;
 
 import android.app.Activity;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.function.Consumer;
@@ -46,7 +47,7 @@ final class Menu {
     if (first == null) first = v;
     if (isChosen) {
       chosen = v;
-      v.findViewById(R.id.option_check).setVisibility(View.VISIBLE);
+      mark(v, io.github.mynamearnav.lex.core.R.drawable.ic_check, R.color.on_mark, activity.getString(R.string.selected));
     }
     v.setOnClickListener(x -> {
       choose.run();
@@ -56,17 +57,17 @@ final class Menu {
 
   /** Something to turn on or off. The list stays open. Null means it can't be. */
   void addSwitch(String title, String detail, boolean on, Consumer<Boolean> change) {
-    View v = row(title, detail), check = v.findViewById(R.id.option_check);
+    View v = row(title, detail);
     if (change == null) {
       v.setFocusable(false);
       v.setAlpha(0.45f);
       return;
     }
     if (first == null) first = v;
-    check.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+    turn(v, on);
     v.setOnClickListener(x -> {
-      boolean now = check.getVisibility() != View.VISIBLE;
-      check.setVisibility(now ? View.VISIBLE : View.INVISIBLE);
+      boolean now = !Boolean.TRUE.equals(v.getTag());
+      turn(v, now);
       change.accept(now);
     });
   }
@@ -76,6 +77,7 @@ final class Menu {
     View v = row(title, detail);
     if (first == null) first = v;
     if (from) chosen = v;
+    mark(v, io.github.mynamearnav.lex.core.R.drawable.ic_chevron_right, R.color.quiet_text, null);
     v.setOnClickListener(x -> open.run());
   }
 
@@ -84,9 +86,24 @@ final class Menu {
     View v = activity.getLayoutInflater().inflate(R.layout.look_row, pinned, false);
     v.<TextView>findViewById(R.id.look_title).setText(title);
     v.<TextView>findViewById(R.id.look_value).setText(value);
+    v.<TextView>findViewById(R.id.look_value).setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, io.github.mynamearnav.lex.core.R.drawable.ic_chevron_right, 0);
     v.setOnClickListener(x -> open.run());
     pinned.addView(v);
     activity.findViewById(R.id.pinned_line).setVisibility(View.VISIBLE);
+  }
+
+  /** What the end of a row says about it: chosen, on or off, or that there is more behind it. */
+  private void mark(View row, int icon, int color, String spoken) {
+    ImageView end = row.findViewById(R.id.option_check);
+    end.setImageResource(icon);
+    end.setImageTintList(activity.getColorStateList(color));
+    end.setContentDescription(spoken);
+    end.setVisibility(View.VISIBLE);
+  }
+
+  private void turn(View row, boolean on) {
+    row.setTag(on);
+    mark(row, on ? io.github.mynamearnav.lex.core.R.drawable.ic_toggle_right : io.github.mynamearnav.lex.core.R.drawable.ic_toggle_left, on ? R.color.on_mark : R.color.quiet_text, activity.getString(on ? R.string.on : R.string.off));
   }
 
   private View row(String title, String detail) {

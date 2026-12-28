@@ -56,9 +56,9 @@ fun LetterRail(letters: List<Letter>, at: () -> Int, onPick: (Letter) -> Unit) =
     var held by remember { mutableStateOf<Int?>(null) }
     val here by remember(letters) { derivedStateOf { letters.indexOfLast { it.at <= at() }.coerceAtLeast(0) } }
     // Where not every letter fits, every second or third is written. All of them can still be reached.
-    val step = (1..letters.size).firstOrNull { maxHeight / (letters.size / it + 1) >= 14.dp } ?: letters.size
-    val cell = minOf(22.dp, maxHeight / letters.size)
-    val size = with(LocalDensity.current) { 11.dp.toSp() }
+    val step = (1..letters.size).firstOrNull { maxHeight / (letters.size / it + 1) >= 16.dp } ?: letters.size
+    val cell = minOf(24.dp, maxHeight / letters.size)
+    val size = with(LocalDensity.current) { 12.dp.toSp() }
 
     fun hold(index: Int) {
         if (held == index) return
@@ -104,7 +104,7 @@ fun LetterRail(letters: List<Letter>, at: () -> Int, onPick: (Letter) -> Unit) =
     held?.let { last.value = it }
     AnimatedVisibility(held != null, Modifier.align(Alignment.TopEnd).offset(x = -RailWidth - 12.dp, y = (maxHeight - cell * letters.size) / 2 + cell * last.value + cell / 2 - 28.dp), enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()), exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
         Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.inverseSurface, CircleShape), Alignment.Center) {
-            Text(letters[last.value.coerceIn(letters.indices)].name, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.headlineSmall.copy(fontSize = with(LocalDensity.current) { 22.dp.toSp() }), maxLines = 1)
+            Text(letters[last.value.coerceIn(letters.indices)].name, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.headlineSmall.copy(fontSize = with(LocalDensity.current) { 24.dp.toSp() }), maxLines = 1)
         }
     }
 }

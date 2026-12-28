@@ -35,6 +35,7 @@ import androidx.leanback.widget.OnChildViewHolderSelectedListener
 import androidx.leanback.widget.VerticalGridView
 import androidx.recyclerview.widget.RecyclerView
 import app.plonk.tv.R
+import io.github.mynamearnav.lex.core.R as Icons
 import app.plonk.tv.App
 import app.plonk.tv.Session
 import io.github.mynamearnav.lex.data.Detail
@@ -49,6 +50,7 @@ import io.github.mynamearnav.lex.data.NoServer
 import io.github.mynamearnav.lex.data.Server
 import io.github.mynamearnav.lex.data.ServerAddress
 import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.left
 import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.data.words
@@ -103,7 +105,7 @@ class MainActivity : Activity() {
             }
         }
         busy = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(150, 0, 0, 0))
+            setBackgroundColor(getColor(R.color.veil))
             addView(ProgressBar(this@MainActivity).apply { indeterminateTintList = getColorStateList(R.color.text) }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
             visibility = View.GONE
         }
@@ -185,13 +187,13 @@ class MainActivity : Activity() {
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         if (listen.resolveActivity(packageManager) == null) return null
         lateinit var speak: TextView
-        speak = button("", R.drawable.mic) {
+        speak = button("", Icons.drawable.ic_mic) {
             heard = said
             try {
                 startActivityForResult(listen, LISTEN)
                 behind = (speak.parent as? View)?.apply { alpha = 0f }
             } catch (e: ActivityNotFoundException) { Toast.makeText(this, "This TV can’t listen right now.", Toast.LENGTH_LONG).show() }
-        }.apply { compoundDrawablePadding = 0; contentDescription = "Speak" }
+        }.apply { compoundDrawablePadding = 0; setPadding(dp(12), 0, dp(12), 0); contentDescription = "Speak" }
         return speak
     }
 
@@ -216,8 +218,11 @@ class MainActivity : Activity() {
 
     // Pages
 
-    /** @param instead whether it takes the place of the page on top */
-    private fun open(view: FrameLayout, instead: Boolean = false): Screen {
+    /**
+     * @param instead whether it takes the place of the page on top
+     * @param above whether that page stays in view behind it
+     */
+    private fun open(view: FrameLayout, instead: Boolean = false, above: Boolean = false): Screen {
         view.clipChildren = false // room for buttons that grow in focus
         val s = Screen(view)
         val under = screens.lastOrNull()
@@ -228,7 +233,7 @@ class MainActivity : Activity() {
         view.alpha = 0f
         view.animate().alpha(1f).setDuration(160).withEndAction {
             if (under != null && under !in screens) root.removeView(under.view)
-            else if (screens.lastOrNull() === s) under?.view?.visibility = View.INVISIBLE
+            else if (!above && screens.lastOrNull() === s) under?.view?.visibility = View.INVISIBLE
         }
         under?.view?.let { block(it, true) }
         return s
@@ -293,40 +298,50 @@ class MainActivity : Activity() {
         return "This TV can’t show the video format of this title${if (format == null) "" else " ($format)"}, and your Lex server isn’t set up to convert it."
     }
 
-    /** Asks before something that can't be undone in one go. */
-    private fun ask(head: String, text: String, yes: String, act: () -> Unit) {
-        val no = button("Cancel") { onBackPressed() }
-        val go = button(yes) { onBackPressed(); act() }
-        open(FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(235, 12, 13, 16))
-            addView(column(title(head), body(text, 18f), line(12, no, go)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
-        })
-        no.requestFocus()
+    /** A card in the middle, over the page it is about. */
+    private fun over(width: Int, content: View, focus: View): Screen {
+        val s = open(FrameLayout(this).apply {
+            setBackgroundColor(getColor(R.color.veil))
+            addView(content.apply { setBackgroundResource(R.drawable.card) }, FrameLayout.LayoutParams(dp(width), WRAP_CONTENT, Gravity.CENTER))
+        }, above = true)
+        focus.requestFocus()
+        return s
     }
 
-    /** What holding OK on a card offers. */
+    /** Something said in a card, and what can be done about it. */
+    private fun say(head: String, words: View, vararg buttons: View) = over(560, column(title(head, 28f), words, line(GAP, *buttons)).apply {
+        setPadding(dp(32), dp(32), dp(32), dp(32))
+        getChildAt(1).below(8)
+        getChildAt(2).below(24)
+    }, buttons[0])
+
+    /** Asks before something that can't be undone in one go. */
+    private fun ask(head: String, text: String, yes: String, act: () -> Unit) {
+        say(head, body(text), button("Cancel") { onBackPressed() }, button(yes) { onBackPressed(); act() })
+    }
+
+    /** What holding OK on a card offers. The same words and icons as on the phone. */
     private fun options(i: Item) {
-        val col = column(title(if (i.isEpisode) i.showTitle.ifEmpty { i.title } else i.title).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-        if (i.isEpisode) col.addView(body(facts(i.number(), i.title)).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        fun add(text: String, icon: Int = 0, act: () -> Unit) = col.addView(button(text, icon) { onBackPressed(); act() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (col.childCount < 3) 14 else 10) })
-        if (i.isShow) add("Open") { detail(i.id) }
+        val col = column(title(if (i.isEpisode) i.showTitle.ifEmpty { i.title } else i.title, 20f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), dp(8), dp(16), 0) })
+        col.addView(body(if (i.isEpisode) facts(i.number(), i.title) else facts(i.year.takeIf { it > 0 }?.toString(), i.progress?.let { _ -> i.left() }), 14f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), 0, dp(16), dp(8)) })
+        fun add(text: String, icon: Int, act: () -> Unit) = col.addView(button(text, icon, R.style.Row) { onBackPressed(); act() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (i.isShow) add("Open show", Icons.drawable.ic_info) { detail(i.id) }
         else {
-            add(if (i.position > 0) "Resume" else "Play", R.drawable.play) { play(i.id) }
-            if (i.position > 0) add("From the start") { play(i.id, 0.0) }
-            add(if (i.isEpisode) "About this episode" else "About this movie") { detail(i.id) }
-            if (i.showId > 0 && screens.none { it.item == i.showId }) add("All episodes") { detail(i.showId, i.season, episode = i.id) }
-            if (i.position > 0) add("Remove from Continue Watching") { change { forgetProgress(i) } }
-            add(if (i.watched) "Mark not watched" else "Mark watched", if (i.watched) 0 else R.drawable.check) { change(if (i.watched) "Marked not watched" else "Marked watched") { setPlayed(i, !i.watched) } }
+            add(if (i.position > 0) "Resume" else "Play", Icons.drawable.ic_play) { play(i.id) }
+            if (i.position > 0) add("Start over", Icons.drawable.ic_rotate_ccw) { play(i.id, 0.0) }
+            add(if (i.isEpisode) "About this episode" else "About this movie", Icons.drawable.ic_info) { detail(i.id) }
+            if (i.showId > 0 && screens.none { it.item == i.showId }) add("Go to show", Icons.drawable.ic_tv) { detail(i.showId, i.season, episode = i.id) }
         }
         if (!i.isEpisode) {
             val listed = i.userData?.watchlist == true
-            add(if (listed) "Remove from watchlist" else "Add to watchlist") { change(if (listed) "Removed from your watchlist" else "Added to your watchlist") { setWatchlist(i, !listed) } }
+            add(if (listed) "Remove from watchlist" else "Add to watchlist", if (listed) Icons.drawable.ic_bookmark_fill else Icons.drawable.ic_bookmark) { change(if (listed) "Removed from your watchlist" else "Added to your watchlist") { setWatchlist(i, !listed) } }
         }
-        open(FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(235, 12, 13, 16))
-            addView(col, FrameLayout.LayoutParams(dp(380), WRAP_CONTENT, Gravity.CENTER))
-        })
-        (0 until col.childCount).map(col::getChildAt).first { it.isFocusable }.requestFocus()
+        if (!i.isShow) {
+            add(if (i.watched) "Mark as not watched" else "Mark as watched", Icons.drawable.ic_circle_check) { change(if (i.watched) "Marked as not watched" else "Marked as watched") { setPlayed(i, !i.watched) } }
+            if (i.position > 0) add("Remove from Continue Watching", Icons.drawable.ic_x) { change { forgetProgress(i) } }
+        }
+        col.setPadding(dp(12), dp(12), dp(12), dp(12))
+        over(400, col, (0 until col.childCount).map(col::getChildAt).first { it.isFocusable })
     }
 
     /** Marks a title. The pages bring themselves up to date. */
@@ -334,24 +349,17 @@ class MainActivity : Activity() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    private fun problem(text: String) {
-        val ok = button("Close") { onBackPressed() }
-        open(FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(225, 12, 13, 16))
-            addView(column(title("Can’t play this"), body(text, 18f), line(0, ok)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
-        })
-        ok.requestFocus()
-    }
+    private fun problem(text: String) { say("Can’t play this", body(text), button("Close") { onBackPressed() }) }
 
     /** Fills a page's empty space: waiting, nothing there, or an error with another try. */
     private fun note(into: LinearLayout, text: String, more: View? = null, retry: (() -> Unit)? = null) {
         into.removeAllViews()
         val side = if (into.paddingStart > 0) 0 else dp(SIDE)
-        val words = if (text.isEmpty()) ProgressBar(this).apply { indeterminateTintList = getColorStateList(R.color.quiet) } else body(text, 18f)
+        val words = if (text.isEmpty()) ProgressBar(this).apply { indeterminateTintList = getColorStateList(R.color.quiet) } else body(text)
         into.addView(words, LinearLayout.LayoutParams(if (text.isEmpty()) dp(40) else dp(620), WRAP_CONTENT).apply { setMargins(side, dp(48), 0, 0) })
         if (retry == null) return
         val again = button("Try again") { note(into, ""); retry() }
-        into.addView(if (more == null) line(12, again) else line(12, again, more), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(side, dp(20), 0, 0) })
+        into.addView(if (more == null) line(GAP, again) else line(GAP, again, more), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(side, dp(24), 0, 0) })
         if (into.rootView.findFocus() == null) again.requestFocus()
     }
 
@@ -365,11 +373,11 @@ class MainActivity : Activity() {
         view.addView(col, FrameLayout.LayoutParams(dp(440), WRAP_CONTENT, Gravity.CENTER))
         /** @param typing leaves room for the TV's keyboard, which takes the lower half */
         fun shell(head: String, help: String, typing: Boolean = false) {
-            col.layoutParams = FrameLayout.LayoutParams(dp(440), WRAP_CONTENT, if (typing) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER).apply { topMargin = if (typing) dp(24) else 0 }
+            col.layoutParams = FrameLayout.LayoutParams(dp(440), WRAP_CONTENT, if (typing) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER).apply { topMargin = if (typing) dp(TOP) else 0 }
             col.removeAllViews()
-            col.addView(ImageView(this).apply { setImageResource(R.drawable.tv_wordmark) }, LinearLayout.LayoutParams(dp(96), dp(59)).apply { marginStart = -dp(2) })
-            col.addView(title(head), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (typing) 8 else 14) })
-            col.addView(body(help), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2); bottomMargin = dp(if (typing) 0 else 8) })
+            col.addView(ImageView(this).apply { setImageResource(R.drawable.tv_wordmark) }, LinearLayout.LayoutParams(dp(96), dp(59)).apply { marginStart = -dp(2) }) // design: the wordmark’s own shape
+            col.addView(title(head), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (typing) 8 else 16) })
+            col.addView(body(help), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(if (typing) 0 else 8) })
         }
         fun add(v: View) = col.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
 
@@ -402,7 +410,7 @@ class MainActivity : Activity() {
             }
             name = field("Name", false, EditorInfo.IME_ACTION_NEXT) {}
             pass = field("Password", true, EditorInfo.IME_ACTION_DONE) { send() }
-            go = button("Sign in") { send() }
+            go = button("Sign in", look = R.style.MainButton) { send() }
             // Typing with a remote goes wrong easily.
             lateinit var show: TextView
             show = button("Show password") {
@@ -412,7 +420,7 @@ class MainActivity : Activity() {
                 show.text = if (on) "Hide password" else "Show password"
             }
             listOf(name, pass, wrong).forEach(::add)
-            col.addView(line(12, go, show, button("Other server") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
+            col.addView(line(GAP, go, show, button("Other server") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(24) })
             name.requestFocus()
         }
         fun byHand(asked: Boolean = true) {
@@ -443,8 +451,8 @@ class MainActivity : Activity() {
             at = field("Address", false, EditorInfo.IME_ACTION_DONE, true) { next() }
             add(at)
             add(wrong)
-            go = button("Continue") { next() }
-            col.addView(line(12, go, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
+            go = button("Continue", look = R.style.MainButton) { next() }
+            col.addView(line(GAP, go, button("Search again") { servers() }), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(24) })
             // Most likely it is on the same network as the TV.
             scope.launch {
                 val network = Lex.finder.networks().first().singleOrNull() ?: return@launch
@@ -468,7 +476,7 @@ class MainActivity : Activity() {
                 Log.i(TAG, "found ${found.size} servers")
                 if (found.isEmpty()) return@launch byHand(false)
                 shell("Welcome", if (found.size == 1) "Found Lex on your network" else "Choose your Lex server")
-                val all = found.map { server -> button("${server.name}   ${server.url.toHttpUrl().host}") { if (server.isNew) toast(unready) else account(server) } }
+                val all = found.map { server -> button("${server.name} · ${server.url.toHttpUrl().host}") { if (server.isNew) toast(unready) else account(server) } }
                 (all + button("Type an address") { byHand() }).forEach(::add)
                 all[0].requestFocus()
             }
@@ -483,14 +491,14 @@ class MainActivity : Activity() {
         val s = open(view)
         val shelves = Shelves(this)
         view.addView(shelves)
-        val tabs = line(12).apply { setPadding(dp(SIDE), dp(18), dp(SIDE), 0) }
-        tabs.addView(ImageView(this).apply { setImageResource(R.drawable.tv_wordmark) }, LinearLayout.LayoutParams(dp(64), dp(39)).apply { marginEnd = dp(16) })
-        val places = line(12).apply { setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        val tabs = line(GAP).apply { setPadding(dp(SIDE), dp(TOP), dp(SIDE), 0) }
+        tabs.addView(ImageView(this).apply { setImageResource(R.drawable.tv_wordmark) }, LinearLayout.LayoutParams(dp(64), dp(39)).apply { marginEnd = dp(16) }) // design: the wordmark’s own shape
+        val places = line(GAP).apply { setPadding(dp(8), dp(4), dp(8), dp(4)) }
         tabs.addView(sideways(places).apply { clipChildren = true; isHorizontalFadingEdgeEnabled = true }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         // Libraries on the left, everything else on the right.
-        val tools = line(12)
+        val tools = line(GAP)
         tabs.addView(tools)
-        tabs.addView(TextClock(this).apply { textSize = 18f; setTextColor(getColor(R.color.quiet)) })
+        tabs.addView(TextClock(this).apply { textSize = 16f; setTextColor(getColor(R.color.quiet)) })
         val content = column()
         shelves.list.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val rows = LinkedHashMap<String, HorizontalGridView>()
@@ -505,9 +513,9 @@ class MainActivity : Activity() {
         fun fill(r: Home) {
             if (places.childCount == 0) {
                 for (l in r.libraries) places.addView(button(l.name) { library(l) })
-                tools.addView(button("Search", R.drawable.search) { search() })
-                tools.addView(button("Account", R.drawable.account) { account() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(24) })
-                for (i in 0 until places.childCount) (places.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
+                tools.addView(button("Search", Icons.drawable.ic_search) { search() })
+                tools.addView(button("Account", Icons.drawable.ic_user) { account() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12); marginEnd = dp(24) })
+                for (i in 0 until places.childCount) (places.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(GAP)
             }
             val found = r.rows
             Log.i(TAG, "home: ${found.size} rows")
@@ -557,15 +565,9 @@ class MainActivity : Activity() {
     }
 
     private fun account() {
-        val out = button("Sign out") { leave(false) }
-        val close = button("Cancel") { onBackPressed() }
         val at = ServerAddress.short(Lex.base)
-        val words = body("Connected to $at", 18f)
-        open(FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(235, 12, 13, 16))
-            addView(column(title("Account"), words, line(12, close, out)).apply { getChildAt(1).below(10); getChildAt(2).below(24) }, FrameLayout.LayoutParams(dp(560), WRAP_CONTENT, Gravity.CENTER))
-        })
-        close.requestFocus()
+        val words = body("Connected to $at")
+        say("Account", words, button("Close") { onBackPressed() }, button("Sign out", Icons.drawable.ic_log_out) { leave(false) })
         Lex.ask({ me() }, {}) { words.text = "Signed in as ${it.user.name}\n${it.serverName.ifEmpty { "Lex" }} ${it.version.substringBefore(" (")} at $at\n\nTip: hold OK on a poster for more choices." }
     }
 
@@ -581,16 +583,17 @@ class MainActivity : Activity() {
         val empty = column()
         val grid = (layoutInflater.inflate(R.layout.grid, root, false) as VerticalGridView).apply {
             setNumColumns(6)
-            setColumnWidth(dp(128))
-            horizontalSpacing = dp(19)
-            verticalSpacing = dp(18)
+            setColumnWidth(dp(POSTER))
+            horizontalSpacing = dp(BETWEEN)
+            verticalSpacing = dp(20)
             setPadding(dp(SIDE), dp(16), dp(SIDE), dp(40))
             clipToPadding = false
+            clipChildren = false // the ring goes around the picture
             itemAnimator = null
         }
         val cards = Cards(false, false, { play(it.id) }, ::options) { detail(it.id) }
         grid.adapter = cards
-        view.addView(column(line(28, head, sorts).apply { setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8)) }, empty).apply {
+        view.addView(column(line(24, head, sorts).apply { setPadding(dp(SIDE), dp(TOP), dp(SIDE), dp(8)) }, empty).apply {
             // In a frame of its own, so that it scrolls away under the buttons and not over them.
             addView(FrameLayout(context).apply { addView(grid) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         })
@@ -621,11 +624,13 @@ class MainActivity : Activity() {
                 if (focus && top(s)) grid.requestFocus()
             }
         }
-        val chips = listOf("Recently added" to sort, "A to Z" to Sort("title", false), "Newest" to Sort("premiere", true), "Best rated" to Sort("rating", true))
+        val chips = listOf("Recently added" to sort, "A to Z" to Sort("title", false), "Release date" to Sort("premiere", true), "Rating" to Sort("rating", true))
+        lateinit var unwatched: TextView
         fun mark() {
             sorts.chosen = sorts.getChildAt(chips.indexOfFirst { it.second == sort })
-            chips.forEachIndexed { i, c -> sorts.getChildAt(i).alpha = if (c.second == sort) 1f else 0.6f }
-            sorts.getChildAt(chips.size).alpha = if (filter == null) 0.6f else 1f
+            chips.forEachIndexed { i, c -> sorts.getChildAt(i).isSelected = c.second == sort }
+            unwatched.setCompoundDrawablesRelativeWithIntrinsicBounds(if (filter == null) Icons.drawable.ic_toggle_left else Icons.drawable.ic_toggle_right, 0, 0, 0)
+            unwatched.stateDescription(if (filter == null) "Off" else "On")
         }
         fun again() {
             mark()
@@ -633,8 +638,9 @@ class MainActivity : Activity() {
             grid.selectedPosition = 0
             load(0, 60, false)
         }
-        for ((n, by) in chips) sorts.addView(button(n) { sort = by; again() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
-        sorts.addView(button("Unwatched only") { filter = if (filter == null) "unplayed" else null; again() })
+        for ((n, by) in chips) sorts.addView(button(n, look = R.style.Pick) { sort = by; again() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(4) })
+        unwatched = button("Only unwatched") { filter = if (filter == null) "unplayed" else null; again() }
+        sorts.addView(unwatched, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(20) })
         mark()
         grid.addOnChildViewHolderSelectedListener(object : OnChildViewHolderSelectedListener() {
             override fun onChildViewHolderSelected(parent: RecyclerView, child: RecyclerView.ViewHolder?, position: Int, sub: Int) {
@@ -658,10 +664,10 @@ class MainActivity : Activity() {
         val box = field("Movie, show or episode", false, EditorInfo.IME_ACTION_SEARCH) { found() }
         val speak = mic("Say a movie, show or episode") { if (top(s)) { box.setText(it); box.setSelection(box.text.length); found() } }
         shelves.list.addView(LinearLayout(this).apply {
-            setPadding(dp(SIDE), dp(28), dp(SIDE), dp(8))
+            setPadding(dp(SIDE), dp(TOP), dp(SIDE), dp(8))
             gravity = Gravity.CENTER_VERTICAL
-            addView(title("Search"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(28) })
-            if (speak != null) addView(speak, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
+            addView(title("Search"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(24) })
+            if (speak != null) addView(speak, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(GAP) })
             addView(box, LinearLayout.LayoutParams(dp(520), WRAP_CONTENT))
         })
         // The text box beside it counts as below it, by a hair.
@@ -682,7 +688,7 @@ class MainActivity : Activity() {
                 while (shelves.list.childCount > 1) shelves.list.removeViewAt(1)
                 if (top(s) && view.findFocus() == null) (speak ?: box).requestFocus()
             }
-            fun tell(text: String) { clear(); shelves.list.addView(body(text, 18f).apply { setPadding(dp(SIDE), dp(32), dp(SIDE), 0) }) }
+            fun tell(text: String) { clear(); shelves.list.addView(body(text).apply { setPadding(dp(SIDE), dp(32), dp(SIDE), 0) }) }
             if (q.isEmpty()) {
                 tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
                 if (Lex.searches.isNotEmpty()) shelves.list.addView(title("Searched before", 20f).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), 0) })
@@ -750,7 +756,7 @@ class MainActivity : Activity() {
         view.addView(picture, FrameLayout.LayoutParams(dp(660), dp(372), Gravity.TOP or Gravity.END))
         val shelves = Shelves(this)
         view.addView(shelves)
-        val head = column().apply { setPadding(dp(SIDE), dp(56), 0, 0) }
+        val head = column().apply { setPadding(dp(SIDE), dp(TOP), 0, 0) }
         shelves.list.addView(head)
         note(head, "")
         var buttons: LinearLayout? = null
@@ -762,7 +768,7 @@ class MainActivity : Activity() {
         var episodes: HorizontalGridView? = null
         var turn = 0
         var shown = -1
-        fun mark(n: Int) { seasons?.let { row -> for (i in 0 until row.childCount) row.getChildAt(i).apply { alpha = if (tag == n) 1f else 0.6f; if (tag == n) row.chosen = this } } }
+        fun mark(n: Int) { seasons?.let { row -> for (i in 0 until row.childCount) row.getChildAt(i).apply { isSelected = tag == n; if (tag == n) row.chosen = this } } }
         /** Until a season is there, nobody can open an episode of the one before. */
         fun ready(on: Boolean) { episodes?.apply { alpha = if (on) 1f else 0.35f; descendantFocusability = if (on) FrameLayout.FOCUS_AFTER_DESCENDANTS else FrameLayout.FOCUS_BLOCK_DESCENDANTS } }
 
@@ -812,30 +818,30 @@ class MainActivity : Activity() {
             }
             head.removeAllViews()
             fun words(v: View, top: Int, width: Int = 560) = head.addView(v, LinearLayout.LayoutParams(dp(width), WRAP_CONTENT).apply { topMargin = dp(top) })
-            if (item.isEpisode && show != null) words(body(show.title, 18f).apply { setTextColor(getColor(R.color.brand)) }, 0)
-            words(title(item.title, 36f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 2)
+            if (item.isEpisode && show != null) words(body(show.title).apply { setTextColor(getColor(R.color.brand)) }, 0)
+            words(title(item.title, 36f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 4)
             val length = file?.duration ?: 0.0
-            words(body(listOf(
+            words(body(facts(
                 if (item.isEpisode) "Season ${item.season}, episode ${item.episode}" else "",
                 item.year.takeIf { y -> y > 0 }?.toString().orEmpty(),
                 if (length > 0) length(length) else "",
                 item.contentRating,
-                item.rating.takeIf { n -> n > 0 }?.let { n -> "★ %.1f".format(n) }.orEmpty(),
+                item.rating.takeIf { n -> n > 0 }?.let { n -> "%.1f/10".format(n) }.orEmpty(),
                 item.genres.take(3).joinToString(", "),
-            ).filter { t -> t.isNotEmpty() }.joinToString("   ·   "), 15f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, 6)
+            ), 14f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, 8)
             val about = item.overview.ifEmpty { item.tagline }
-            if (about.isNotEmpty()) words(body(about, 16f).apply { maxLines = if (children.isEmpty()) 6 else 3; ellipsize = TextUtils.TruncateAt.END; setTextColor(getColor(R.color.text)) }, 14)
+            if (about.isNotEmpty()) words(body(about, 16f).apply { maxLines = if (children.isEmpty()) 6 else 3; ellipsize = TextUtils.TruncateAt.END; setTextColor(getColor(R.color.text)) }, 16)
             if (file != null) words(body(facts(file), 14f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 12)
 
-            val row = line(12)
+            val row = line(GAP)
             buttons = row
             fun add(key: String, b: TextView) = row.addView(b.apply { tag = key })
             if (children.isEmpty()) {
                 val at = item.position
-                add("play", button(if (at > 0) "Resume, ${length(length - at)} left" else "Play", R.drawable.play) { play(id) })
-                if (at > 0) add("start", button("From the start") { play(id, 0.0) })
-                r.next?.let { n -> add("next", button("Next episode") { detail(n.id, instead = true) }) }
-                if (show != null) add("all", button("All episodes") {
+                add("play", button(if (at > 0) "Resume, ${length(length - at)} left" else "Play", Icons.drawable.ic_play_fill, R.style.MainButton) { play(id) })
+                if (at > 0) add("start", button("Start over", Icons.drawable.ic_rotate_ccw) { play(id, 0.0) })
+                r.next?.let { n -> add("next", button("Next episode", Icons.drawable.ic_skip_forward) { detail(n.id, instead = true) }) }
+                if (show != null) add("all", button("All episodes", Icons.drawable.ic_list_video) {
                     val page = screens.indexOfLast { p -> p.item == show.id }
                     if (page < 0) detail(show.id, item.season, true, id)
                     else {
@@ -844,21 +850,21 @@ class MainActivity : Activity() {
                     }
                 })
             } else r.nextEpisode?.let { n ->
-                add("play", button("${if (n.position > 0) "Resume" else "Play"} ${n.number()}", R.drawable.play) { play(n.id) })
+                add("play", button("${if (n.position > 0) "Resume" else "Play"} ${n.number()}", Icons.drawable.ic_play_fill, R.style.MainButton) { play(n.id) })
             }
             val seen = if (children.isEmpty()) item.watched else children.all { c -> c.unplayedCount == 0 }
-            add("seen", button(if (seen) "Watched" else "Mark watched", if (seen) R.drawable.check else 0) {
+            add("seen", button(if (seen) "Watched" else "Mark as watched", if (seen) Icons.drawable.ic_check else Icons.drawable.ic_circle_check) {
                 val mark = { change { setPlayed(item, !seen) } }
                 if (children.isEmpty()) mark()
-                else ask(if (seen) "Mark all of it as not watched?" else "Mark all of it as watched?", "This changes every episode of ${item.title}${if (seen) "" else ", ${children.sumOf { c -> c.unplayedCount }} in all"}.", if (seen) "Mark not watched" else "Mark watched") { mark() }
+                else ask(if (seen) "Mark all of it as not watched?" else "Mark all of it as watched?", "This changes every episode of ${item.title}${if (seen) "" else ", ${children.sumOf { c -> c.unplayedCount }} in all"}.", if (seen) "Mark as not watched" else "Mark as watched") { mark() }
             })
             if (!item.isEpisode) {
                 val listed = item.userData?.watchlist == true
-                add("list", button(if (listed) "On your watchlist" else "Add to watchlist", if (listed) R.drawable.check else 0) { change { setWatchlist(item, !listed) } })
+                add("list", button(if (listed) "On your watchlist" else "Add to watchlist", if (listed) Icons.drawable.ic_bookmark_fill else Icons.drawable.ic_bookmark) { change { setWatchlist(item, !listed) } })
             }
-            for (i in 0 until row.childCount) (row.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12)
+            for (i in 0 until row.childCount) (row.getChildAt(i).layoutParams as LinearLayout.LayoutParams).marginEnd = dp(GAP)
             // It scrolls when the buttons are too many, and clips nothing that grows in focus.
-            row.setPadding(dp(SIDE), dp(6), dp(SIDE), dp(6))
+            row.setPadding(dp(SIDE), dp(4), dp(SIDE), dp(4))
             head.addView(sideways(row), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = -dp(SIDE); topMargin = dp(16); bottomMargin = dp(12) })
             if (top(s) && (inHead || view.findFocus() == null)) ((0 until row.childCount).map(row::getChildAt).firstOrNull { b -> b.tag == held } ?: row.getChildAt(0)).requestFocus()
 
@@ -870,13 +876,13 @@ class MainActivity : Activity() {
             if (all.isEmpty()) return
             val open = all.firstOrNull { c -> c.season == picked } ?: all.firstOrNull { c -> c.season == (next?.season ?: 1) } ?: all[0]
             if (seasons == null) {
-                val names = Picks(this).apply { setPadding(dp(SIDE), dp(6), dp(SIDE), dp(6)) }
+                val names = Picks(this).apply { setPadding(dp(SIDE), dp(4), dp(SIDE), dp(4)) }
                 // Resting on a season shows it. Whoever then goes down gets that season's episodes.
-                for (c in all) names.addView(button(c.title.ifEmpty { "Season ${c.season}" }) { showSeason(c, 0) }.apply {
+                for (c in all) names.addView(button(c.title.ifEmpty { "Season ${c.season}" }, look = R.style.Pick) { showSeason(c, 0) }.apply {
                     tag = c.season
                     val soon = Runnable { if (picked != tag) showSeason(c, 0) }
                     setOnFocusChangeListener { v, on -> v.removeCallbacks(soon); if (on) v.postDelayed(soon, 250) }
-                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
+                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(4) })
                 seasons = names
                 shelves.list.addView(sideways(names), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 showSeason(open, wanted.takeIf { e -> e > 0 } ?: next?.id)
@@ -894,6 +900,6 @@ class MainActivity : Activity() {
         val sound = file.audio.map { listOf(Languages.name(it.language), when (it.channels) { 0 -> ""; 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "" }).filter(String::isNotEmpty).joinToString(" ") }.filter(String::isNotEmpty).distinct()
         val text = file.subtitles.orEmpty().map { Languages.name(it.language) }.filter(String::isNotEmpty).distinct()
         fun few(l: List<String>) = l.take(3).joinToString(", ") + if (l.size > 3) " and ${l.size - 3} more" else ""
-        return listOf(listOf(size, file.hdr).filter(String::isNotEmpty).joinToString(" "), few(sound), if (text.isEmpty()) "" else "Subtitles: ${few(text)}").filter(String::isNotEmpty).joinToString("   ·   ")
+        return listOf(listOf(size, file.hdr).filter(String::isNotEmpty).joinToString(" "), few(sound), if (text.isEmpty()) "" else "Subtitles: ${few(text)}").let { facts(*it.toTypedArray()) }
     }
 }

@@ -33,7 +33,7 @@ import androidx.lifecycle.viewModelScope
 import coil3.SingletonImageLoader
 import io.github.mynamearnav.lex.BuildConfig
 import io.github.mynamearnav.lex.Graph
-import io.github.mynamearnav.lex.R
+import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.ServerAddress
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.graph
@@ -110,7 +110,7 @@ fun AccountHome(onBack: () -> Unit, open: (AccountPage) -> Unit) {
     SettingsPage(who.userName, onBack, { scroll.value > header }, scroll) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Side).padding(top = 4.dp).onSizeChanged { header = it.height }) {
             Text(who.userName, Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
-            if (server.isNotEmpty()) Text(server, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+            if (server.isNotEmpty()) Text(server, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium)
             Text(facts(ServerAddress.short(who.url), version.ifEmpty { null }?.let { "Lex $it" }), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -158,7 +158,7 @@ fun AccountHome(onBack: () -> Unit, open: (AccountPage) -> Unit) {
             RowLine()
             ValueRow("Open-source licenses", opens = true) { open(AccountPage.Licenses) }
             RowLine()
-            ValueRow("Lex on GitHub", end = { Icon(painterResource(R.drawable.ic_external_link), null, Modifier.size(18.dp), tint = Lex.colors.faint) }) { if (!browser.open(PROJECT)) actions.say("There’s no browser on this phone.") }
+            ValueRow("Lex on GitHub", end = { Icon(painterResource(R.drawable.ic_external_link), null, Modifier.size(20.dp), tint = Lex.colors.faint) }) { if (!browser.open(PROJECT)) actions.say("There’s no browser on this phone.") }
         }
     }
 
