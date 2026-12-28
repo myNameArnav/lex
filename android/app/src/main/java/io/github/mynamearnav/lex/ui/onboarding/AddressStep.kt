@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -101,7 +102,9 @@ fun AddressStep(onBack: () -> Unit, onServer: (Server) -> Unit) {
     val scope = rememberCoroutineScope()
     val model = lexViewModel { AddressModel(ServerFinder(context.applicationContext, it.plain)) }
     val state by model.state.collectAsStateWithLifecycle()
-    val address: TextFieldState = rememberTextFieldState(context.graph.account.lastUrl.let { if (it.isEmpty()) "" else if (it.startsWith("https")) it else ServerAddress.short(it) })
+    val last = remember { context.graph.account.lastUrl.let { if (it.isEmpty()) "" else if (it.startsWith("https")) it else ServerAddress.short(it) } }
+    // Selected, so that typing another one replaces it: the address at home is no use elsewhere.
+    val address: TextFieldState = rememberTextFieldState(last, TextRange(0, last.length))
     var refused by remember { mutableStateOf(false) }
     val connect = { model.connect(address.text.toString()) }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) connect() else refused = true }

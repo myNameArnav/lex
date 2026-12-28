@@ -138,7 +138,8 @@ private fun LookingLine(nearby: Nearby, onAgain: () -> Unit) = Row(Modifier.fill
     Text(
         when {
             nearby.looking && !nearby.offline -> "Looking on your network"
-            nearby.offline -> "Connect to Wi-Fi to find servers nearby"
+            nearby.offline && nearby.servers.isNotEmpty() -> "Where you signed in last"
+            nearby.offline -> "No Wi-Fi to look on. Away from home, enter your server’s address."
             nearby.servers.isEmpty() -> "None found on your network"
             else -> "On your network"
         },
