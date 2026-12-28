@@ -82,7 +82,8 @@ class LibraryViewModel(private val graph: Graph, private val saved: SavedStateHa
     private fun open(choice: Choice, keep: Boolean = false) {
         val old = _state.value
         saved["choice"] = lexJson.encodeToString(Choice.serializer(), choice)
-        phone.edit { putLong("library", choice.library).putString("librarySort", choice.sort.name) }
+        // A look at one genre says nothing about where to start next time.
+        if (choice.genre == null) phone.edit { putLong("library", choice.library).putString("librarySort", choice.sort.name) }
         _state.update { it.copy(choice = choice, error = null) }
         cancelAll()
         if (choice.library != old.choice.library || old.genres.isEmpty()) loadGenres(choice)
