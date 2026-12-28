@@ -1,9 +1,13 @@
 package io.github.mynamearnav.lex.player
 
 import io.github.mynamearnav.lex.data.Chapter
+import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.data.Segment
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.player.TrackChoice.Found
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,6 +71,54 @@ class MomentsTest {
         assertEquals(10, s.add(-10, 2500))
         assertFalse(s.goesOn(3500))
         assertEquals(10, s.add(-10, 3500))
+    }
+}
+
+class AutopilotTest {
+    private fun prefs(vararg set: Pair<String, JsonPrimitive>) = Preferences(JsonObject(mapOf(*set)))
+    private val next = Item(id = 2)
+    private val moments = Moments(listOf(Segment("intro", 10.0, 40.0), Segment("credits", 900.0, 1000.0)), emptyList(), 1000.0, true, 5)
+
+    @Test fun `counts down to the next title from its credits on`() {
+        val a = Autopilot { prefs("countdown" to JsonPrimitive(5)) }
+        assertNull(a.pass(890.0, 1.0, moments, next, false))
+        assertNull(a.upNext)
+        assertNull(a.pass(900.0, 1.0, moments, next, false))
+        assertEquals(5.0, a.upNext!!.left!!, 0.0)
+        repeat(4) { assertNull(a.pass(901.0 + it, 1.0, moments, next, false)) }
+        assertEquals(Autopilot.Move.Next, a.pass(905.0, 1.0, moments, next, false))
+    }
+
+    @Test fun `going back or declining takes the offer away`() {
+        val a = Autopilot { prefs("countdown" to JsonPrimitive(5)) }
+        a.pass(900.0, 1.0, moments, next, false)
+        a.pass(500.0, 1.0, moments, next, false)
+        assertNull(a.upNext)
+        a.pass(900.0, 1.0, moments, next, false)
+        a.decline()
+        assertNull(a.pass(901.0, 1.0, moments, next, false))
+        assertNull(a.upNext)
+    }
+
+    @Test fun `without autoplay the offer waits`() {
+        val a = Autopilot { prefs("autoplayNext" to JsonPrimitive(false)) }
+        repeat(60) { assertNull(a.pass(900.0 + it, 1.0, moments, next, false)) }
+        assertNull(a.upNext!!.left)
+    }
+
+    @Test fun `skips the intro only once`() {
+        val a = Autopilot { prefs("autoSkipIntro" to JsonPrimitive(true)) }
+        assertEquals(40.0, (a.pass(10.0, 1.0, moments, next, false) as Autopilot.Move.Jump).to, 0.0)
+        assertNull(a.pass(10.0, 1.0, moments, next, false))
+    }
+
+    @Test fun `asks after four titles that nobody touched`() {
+        val a = Autopilot { prefs() }
+        repeat(4) { assertTrue(a.mayGoOn()); a.startOver(onItsOwn = true) }
+        assertFalse(a.mayGoOn())
+        assertTrue(a.asks)
+        a.touched()
+        assertTrue(a.mayGoOn())
     }
 }
 

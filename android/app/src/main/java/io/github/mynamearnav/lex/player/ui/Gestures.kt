@@ -71,7 +71,6 @@ fun Modifier.playerGestures(g: PlayerGestures): Modifier {
                     continue
                 }
                 val finger = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
-                if (event.changes.none { it.pressed }) break
                 if (event.changes.count { it.pressed } > 1 && doing in setOf(Doing.Nothing, Doing.Pinching)) {
                     val now = event.calculateCentroidSize()
                     if (doing == Doing.Pinching && spread > 0) to.pinch(now / spread)
@@ -89,11 +88,13 @@ fun Modifier.playerGestures(g: PlayerGestures): Modifier {
                 } else if (doing == Doing.Pulling) {
                     to.pull(finger.position.y - last)
                     val took = finger.uptimeMillis - lastAt
-                    if (took > 0) speed = (finger.position.y - last) * 1000 / took
+                    if (took > 0 && finger.pressed) speed = (finger.position.y - last) * 1000 / took
                     last = finger.position.y
                 }
                 lastAt = finger.uptimeMillis
                 event.changes.forEach { it.consume() }
+                // Only now, as a quick finger covers much of its way with the last event.
+                if (event.changes.none { it.pressed }) break
             }
             when (doing) {
                 Doing.Holding -> to.release()

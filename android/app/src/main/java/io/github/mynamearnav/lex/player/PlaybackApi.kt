@@ -76,6 +76,17 @@ suspend fun <T> patiently(ask: suspend () -> T): T {
     return ask()
 }
 
+/** Returns once Lex answers again. */
+suspend fun LexApi.awaitServer(failed: () -> Unit) {
+    var wait = 500L
+    while (true) {
+        delay(wait)
+        if (runCatching { text("GET", url("/api/public/info")) }.isSuccess) return
+        failed()
+        wait = minOf(wait * 2, 4000)
+    }
+}
+
 suspend fun OkHttpClient.bytes(url: HttpUrl): ByteArray = withContext(Dispatchers.IO) {
     newCall(Request.Builder().url(url).build()).execute().use {
         if (!it.isSuccessful) throw Refusal(it.code, "The server answered with error ${it.code}.")

@@ -72,6 +72,9 @@ private fun Film(
     val fast = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val stage = playback.stage
     var before by remember { mutableFloatStateOf(1f) }
+    // Where the fingers are. The animations follow a frame later, too late to decide on when a quick one lets go.
+    var wide by remember { mutableFloatStateOf(0f) }
+    var down by remember { mutableFloatStateOf(0f) }
 
     HideByItself(controls, playback)
     // Something new starts with its name on screen.
@@ -114,14 +117,19 @@ private fun Film(
             signs.fast = false
         }
 
-        override fun pinch(by: Float) { if (!busy) scope.launch { zoom.snapTo((zoom.value + (by - 1) * 2.2f).coerceIn(0f, 1f)) } }
+        override fun pinch(by: Float) {
+            if (busy) return
+            wide = (wide + (by - 1) * 2.2f).coerceIn(0f, 1f)
+            scope.launch { zoom.snapTo(wide) }
+        }
 
         override fun pinched() {
             if (busy) return
-            val fill = zoom.value > .5f
+            val fill = wide > .5f
+            wide = if (fill) 1f else 0f
             signs.say(if (fill) "Fill the screen" else "Whole picture")
             feel.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            scope.launch { zoom.animateTo(if (fill) 1f else 0f, fast) }
+            scope.launch { zoom.animateTo(wide, fast) }
         }
 
         override fun slide(side: Int, by: Float) {
@@ -134,10 +142,16 @@ private fun Film(
             signs.level = null
         }
 
-        override fun pull(by: Float) { if (!controls.locked && controls.panel == null) scope.launch { pulled.snapTo((pulled.value + by).coerceAtLeast(0f)) } }
+        override fun pull(by: Float) {
+            if (controls.locked || controls.panel != null) return
+            down = (down + by).coerceAtLeast(0f)
+            scope.launch { pulled.snapTo(down) }
+        }
 
         override fun pulled(speed: Float) {
-            if (pulled.value > height * .25f || speed > 2500 && pulled.value > 0) onClose()
+            val far = down > height * .25f || speed > 2500 && down > 0
+            down = 0f
+            if (far) onClose()
             else scope.launch { pulled.animateTo(0f, fast) }
         }
     }

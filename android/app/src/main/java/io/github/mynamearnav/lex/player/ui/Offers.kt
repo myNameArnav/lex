@@ -2,12 +2,15 @@ package io.github.mynamearnav.lex.player.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,7 +67,7 @@ import kotlin.math.ceil
 
 /** What the film offers at the right moment: skipping a part, and the next episode. They stay put when the controls come and go. */
 @Composable
-fun Offers(playback: Playback, controls: Controls, prefs: Preferences, modifier: Modifier) = Box(modifier.fillMaxSize()) {
+fun Offers(playback: Playback, controls: Controls, prefs: Preferences, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxSize()) {
     var skippable by remember { mutableStateOf<Segment?>(null) }
     LaunchedEffect(playback) { while (true) { skippable = playback.skippable(); delay(200) } }
     val free = controls.panel == null && controls.scrub == null && !controls.locked && playback.stage == Stage.On && !playback.stillThere
@@ -82,19 +85,23 @@ fun Offers(playback: Playback, controls: Controls, prefs: Preferences, modifier:
         ) { Text(if (segment.kind == "intro") "Skip intro" else "Skip credits") }
     }
 
+    // On a phone on its side the card would cover the play button.
+    val narrow = controls.shown && maxWidth > maxHeight && maxHeight < 560.dp
     var offer by remember { mutableStateOf<UpNext?>(null) }
     playback.upNext?.let { offer = it }
-    AnimatedVisibility(free && playback.upNext != null, place, enter, fadeOut(tween(160))) { offer?.let { NextCard(it, prefs, playback::next, playback::declineNext) } }
+    AnimatedVisibility(free && playback.upNext != null, place, enter, fadeOut(tween(160))) { offer?.let { NextCard(it, narrow, prefs, playback::next, playback::declineNext) } }
 }
 
 @Composable
-private fun NextCard(offer: UpNext, prefs: Preferences, onPlay: () -> Unit, onCancel: () -> Unit) =
+private fun NextCard(offer: UpNext, narrow: Boolean, prefs: Preferences, onPlay: () -> Unit, onCancel: () -> Unit) =
     Row(
-        Modifier.widthIn(max = 420.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large).padding(12.dp),
-        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        Modifier.widthIn(max = if (narrow) 236.dp else 420.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         val next = offer.item
-        Artwork(if (next.isSpoiler(prefs)) Images.safeWide(next, 480) else Images.wide(next, 480), next.number(), Modifier.width(148.dp).aspectRatio(16 / 9f), MaterialTheme.shapes.small)
+        AnimatedVisibility(!narrow, enter = fadeIn(tween(160)) + expandHorizontally(tween(200)), exit = fadeOut(tween(100)) + shrinkHorizontally(tween(200))) {
+            Artwork(if (next.isSpoiler(prefs)) Images.safeWide(next, 480) else Images.wide(next, 480), next.number(), Modifier.padding(end = 14.dp).width(148.dp).aspectRatio(16 / 9f), MaterialTheme.shapes.small)
+        }
         Column(Modifier.weight(1f, fill = false)) {
             // Read out once, and not with every second.
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {

@@ -15,6 +15,7 @@ libunibreak | zlib License | Copyright (C) Wu Yongwei, Tom Hacohen, Petr Filipsk
 LLVM libc++ | Apache License 2.0 | The LLVM Project, with the LLVM exceptions
 Lucide icons | ISC License | Copyright (c) 2026 Lucide Icons and Contributors. Some are from Feather, Copyright (c) 2013-present Cole Bemis, under the MIT License
 OkHttp and Okio | Apache License 2.0 | Square, Inc.
+Plonk | MIT License | Copyright (c) 2026 Arnav Jain
 === Apache License 2.0
 Apache License Version 2.0, January 2004 http://www.apache.org/licenses/
 

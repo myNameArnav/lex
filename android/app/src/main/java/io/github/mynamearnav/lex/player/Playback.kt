@@ -43,10 +43,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.IOException
 
 /**
@@ -83,13 +84,9 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     /** Lex is asked for the same film in another form, while the old one plays on. */
     var changing by mutableStateOf(false)
         private set
-    var upNext by mutableStateOf<UpNext?>(null)
-        private set
+    val upNext get() = auto.upNext
     /** Asks whether someone is still there, instead of playing on. */
-    var stillThere by mutableStateOf(false)
-        private set
-    /** The credits can only be skipped when they don't lead to the next episode. */
-    private var nextDeclined by mutableStateOf(false)
+    val stillThere get() = auto.asks
     var trickplay by mutableStateOf<Trickplay?>(null)
         private set
     /** kbit/s, or 0 for the original. */
@@ -110,29 +107,27 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         if (busy != null && stage != Stage.On) stage = Stage.Queued(busy) else if (busy == null && stage is Stage.Queued) stage = Stage.Starting
     }
     private val memory = TrackMemory(context, graph.account)
+    private val auto = Autopilot { prefs }
     private var wishes = Wishes()
     private var opening: Job? = null
     private var ticking: Job? = null
     private var reconnecting: Job? = null
-    /** How often in a row playback went on without anybody touching anything. */
-    private var untouched = 0
     /** When it last asked for a new session. One that ends again at once has another reason. */
     private var renewed = 0L
     private var askedFile = 0L
-    private var introSkipped = false
     private var reported = 0L
     private val prefs get() = graph.preferences.current.value
 
     init {
         exo.addListener(this)
-        scope.launch { graph.account.current.collect { if (it == null && item != null) close() } }
+        scope.launch { graph.account.current.map { it?.token }.distinctUntilChanged().drop(1).collect { if (item != null) close() } }
     }
 
     // Starting
 
     /** @param from seconds, or null to go on where someone stopped. @param file 0 for the best one, or an extra's */
-    fun open(item: Item, from: Double?, file: Long, play: Boolean = true) {
-        leave()
+    fun open(item: Item, from: Double?, file: Long, play: Boolean = true, onItsOwn: Boolean = false) {
+        leave(onItsOwn)
         this.item = item
         askedFile = file
         stage = Stage.Starting
@@ -173,6 +168,8 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     private fun load(start: Double, sound: Stream?, sub: Stream?) {
         val n = now ?: return
         val old = exo.currentMediaItem?.takeIf { it.mediaId == n.item.id.toString() }?.mediaMetadata
+        // A decoder that is kept can fail to notice that the picture now has another size.
+        if (old != null) exo.stop()
         exo.setMediaSource(sources().createMediaSource(
             MediaItem.Builder().setMediaId(n.item.id.toString()).setUri(graph.api.url(n.plan.url).toString())
                 .setMimeType(if (n.plan.hls) MimeTypes.APPLICATION_M3U8 else null).setMediaMetadata(old ?: n.metadata(prefs)).build()),
@@ -199,10 +196,11 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     // Playing
 
     /** Someone is there. */
-    fun touched() { untouched = 0 }
+    fun touched() = auto.touched()
 
     fun play() {
         touched()
+        if (stillThere) return here()
         if (stage == Stage.Ended) return again()
         if (exo.playbackState == Player.STATE_IDLE && stage == Stage.On) exo.prepare()
         exo.play()
@@ -211,8 +209,8 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     fun pause() = exo.pause()
     fun toggle() { touched(); if (playing && stage != Stage.Ended) pause() else play() }
 
-    /** In milliseconds. The player's own runs past the end while a longer track finishes. */
-    fun position(): Long = exo.currentPosition.let { p -> if (exo.duration == C.TIME_UNSET) p else minOf(p, exo.duration) }
+    /** In milliseconds. */
+    fun position(): Long = exo.shownPosition
 
     fun buffered(): Long = exo.bufferedPosition
 
@@ -237,10 +235,10 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     fun rate(to: Float) { exo.setPlaybackSpeed(to) }
 
     /** What the skip button would skip now, or null. */
-    fun skippable(): Segment? = now?.moments?.takeIf { stage == Stage.On }?.skippable(position() / 1000.0, now?.next == null || nextDeclined)
+    fun skippable(): Segment? = now?.moments?.takeIf { stage == Stage.On }?.skippable(position() / 1000.0, now?.next == null || auto.declined)
 
     fun skip(s: Segment) {
-        if (s.kind == "intro") introSkipped = true
+        if (s.kind == "intro") auto.introSkipped()
         seek(now?.moments?.after(s) ?: s.end)
     }
 
@@ -249,48 +247,33 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         if (stage != Stage.On) return
         val clock = SystemClock.elapsedRealtime()
         if (clock - reported >= BEAT) report()
-        val t = position() / 1000.0
-        val asleep = sleep.left()
-        if (asleep != null && playing) {
-            exo.volume = (asleep / FADE).toFloat().coerceIn(0f, 1f)
-            if (asleep == 0L) {
-                sleep.off()
-                pause()
-                exo.volume = 1f
-                notice = "Paused by the sleep timer"
-            }
-        }
+        sleep.left()?.takeIf { playing }?.let(::fallAsleep)
         if (!playing || buffering) return
-        val at = n.moments.nextAt
-        val intro = n.moments.intro
-        if (prefs.autoSkipIntro && !introSkipped && intro != null && n.moments.skippable(t, false) === intro) {
-            introSkipped = true
-            exo.seekTo((intro.end * 1000).toLong())
-            notice = "Skipped the intro"
-        } else if (at != null && n.next != null && !nextDeclined && !sleep.atEnd) {
-            val offered = upNext
-            if (t < at - 1) upNext = null
-            else if (offered == null && t >= at) {
-                val auto = prefs.autoplayNext
-                if (auto && prefs.autoSkipCredits && n.moments.credits != null) advance()
-                else upNext = UpNext(n.next, if (auto) Countdown(prefs.countdown) else null)
-            } else if (offered != null && offered.pass(TICK / 1000.0)) advance()
-        } else if (at == null && prefs.autoSkipCredits) {
-            val credits = n.moments.skippable(t, true)
-            if (credits?.kind == "credits" && !nextDeclined) {
-                nextDeclined = true
-                exo.seekTo((n.moments.after(credits) * 1000).toLong())
-                notice = "Skipped the credits"
+        when (val move = auto.pass(position() / 1000.0, TICK / 1000.0, n.moments, n.next, sleep.atEnd)) {
+            is Autopilot.Move.Jump -> {
+                exo.seekTo((move.to * 1000).toLong())
+                notice = move.words
             }
+            Autopilot.Move.Next -> advance()
+            null -> Unit
         }
+    }
+
+    /** Gets quieter first. */
+    private fun fallAsleep(left: Long) {
+        exo.volume = (left / FADE).toFloat().coerceIn(0f, 1f)
+        if (left > 0) return
+        sleep.off()
+        pause()
+        exo.volume = 1f
+        notice = "Paused by the sleep timer"
     }
 
     // The end, and what follows
 
     fun declineNext() {
         touched()
-        upNext = null
-        nextDeclined = true
+        auto.decline()
     }
 
     fun next() {
@@ -301,22 +284,12 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     /** Goes on by itself, unless nobody seems to be watching any more. */
     private fun advance() {
         val next = now?.next ?: return
-        upNext = null
-        if (untouched >= PATIENCE) {
-            pause()
-            stillThere = true
-            return
-        }
-        val before = untouched
+        if (!auto.mayGoOn()) return pause()
         if (stage != Stage.Ended) report(ended = true)
-        open(next, null, 0)
-        untouched = before + 1
+        open(next, null, 0, onItsOwn = true)
     }
 
-    fun here() {
-        stillThere = false
-        next()
-    }
+    fun here() = next()
 
     private fun ended() {
         val n = now ?: return
@@ -326,18 +299,16 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         report(ended = true)
         finish(n)
         stage = Stage.Ended
-        upNext = null
         when {
             sleep.atEnd -> sleep.off()
             n.extra != null -> close()
-            n.next != null && prefs.autoplayNext && !nextDeclined -> advance()
+            n.next != null && prefs.autoplayNext && !auto.declined -> advance()
         }
     }
 
     /** From the start, or after an error from where it was. */
     fun again() {
         touched()
-        stillThere = false
         val n = now
         if (stage is Stage.Failed) retry() else if (n != null) open(n.item, 0.0, n.file.id)
     }
@@ -350,7 +321,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     }
 
     /** Ends what is on, so that something else can start. */
-    private fun leave() {
+    private fun leave(onItsOwn: Boolean = false) {
         opening?.cancel()
         reconnecting?.cancel()
         ticking?.cancel()
@@ -365,17 +336,13 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         visible = false
         offline = false
         changing = false
-        upNext = null
-        stillThere = false
-        nextDeclined = false
-        introSkipped = false
+        auto.startOver(onItsOwn)
         trickplay = null
         duration = 0.0
         size = VideoSize.UNKNOWN
         planner.startOver()
         renewed = 0
         lost = null
-        untouched = 0
     }
 
     private fun finish(n: Now, at: Double = here) {
@@ -509,13 +476,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         if (reconnecting?.isActive == true) return
         val since = SystemClock.elapsedRealtime()
         reconnecting = scope.launch {
-            var wait = 500L
-            while (true) {
-                delay(wait)
-                wait = minOf(wait * 2, 4000)
-                if (runCatching { graph.api.text("GET", graph.api.url("/api/public/info")) }.isSuccess) break
-                if (SystemClock.elapsedRealtime() - since > 1000) offline = true
-            }
+            graph.api.awaitServer { if (SystemClock.elapsedRealtime() - since > 1000) offline = true }
             offline = false
             Log.i(TAG, "connected again")
             if (now == null || exo.currentMediaItem == null) retry() else exo.prepare()
@@ -588,19 +549,8 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         val n = now ?: return
         if (stage != Stage.On) return
         reported = SystemClock.elapsedRealtime()
-        val c = exo.videoDecoderCounters
-        val body = buildJsonObject {
-            put("sessionId", n.plan.sessionId); put("fileId", n.file.id); put("method", n.plan.method)
-            put("position", position() / 1000.0)
-            // Lex counts only time between two reports that say it was playing.
-            put("paused", !ended && !exo.playWhenReady)
-            put("stats", buildJsonObject {
-                put("bufferAhead", exo.totalBufferedDuration / 1000.0); put("buffering", buffering)
-                put("droppedFrames", c?.droppedBufferCount ?: 0); put("totalFrames", (c?.renderedOutputBufferCount ?: 0) + (c?.droppedBufferCount ?: 0))
-                put("resolution", if (size.width > 0) "${size.width}x${size.height}" else ""); put("rate", speed); put("volume", 1)
-            })
-        }
-        reports.progress(body) {
+        // Lex counts only time between two reports that say it was playing.
+        reports.progress(exo.progress(n, paused = !ended && !exo.playWhenReady)) {
             if (now !== n) return@progress
             if (it is Refusal && it.code == 410) stopped()
             else if (it is Refusal && it.code == 404 && renewable()) replan(fresh = true)
@@ -617,7 +567,5 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         private const val TICK = 250L
         private const val BEAT = 10_000L
         private const val FADE = 8000.0
-        /** Titles that play on by themselves before it asks. */
-        private const val PATIENCE = 4
     }
 }
