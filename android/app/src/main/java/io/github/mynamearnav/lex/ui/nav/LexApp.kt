@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +56,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.github.mynamearnav.lex.Entry
 import io.github.mynamearnav.lex.Graph
+import io.github.mynamearnav.lex.Shortcuts
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.graph
@@ -79,6 +82,7 @@ import io.github.mynamearnav.lex.ui.search.SearchScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Tells a tab that its button was tapped while it was open: go to the top. Search also opens the keyboard. */
@@ -171,6 +175,14 @@ private fun SignedInApp(graph: Graph) {
     val root = Tab.entries.firstOrNull { t -> here?.hierarchy?.any { it.hasRoute(route(t)::class) } == true }
     if (root != null && root != tab) tab = root
 
+    LaunchedEffect(actions) {
+        nav.currentBackStackEntryFlow.first() // The pages are only there once the screen has a size.
+        Shortcuts.asked.collect {
+            when (it) { Entry.Search -> actions.openSearch(); Entry.Account -> actions.openAccount(); else -> return@collect }
+            Shortcuts.asked.value = null
+        }
+    }
+
     fun tap(t: Tab) {
         if (t != tab) nav.toTab(t)
         else if (root == null) nav.popBackStack(route(t)::class, false) || nav.popBackStack(nav.graph.findStartDestination().id, false)
@@ -180,27 +192,25 @@ private fun SignedInApp(graph: Graph) {
     CompositionLocalProvider(LocalActions provides actions, LocalTabTaps provides taps) {
         BoxWithConstraints {
             val rail = maxWidth >= 600.dp || maxHeight < 480.dp
-            val pages: @Composable (Modifier) -> Unit = { modifier ->
-                Box(modifier) {
-                    Pages(nav)
-                    SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
-                }
-            }
-            if (rail) Row {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+            // The pages keep their place in this whether there is a rail or a bar. If it changed, turning the phone would lose what they saved.
+            Row {
+                if (rail) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     for (t in Tab.entries) NavigationRailItem(
                         t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
                         colors = NavigationRailItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     )
                 }
-                pages(Modifier.weight(1f))
-            } else Column {
-                pages(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars))
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    for (t in Tab.entries) NavigationBarItem(
-                        t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    )
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f).consumeWindowInsets(if (rail) WindowInsets(0) else WindowInsets.navigationBars)) {
+                        Pages(nav)
+                        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+                    }
+                    if (!rail) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                        for (t in Tab.entries) NavigationBarItem(
+                            t == tab, { tap(t) }, { Icon(painterResource(t.icon), null, Modifier.size(22.dp)) }, label = { Text(t.label) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.onSurface, indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                        )
+                    }
                 }
             }
         }
