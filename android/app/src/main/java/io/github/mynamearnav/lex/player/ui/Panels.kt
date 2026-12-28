@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.player.ui
 
+import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
 import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.graph
@@ -177,6 +179,7 @@ private fun turnName(t: Turn) = when (t) { Turn.Usual -> "Automatic"; Turn.Lands
 @Composable
 fun TurningPanel(turned: Turn, onTurn: (Turn) -> Unit) = Column { for (t in Turn.entries) Choice(turnName(t), null, t == turned) { onTurn(t) } }
 
+@OptIn(UnstableApi::class)
 @Composable
 fun InfoPanel(playback: Playback) {
     val now = playback.now ?: return

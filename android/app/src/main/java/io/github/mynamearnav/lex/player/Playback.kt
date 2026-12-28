@@ -8,6 +8,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -90,7 +91,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     var trickplay by mutableStateOf<Trickplay?>(null)
         private set
     /** kbit/s, or 0 for the original. */
-    var quality by mutableStateOf(graph.settings.saved.getInt("quality", 0))
+    var quality by mutableIntStateOf(graph.settings.saved.getInt("quality", 0))
         private set
     /** A short word about something that happened by itself. */
     var notice by mutableStateOf<String?>(null)

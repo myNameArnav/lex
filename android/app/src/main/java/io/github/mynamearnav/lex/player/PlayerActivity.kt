@@ -66,6 +66,7 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(state)
         val dark = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(dark, dark)
+        hideBars()
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         pip = PictureInPicture(this)
         val request = Request.from(intent)
@@ -124,10 +125,13 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
+        // Dialogs and Android's own panels bring them back.
+        if (hasFocus) hideBars()
+    }
+
+    private fun hideBars() = WindowCompat.getInsetsController(window, window.decorView).run {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onStart() {

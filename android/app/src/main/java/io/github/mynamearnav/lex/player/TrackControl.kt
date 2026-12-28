@@ -3,6 +3,7 @@ package io.github.mynamearnav.lex.player
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
@@ -48,7 +49,7 @@ class TrackControl(private val exo: ExoPlayer, private val shift: ShiftedText, p
     var failed by mutableStateOf(false)
         private set
     /** How much later than the file says subtitles show, in milliseconds. */
-    var offset by mutableStateOf(0L)
+    var offset by mutableLongStateOf(0L)
         private set
 
     private var file: MediaFile? = null
