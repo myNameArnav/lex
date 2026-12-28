@@ -1,13 +1,13 @@
 package io.github.mynamearnav.lex.player
 
-import io.github.mynamearnav.lex.ui.common.shownTitle
-import io.github.mynamearnav.lex.ui.common.number
+import io.github.mynamearnav.lex.data.shownTitle
+import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.data.Preferences
 import androidx.media3.common.MediaMetadata
 import io.github.mynamearnav.lex.data.Languages
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Stream
-import io.github.mynamearnav.lex.ui.common.facts
+import io.github.mynamearnav.lex.data.facts
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt

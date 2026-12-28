@@ -71,12 +71,12 @@ import io.github.mynamearnav.lex.ui.common.SecondButton
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.card
 import io.github.mynamearnav.lex.ui.common.sharedArt
-import io.github.mynamearnav.lex.ui.common.facts
-import io.github.mynamearnav.lex.ui.common.isSpoiler
-import io.github.mynamearnav.lex.ui.common.left
-import io.github.mynamearnav.lex.ui.common.length
+import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.left
+import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.ui.common.rememberSlow
-import io.github.mynamearnav.lex.ui.common.shownTitle
+import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.ui.theme.Lex
 import java.time.LocalDate
 

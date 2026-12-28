@@ -62,6 +62,10 @@ import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.cardTitle
+import io.github.mynamearnav.lex.data.cardDetail
+import io.github.mynamearnav.lex.data.left
 
 private enum class Picture { Fine, None, Unreachable }
 

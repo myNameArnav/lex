@@ -68,9 +68,9 @@ import io.github.mynamearnav.lex.player.Playback
 import io.github.mynamearnav.lex.player.Stage
 import io.github.mynamearnav.lex.player.Turn
 import io.github.mynamearnav.lex.player.shownTitle
-import io.github.mynamearnav.lex.ui.common.clock
-import io.github.mynamearnav.lex.ui.common.number
-import io.github.mynamearnav.lex.ui.common.shownTitle
+import io.github.mynamearnav.lex.data.clock
+import io.github.mynamearnav.lex.data.number
+import io.github.mynamearnav.lex.data.shownTitle
 
 /** Where controls may be: clear of the camera, and of Android's own bar at the edge. */
 @OptIn(ExperimentalLayoutApi::class)

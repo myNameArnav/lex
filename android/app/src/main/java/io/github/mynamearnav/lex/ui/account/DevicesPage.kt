@@ -32,7 +32,7 @@ import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.Placeholder
 import io.github.mynamearnav.lex.ui.common.Problem
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.common.facts
+import io.github.mynamearnav.lex.data.facts
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.common.rememberSlow
 import kotlinx.coroutines.launch

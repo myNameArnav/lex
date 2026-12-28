@@ -45,13 +45,13 @@ import io.github.mynamearnav.lex.ui.common.PlaceholderLine
 import io.github.mynamearnav.lex.ui.common.ProgressLine
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.card
-import io.github.mynamearnav.lex.ui.common.cardTitle
+import io.github.mynamearnav.lex.data.cardTitle
 import io.github.mynamearnav.lex.ui.common.endInset
-import io.github.mynamearnav.lex.ui.common.facts
-import io.github.mynamearnav.lex.ui.common.isSpoiler
+import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.ui.common.isWide
-import io.github.mynamearnav.lex.ui.common.left
-import io.github.mynamearnav.lex.ui.common.number
+import io.github.mynamearnav.lex.data.left
+import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.ui.common.pressable
 import io.github.mynamearnav.lex.ui.theme.Lex
 

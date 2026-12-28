@@ -1,7 +1,5 @@
-package io.github.mynamearnav.lex.ui.common
+package io.github.mynamearnav.lex.data
 
-import io.github.mynamearnav.lex.data.Item
-import io.github.mynamearnav.lex.data.Preferences
 import kotlin.math.roundToInt
 
 /** Parts of a line of facts. The spaces don't break, so that a dot never starts a line. */

@@ -16,7 +16,7 @@ android {
         // Lets several builds live side by side: ./gradlew assembleDebug -PidSuffix=.mine
         providers.gradleProperty("idSuffix").orNull?.let { applicationIdSuffix = it }
         minSdk = 26
-        // 37 needs the local network permission. The flow for it is there (data/LocalNetwork.kt).
+        // 37 needs the local network permission. The flow for it is there (LocalNetwork.kt in core).
         targetSdk = 36
         versionCode = major * 10_000 + minor * 100 + patch
         versionName = version
@@ -39,6 +39,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
     implementation(project(":tv"))
 
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
@@ -50,7 +51,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
@@ -66,11 +66,8 @@ dependencies {
     implementation("androidx.media3:media3-ui-compose:$media3")
     implementation("io.github.peerless2012:ass-kt:0.5.1") // styled subtitles
 
-    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
 }

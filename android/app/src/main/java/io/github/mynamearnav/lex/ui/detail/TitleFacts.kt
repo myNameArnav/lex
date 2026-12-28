@@ -8,9 +8,9 @@ import io.github.mynamearnav.lex.data.Person
 import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.data.UserData
-import io.github.mynamearnav.lex.ui.common.facts
-import io.github.mynamearnav.lex.ui.common.isSpoiler
-import io.github.mynamearnav.lex.ui.common.length
+import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.length
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle

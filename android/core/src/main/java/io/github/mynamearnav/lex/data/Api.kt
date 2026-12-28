@@ -3,7 +3,6 @@ package io.github.mynamearnav.lex.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -31,14 +30,6 @@ import kotlin.coroutines.resumeWithException
 class Refusal(val code: Int, message: String) : IOException(message)
 
 val lexJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = true }
-
-/** Why something failed, for people. */
-fun Throwable.plainly(): String = when (this) {
-    is Refusal -> message.orEmpty().replaceFirstChar { it.uppercase() }
-    is SerializationException -> "Lex sent something this app doesn’t understand. One of them may need an update."
-    is IOException -> "Can’t reach your Lex server."
-    else -> "Something went wrong."
-}
 
 /** Every call to the server. The address and sign-in come from [account]; all of it may be called from the main thread. */
 class LexApi(private val client: OkHttpClient, private val account: AccountStore) {

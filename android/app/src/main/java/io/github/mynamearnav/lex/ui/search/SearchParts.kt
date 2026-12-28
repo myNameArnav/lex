@@ -55,13 +55,13 @@ import io.github.mynamearnav.lex.ui.common.SectionTitle
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.card
 import io.github.mynamearnav.lex.ui.common.endInset
-import io.github.mynamearnav.lex.ui.common.facts
+import io.github.mynamearnav.lex.data.facts
 import io.github.mynamearnav.lex.ui.common.hasBigText
-import io.github.mynamearnav.lex.ui.common.isSpoiler
+import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.ui.common.isWide
-import io.github.mynamearnav.lex.ui.common.number
+import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.ui.common.pressable
-import io.github.mynamearnav.lex.ui.common.shownTitle
+import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.ui.common.wide
 import io.github.mynamearnav.lex.ui.home.cardWidth
 import io.github.mynamearnav.lex.ui.library.PersonPicture

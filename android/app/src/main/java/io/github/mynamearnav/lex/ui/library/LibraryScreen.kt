@@ -49,7 +49,7 @@ import io.github.mynamearnav.lex.ui.common.Whole
 import io.github.mynamearnav.lex.ui.common.Repeating
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.TitleTabs
-import io.github.mynamearnav.lex.ui.common.facts
+import io.github.mynamearnav.lex.data.facts
 import io.github.mynamearnav.lex.ui.common.lexViewModelSaving
 import io.github.mynamearnav.lex.ui.common.rememberSlow
 import io.github.mynamearnav.lex.ui.common.toTop

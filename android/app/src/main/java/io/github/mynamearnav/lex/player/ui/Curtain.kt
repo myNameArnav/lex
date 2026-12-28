@@ -20,7 +20,7 @@ import coil3.compose.AsyncImage
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.graph
-import io.github.mynamearnav.lex.ui.common.isSpoiler
+import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.ui.common.rememberSlow
 
 /** The title's artwork, until the film itself is there. */

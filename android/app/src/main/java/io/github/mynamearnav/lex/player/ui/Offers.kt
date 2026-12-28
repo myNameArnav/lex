@@ -59,9 +59,9 @@ import io.github.mynamearnav.lex.player.shownTitle
 import io.github.mynamearnav.lex.ui.common.Artwork
 import io.github.mynamearnav.lex.ui.common.MainButton
 import io.github.mynamearnav.lex.ui.common.SecondButton
-import io.github.mynamearnav.lex.ui.common.isSpoiler
-import io.github.mynamearnav.lex.ui.common.number
-import io.github.mynamearnav.lex.ui.common.shownTitle
+import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.number
+import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.delay
 import kotlin.math.ceil

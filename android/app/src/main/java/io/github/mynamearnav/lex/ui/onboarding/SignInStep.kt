@@ -28,12 +28,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.mynamearnav.lex.Graph
-import io.github.mynamearnav.lex.data.Account
-import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.ServerAddress
-import io.github.mynamearnav.lex.data.SignedIn
-import io.github.mynamearnav.lex.data.lexJson
-import io.github.mynamearnav.lex.data.plainly
+import io.github.mynamearnav.lex.data.whyNoSignIn
 import io.github.mynamearnav.lex.data.read
 import io.github.mynamearnav.lex.ui.common.MainButton
 import io.github.mynamearnav.lex.ui.common.lexViewModel
@@ -41,12 +37,7 @@ import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 data class SigningIn(val busy: Boolean = false, val error: String? = null)
 
@@ -66,21 +57,15 @@ class SignInModel(private val graph: Graph, private val to: SignInRoute) : ViewM
         state.value = SigningIn(busy = true)
         viewModelScope.launch {
             try {
-                val body = buildJsonObject { put("name", who); put("password", password.text.toString()) }.toString().toRequestBody("application/json".toMediaType())
-                val answer = lexJson.decodeFromString<SignedIn>(graph.plain.newCall(Request.Builder().url("${to.url}/api/auth/login").post(body).build()).read())
+                val answer = graph.login(to.url, who, password.text.toString())
                 done()
-                graph.preferences.received(answer.prefs, answer.caps)
-                graph.account.set(Account(to.url, answer.token, answer.user.id, answer.user.name, to.server))
+                graph.signIn(to.url, to.server, answer)
                 password.clearText()
                 password.undoState.clearHistory()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                state.value = SigningIn(error = when ((e as? Refusal)?.code) {
-                    401 -> "That name and password don’t match."
-                    429 -> "Too many tries. Wait a few minutes, then try again."
-                    else -> e.plainly()
-                })
+                state.value = SigningIn(error = e.whyNoSignIn())
             }
         }
     }

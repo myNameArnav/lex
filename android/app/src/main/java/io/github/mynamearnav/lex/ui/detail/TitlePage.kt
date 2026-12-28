@@ -43,7 +43,7 @@ import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalPageScope
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.LocalSharedScope
-import io.github.mynamearnav.lex.ui.common.shownTitle
+import io.github.mynamearnav.lex.data.shownTitle
 
 /** Everything the parts of a title's page share. */
 @Immutable

@@ -65,8 +65,8 @@ import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Placeholder
 import io.github.mynamearnav.lex.ui.common.ProgressLine
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.common.left
-import io.github.mynamearnav.lex.ui.common.number
+import io.github.mynamearnav.lex.data.left
+import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.ui.common.pageHere
 import io.github.mynamearnav.lex.ui.common.rememberSlow
 import io.github.mynamearnav.lex.ui.common.sharedArt

@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.mynamearnav.lex.player.Trickplay
-import io.github.mynamearnav.lex.ui.common.clock
+import io.github.mynamearnav.lex.data.clock
 import io.github.mynamearnav.lex.ui.theme.Lex
 
 /** What is at the place a finger points to: a picture if there is one, the time, and the chapter. */

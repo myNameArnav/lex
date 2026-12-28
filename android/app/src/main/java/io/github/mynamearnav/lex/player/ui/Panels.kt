@@ -39,7 +39,7 @@ import io.github.mynamearnav.lex.player.Playback
 import io.github.mynamearnav.lex.player.Turn
 import io.github.mynamearnav.lex.ui.common.IconAction
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.common.clock
+import io.github.mynamearnav.lex.data.clock
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive

@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "lex-android"
-include(":app", ":tv")
+include(":app", ":core", ":tv")

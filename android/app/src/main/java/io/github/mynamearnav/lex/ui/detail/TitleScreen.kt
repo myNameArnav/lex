@@ -50,7 +50,7 @@ import io.github.mynamearnav.lex.ui.common.LocalMarks
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Problem
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.common.isSpoiler
+import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.nav.TitleRoute
 import kotlinx.coroutines.launch

@@ -5,17 +5,8 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import io.github.mynamearnav.lex.data.Account
-import io.github.mynamearnav.lex.data.Item
-import io.github.mynamearnav.lex.data.SignedIn
-import io.github.mynamearnav.lex.data.lexJson
-import io.github.mynamearnav.lex.data.read
 import io.github.mynamearnav.lex.player.PlayerActivity
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * For tests over adb, in debug builds only. Signs in without typing, and can start the player:
@@ -28,12 +19,9 @@ class DevActivity : ComponentActivity() {
             runCatching {
                 val url = intent.getStringExtra("url")
                 if (url != null) {
-                    val name = intent.getStringExtra("name").orEmpty()
-                    val body = buildJsonObject { put("name", name); put("password", intent.getStringExtra("password").orEmpty()) }
-                    val r = lexJson.decodeFromString<SignedIn>(graph.plain.newCall(Request.Builder().url("$url/api/auth/login").post(body.toString().toRequestBody()).build()).read())
+                    val answer = graph.login(url, intent.getStringExtra("name").orEmpty(), intent.getStringExtra("password").orEmpty())
                     graph.signOut()
-                    graph.account.set(Account(url, r.token, r.user.id, r.user.name))
-                    graph.preferences.received(r.prefs, r.caps)
+                    graph.signIn(url, "", answer)
                 }
                 startActivity(Intent(this@DevActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 val play = intent.getLongExtra("play", 0)

@@ -36,11 +36,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.github.mynamearnav.lex.data.LocalNetwork
-import io.github.mynamearnav.lex.data.Miss
 import io.github.mynamearnav.lex.data.NoServer
 import io.github.mynamearnav.lex.data.Server
 import io.github.mynamearnav.lex.data.ServerAddress
 import io.github.mynamearnav.lex.data.ServerFinder
+import io.github.mynamearnav.lex.data.words
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.common.MainButton
 import io.github.mynamearnav.lex.ui.common.lexViewModel
@@ -68,7 +68,7 @@ class AddressModel(private val finder: ServerFinder) : ViewModel() {
                 val server = finder.at(typed)
                 state.value = if (server.isNew) Asked(new = server) else Asked(found = server)
             } catch (e: NoServer) {
-                state.value = Asked(error = words(e.why, typed))
+                state.value = Asked(error = e.why.words(typed, "phone"))
             }
         }
     }
@@ -77,20 +77,6 @@ class AddressModel(private val finder: ServerFinder) : ViewModel() {
     fun reset() {
         job?.cancel()
         state.value = Asked()
-    }
-
-    private fun words(why: Miss, typed: String): String {
-        val url = ServerAddress.guesses(typed).firstOrNull() ?: return if (typed.isBlank()) "Type the address of your server." else "That doesn’t look like an address."
-        val host = url.host
-        return when (why) {
-            Miss.NoSuchAddress -> "That doesn’t look like an address."
-            Miss.Offline -> "This phone is offline."
-            Miss.UnknownName -> if (ServerAddress.isTailnet(host)) "Can’t find $host. Is Tailscale on?" else "Can’t find $host. Check the spelling."
-            Miss.Refused -> "Nothing answers at $host. Is Lex running there?"
-            Miss.Silent -> if (ServerAddress.isTailnet(host)) "$host doesn’t answer. Is Tailscale on?" else if (ServerAddress.isLocal(host)) "$host doesn’t answer. Is this phone on the same network?" else "$host doesn’t answer."
-            Miss.NotLex -> "Something answers at $host, but it isn’t Lex. Check the address and its port."
-            Miss.Certificate -> "This phone doesn’t trust the certificate of $host. It may have expired or be for another address."
-        }
     }
 }
 

@@ -49,9 +49,9 @@ import io.github.mynamearnav.lex.ui.common.Artwork
 import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.common.cardDetail
-import io.github.mynamearnav.lex.ui.common.cardTitle
-import io.github.mynamearnav.lex.ui.common.episodes
+import io.github.mynamearnav.lex.data.cardDetail
+import io.github.mynamearnav.lex.data.cardTitle
+import io.github.mynamearnav.lex.data.episodes
 import kotlinx.coroutines.launch
 
 /**

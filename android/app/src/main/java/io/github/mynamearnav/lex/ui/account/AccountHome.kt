@@ -40,7 +40,7 @@ import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.common.facts
+import io.github.mynamearnav.lex.data.facts
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.common.open
 import io.github.mynamearnav.lex.ui.theme.Lex

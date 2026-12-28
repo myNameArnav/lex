@@ -38,7 +38,7 @@ import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.player.text.ShiftedText
 import io.github.mynamearnav.lex.player.text.SubtitleLoader
 import io.github.mynamearnav.lex.player.text.fetchable
-import io.github.mynamearnav.lex.ui.common.isSpoiler
+import io.github.mynamearnav.lex.data.isSpoiler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

@@ -65,11 +65,11 @@ import io.github.mynamearnav.lex.ui.common.PosterCard
 import io.github.mynamearnav.lex.ui.common.SecondButton
 import io.github.mynamearnav.lex.ui.common.SectionTitle
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.ui.common.isSpoiler
-import io.github.mynamearnav.lex.ui.common.length
+import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.ui.common.pressable
 import io.github.mynamearnav.lex.ui.common.rememberSlow
-import io.github.mynamearnav.lex.ui.common.shownTitle
+import io.github.mynamearnav.lex.data.shownTitle
 
 private val TextWidth = 640.dp
 
@@ -168,11 +168,12 @@ fun Rest(model: TitleModel, page: TitlePage, modifier: Modifier) = Column(modifi
     if (detail.extras.isNotEmpty()) Extras(item, detail.extras)
     val together by model.collection.collectAsStateWithLifecycle()
     val others = together.data.orEmpty().filter { it.id != item.id }
-    if (detail.collection != null && others.isNotEmpty()) {
+    val collection = detail.collection
+    if (collection != null && others.isNotEmpty()) {
         val actions = LocalActions.current
         val marks = LocalMarks.current
-        val name = detail.collection.name.let { if (it.contains("collection", true)) it else "$it collection" }
-        Shelf(name, more = { TextButton({ actions.openCollection(detail.collection.id, detail.collection.name) }) { Text("See all") } }) {
+        val name = collection.name.let { if (it.contains("collection", true)) it else "$it collection" }
+        Shelf(name, more = { TextButton({ actions.openCollection(collection.id, collection.name) }) { Text("See all") } }) {
             items(others, { it.id }) { PosterCard(marks.on(it, together.asked), "title/${item.id}/collection", Modifier.width(116.dp)) }
         }
     }
