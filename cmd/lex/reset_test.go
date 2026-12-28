@@ -14,6 +14,10 @@ import (
 
 func TestMain(m *testing.M) {
 	store.UseMinPasswordCostForTests()
+	if os.Getenv("LEX_TEST_SERVER") == "1" {
+		main()
+		return
+	}
 	os.Exit(m.Run())
 }
 

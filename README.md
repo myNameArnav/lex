@@ -28,6 +28,11 @@ printed URL. Press Enter to keep Lex on localhost.
 See [connecting from another device](docs/install.md#connecting-from-another-device)
 for LAN and Tailscale access.
 
+Or have an AI agent do it. On the machine that will run Lex, tell it:
+
+> Set up Lex for me by following
+> https://raw.githubusercontent.com/myNameArnav/lex/main/docs/agent-setup.md
+
 Run `lex help` for all commands, `lex update --check` to check for a release
 and `sudo lex doctor` to diagnose playback or file access problems.
 [Manual downloads](docs/install.md#linux-downloads) and [Docker](docs/install.md#docker)
@@ -72,6 +77,7 @@ Details: [features and how playback works](docs/features.md).
 ## Docs
 
 - [Install](docs/install.md): Linux downloads, from source (Go 1.26.12+), Docker, or as a service
+- [Setting up with an AI agent](docs/agent-setup.md), or any script: `lex setup`
 - [Linux performance tuning](https://gist.github.com/myNameArnav/280545b877fbff619b46482145e795c4) — benchmarks, monitoring scripts and rollback steps for small servers
 - [Backups](docs/backups.md)
 - [Contributing](CONTRIBUTING.md)

@@ -467,6 +467,17 @@ export interface MissingEpisodes {
   episodes: GuideEpisode[];
 }
 
+// pathaccess.Result
+export interface PathaccessResult {
+  path: string;
+  ok: boolean;
+  problem: string;
+  at: string;
+  message: string;
+  skipped: number;
+  uid: number;
+}
+
 // store.Person
 export interface Person {
   name: string;
@@ -1266,6 +1277,7 @@ export type ApiRoutes = [
   ["PUT", `/api/items/${string}/image/${string}`, Item | null, any],
   ["POST", `/api/admin/cache/clear`, { ok: boolean; }, { Kind: string; }],
   ["POST", `/api/admin/compat/titles`, LibraryTitle[], compatReq],
+  ["GET", `/api/admin/fs/check`, PathaccessResult, any],
   ["POST", `/api/admin/intro/scan`, { ok: boolean; }, any],
   ["GET", `/api/admin/metadata/poster`, any, any],
   ["POST", `/api/admin/metadata/refresh`, { ok: boolean; }, { missingOnly: boolean; }],

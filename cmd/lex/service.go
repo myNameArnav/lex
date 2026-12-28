@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
+	"lex/internal/store"
 	ver "lex/internal/version"
 )
 
@@ -26,17 +27,48 @@ var serviceScript string
 
 var commandHelp = map[string]string{
 	"version": "Usage: lex version\nPrint the version and build commit.",
-	"doctor":  "Usage: lex doctor\nCheck media tools, hardware, disk space, database and library access. Use sudo lex doctor for the installed service.",
-	"status":  "Usage: lex status\nShow the managed service state and recent messages.",
+	"doctor":  "Usage: lex doctor [--json]\nCheck media tools, hardware, disk space, database and library access. Use sudo lex doctor for the installed service.",
+	"setup": `Usage: lex setup [--admin NAME --password-file FILE] [--movies FOLDER] [--shows FOLDER]
+                 [--mixed FOLDER] [--set KEY=VALUE] [--lan] [--wait 5m] [--json]
+Set up a running Lex. Use sudo lex setup for the installed service. Only what
+is missing changes, so it's safe to run again. Without flags it changes nothing
+and shows the state and next steps, like lex status --json.
+  --admin NAME          Create the first administrator. An existing one keeps its password
+  --password-file FILE  Read the password (at least 12 characters) from FILE, or - for stdin
+  --movies, --shows, --mixed FOLDER   Add an absolute folder path. Repeat for more folders
+  --set KEY=VALUE       Change a setting (see lex help config). Repeat for more
+  --lan                 Let other devices connect. HTTP is unencrypted: trusted networks only
+  --wait 5m             Wait up to this long for the scan to finish`,
+	"status": `Usage: lex status [--json]
+Show the managed service state and recent messages. With --json, or for a Lex
+that isn't a managed service, show the addresses, libraries, scan and what is
+left to do. Exits with 1 if Lex isn't running.`,
+	"library": `Usage: lex library [list]
+       lex library add movies|shows|mixed FOLDER... [--name NAME]
+       lex library remove NAME
+List, add or remove libraries. Adding a folder to an existing name extends that
+library. Removing one keeps the files but deletes their watch history.`,
+	"config": `Usage: lex config [KEY | KEY=VALUE...]
+Show all settings, show one, or change some. KEY=@FILE reads the value from a
+file (@- for stdin), which keeps API keys out of the process list. The full list
+hides keys and passwords. Example: lex config serverName=Home tmdbKey=@tmdb.txt`,
+	"scan": "Usage: lex scan [LIBRARY] [--wait 5m]\nLook for new and changed files in one library or all of them.",
+	"api": `Usage: lex api METHOD /api/PATH [JSON | @FILE | -]
+Call the HTTP API as the first administrator and print the answer. The routes and
+their types are in web/types/api.gen.d.ts in the source. This can change or delete
+anything an administrator can. Example, adding an account from stdin:
+  lex api POST /api/admin/users - <<< '{"name":"sam","password":"…"}'`,
 	"logs":    "Usage: lex logs\nShow the last 100 journal entries for lex.service.",
-	"lan":     "Usage: sudo lex lan\nCreate the first admin if needed and restart the managed service on all interfaces (trusted networks only).",
+	"lan":     "Usage: sudo lex lan [--yes]\nCreate the first admin if needed and restart the managed service on all interfaces (trusted networks only).\nWith --yes it doesn't ask, and the admin must exist already (see lex help setup).",
 	"start":   "Usage: sudo lex start\nStart the installed service.",
 	"stop":    "Usage: sudo lex stop\nStop the installed service, interrupting playback.",
 	"restart": "Usage: sudo lex restart\nRestart the installed service, interrupting playback.",
-	"install": `Usage: sudo ./lex install
+	"install": `Usage: sudo ./lex install [--port PORT] [--yes]
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
-Choose LAN access during interactive setup or keep Lex on localhost. A reinstall reuses retained data.`,
+Choose LAN access during interactive setup or keep Lex on localhost. A reinstall reuses retained data.
+--port picks the HTTP port (default 8240). --yes asks nothing: Lex stays on
+localhost until sudo lex setup continues from there.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
 sudo lex update --enable-web | --disable-web controls updates from Settings.
 Check without downloading a bundle, or install a newer stable version.
@@ -62,6 +94,13 @@ func runCommand(args []string) error {
 			return fmt.Errorf("usage: lex help [command]")
 		}
 	}
+	if args[0] == localTokenCommand && len(args) == 2 {
+		token, err := store.LocalAdminToken(args[1])
+		if err == nil {
+			fmt.Println(token)
+		}
+		return err
+	}
 	action := args[0]
 	help, ok := commandHelp[action]
 	if !ok {
@@ -71,7 +110,35 @@ func runCommand(args []string) error {
 		fmt.Println(help)
 		return nil
 	}
+	if cliCommands[action] != nil {
+		return runCLI(action, args[1:], os.Stdout)
+	}
 	requested := ""
+	// Flags of install, lan and doctor.
+	var port int
+	var yes, asJSON bool
+	if action == "install" || action == "lan" || action == "doctor" {
+		set := flag.NewFlagSet(action, flag.ContinueOnError)
+		switch action {
+		case "install":
+			set.IntVar(&port, "port", 0, "")
+			set.BoolVar(&yes, "yes", false, "")
+		case "lan":
+			set.BoolVar(&yes, "yes", false, "")
+		case "doctor":
+			set.BoolVar(&asJSON, "json", false, "")
+		}
+		rest, err := parseMixed(set, args[1:])
+		if err != nil || len(rest) > 0 {
+			return usageErr("%s", help)
+		}
+		portSet := false
+		set.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
+		if portSet && (port < 1024 || port > 65535) {
+			return usageErr("--port must be from 1024 to 65535")
+		}
+		args = args[:1]
+	}
 	if action == "update" && len(args) == 2 {
 		switch args[1] {
 		case "--enable-web", "--disable-web":
@@ -113,8 +180,8 @@ func runCommand(args []string) error {
 		fmt.Println("lex", version)
 		return nil
 	case "doctor":
-		return doctor()
-	case "status", "logs", "start", "stop", "restart":
+		return doctor(asJSON)
+	case "logs", "start", "stop", "restart":
 		return serviceControl(action)
 	}
 	if os.Geteuid() != 0 {
@@ -164,18 +231,28 @@ func runCommand(args []string) error {
 			dir = filepath.Join(tmp, "lex")
 		}
 	}
-	port := defaultInstallPort
+	if action == "lan" {
+		// Repeating it is fine: say where Lex is instead of failing.
+		if addr, err := managedAddr(); err == nil && !loopbackOnly(addr) {
+			_, current, _ := net.SplitHostPort(addr)
+			printLANAddresses(current)
+			return nil
+		}
+	}
 	if action == "install" {
 		// The bootstrap may be piped into bash. Never read answers from the script.
 		var input io.Reader
 		output := io.Writer(os.Stderr)
-		if term.IsTerminal(int(os.Stdout.Fd())) {
+		if port == 0 && !yes && term.IsTerminal(int(os.Stdout.Fd())) {
 			if tty, openErr := os.OpenFile("/dev/tty", os.O_RDWR, 0); openErr == nil {
 				defer tty.Close()
 				input, output = tty, tty
 			}
 		}
-		port, err = installPort(input, output, net.Listen)
+		if port == 0 {
+			port = defaultInstallPort
+		}
+		port, err = installPort(input, output, port, net.Listen)
 		if err != nil {
 			return err
 		}
@@ -203,12 +280,25 @@ func runCommand(args []string) error {
 	if err := runService("check-lan"); err != nil {
 		return err
 	}
-	if err := prepareLAN(fmt.Sprintf("http://127.0.0.1:%d", port), confirmLAN, adminCredentials); err != nil {
+	confirm, credentials := confirmLAN, adminCredentials
+	if yes {
+		credentials = func() (string, string, error) {
+			return "", "", fixErr("sudo lex setup --admin NAME --password-file FILE --lan", "create the first administrator before allowing network access")
+		}
+		confirm = func() error {
+			if action == "install" {
+				return errLocalOnly
+			}
+			return nil
+		}
+	}
+	if err := prepareLAN(fmt.Sprintf("http://127.0.0.1:%d", port), confirm, credentials); err != nil {
 		if action == "install" {
 			if err != errLocalOnly {
 				fmt.Fprintln(os.Stderr, "LAN setup skipped:", err)
 			}
 			fmt.Printf("Open http://localhost:%d on the server. To enable home network access later, run sudo lex lan.\n", port)
+			fmt.Println("To add an administrator and media folders from here, see lex help setup.")
 			return nil
 		}
 		return err
@@ -216,7 +306,7 @@ func runCommand(args []string) error {
 	if err := runService("lan"); err != nil {
 		return err
 	}
-	printLANAddresses(port)
+	printLANAddresses(strconv.Itoa(port))
 	return nil
 }
 
@@ -257,15 +347,15 @@ func serviceControl(action string) error {
 const defaultInstallPort = 8240
 
 // Probe the same loopback address as the managed unit before installing files.
-func installPort(input io.Reader, output io.Writer, listen func(string, string) (net.Listener, error)) (int, error) {
+func installPort(input io.Reader, output io.Writer, want int, listen func(string, string) (net.Listener, error)) (int, error) {
 	var scanner *bufio.Scanner
 	if input != nil {
 		scanner = bufio.NewScanner(input)
 	}
 	for {
-		port := defaultInstallPort
+		port := want
 		if scanner != nil {
-			fmt.Fprintf(output, "Lex HTTP port [%d]: ", defaultInstallPort)
+			fmt.Fprintf(output, "Lex HTTP port [%d]: ", want)
 			if !scanner.Scan() {
 				if err := scanner.Err(); err != nil {
 					return 0, err
@@ -284,7 +374,7 @@ func installPort(input io.Reader, output io.Writer, listen func(string, string) 
 		l, err := listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if errors.Is(err, unix.EADDRINUSE) {
 			if scanner == nil {
-				return 0, fmt.Errorf("port %d is in use. Run interactively to choose another port", port)
+				return 0, fmt.Errorf("port %d is in use. Choose another one with --port", port)
 			}
 			fmt.Fprintf(output, "Port %d is in use. Choose another port.\n", port)
 			continue

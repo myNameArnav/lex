@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -85,12 +84,9 @@ func prepareLAN(base string, confirm func() error, credentials func() (string, s
 	return nil
 }
 
-func printLANAddresses(port int) {
-	fmt.Printf("LAN access enabled. Sign in using your server's address on port %d.\n", port)
-	addresses, _ := net.InterfaceAddrs()
-	for _, addr := range addresses {
-		if ip, ok := addr.(*net.IPNet); ok && ip.IP.To4() != nil && ip.IP.IsPrivate() {
-			fmt.Printf("  http://%s:%d\n", ip.IP, port)
-		}
+func printLANAddresses(port string) {
+	fmt.Printf("LAN access enabled. Sign in using your server's address on port %s.\n", port)
+	for _, u := range lanURLs(port) {
+		fmt.Println("  " + u)
 	}
 }

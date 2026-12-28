@@ -91,7 +91,7 @@ addresses and personal commit emails.
 ## Code layout
 
 ```text
-cmd/lex            flags, wiring, periodic scans
+cmd/lex            flags, wiring, periodic scans, command line (setup.go, settings.go, client.go)
 internal/store     SQLite schema and queries
 internal/library   scanner, filename parser, ffprobe
 internal/meta      TMDB, TVmaze, Radarr, artwork and metadata
@@ -99,6 +99,7 @@ internal/stream    playback decisions, ffmpeg jobs, sessions, subtitles
 internal/subsearch OpenSubtitles.com search and download
 internal/trickplay seek-bar preview thumbnails
 internal/cache     optional media disk cache
+internal/pathaccess why a media folder can't be read, for the API and lex doctor
 internal/intro     optional intro & end-credits detection
 internal/tv        Live TV channels and their daily schedules
 internal/sysstats  host/container statistics

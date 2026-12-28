@@ -31,7 +31,10 @@ specific signed release, replace `X.Y.Z` with its version number.
 curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | bash -s -- --version X.Y.Z
 ```
 
-This selects the release bundle only. The bootstrap script still comes from
+To install without questions, add `--yes`, and `--port PORT` for another port
+than 8240. Then continue with [`lex setup`](#set-up-from-the-command-line).
+
+`--version` selects the release bundle only. The bootstrap script still comes from
 `main`. For an existing installation, use `sudo lex update`.
 
 ## Linux downloads
@@ -75,6 +78,25 @@ with `sudo lex restart`. The installer refuses to replace an
 unrelated account, service, installation or data directory. It does not
 import data from a portable run.
 
+### Set up from the command line
+
+`lex setup` does what the browser and the installer's questions do: it creates
+the first administrator, adds media folders, changes settings and allows
+network access. It suits scripts and [AI agents](agent-setup.md).
+
+```sh
+sudo lex setup --admin NAME --password-file FILE --movies /srv/movies --shows /srv/shows --lan
+```
+
+It only changes what's missing, so it can be run again. If the service can't
+read a folder, it names the one in the way and the command that fixes it.
+Without flags it shows the current state and what's left to do. `lex library`,
+`lex config` and `lex scan` cover changes later, and `lex api` calls any other
+route. All take `--json`; see `lex help setup`.
+
+They work on the machine Lex runs on, and need the right to write its database
+instead of a password: `sudo` for the installed service.
+
 ### Management and diagnostics
 
 | Command | What it does |
@@ -83,6 +105,7 @@ import data from a portable run.
 | `lex status` | Show the systemd service state and recent messages |
 | `lex logs` | Print up to 100 journal entries. Use sudo if journal access is restricted |
 | `sudo lex start`, `sudo lex stop`, `sudo lex restart` | Control the managed service |
+| `sudo lex status --json` | Addresses, libraries, scan progress and what's left to do, for scripts |
 | `sudo lex doctor` | Check FFmpeg, FFprobe, hardware support, free space, database access and library folders as the service user |
 | `lex update --check` | Compare versions without downloading an archive or restarting |
 
