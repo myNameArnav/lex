@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -336,8 +337,19 @@ func (s *Server) webhookScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
-// clientName makes a short "Browser on OS" label from a user agent.
+// lexApp is how Lex's own Android app names itself, with the device's model.
+var lexApp = regexp.MustCompile(`^Lex/\S+ \(Android[^;]*;([ -~]*)\)$`)
+
+// clientName makes a short "Browser on OS" label from a user agent, or
+// "Lex on Pixel 8" for the Android app.
 func clientName(ua string) string {
+	if m := lexApp.FindStringSubmatch(ua); m != nil {
+		model := strings.TrimSpace(m[1])
+		if model == "" {
+			model = "Android"
+		}
+		return "Lex on " + model[:min(len(model), 60)]
+	}
 	browser := "Browser"
 	switch {
 	case strings.Contains(ua, "Edg/"):
