@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.ui.search
 
+import io.github.mynamearnav.lex.ui.library.PersonCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,13 +38,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
-import io.github.mynamearnav.lex.data.SearchPerson
 import io.github.mynamearnav.lex.ui.common.Artwork
 import io.github.mynamearnav.lex.ui.common.IconAction
 import io.github.mynamearnav.lex.ui.common.LocalActions
@@ -64,7 +63,6 @@ import io.github.mynamearnav.lex.ui.common.pressable
 import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.ui.common.wide
 import io.github.mynamearnav.lex.ui.home.cardWidth
-import io.github.mynamearnav.lex.ui.library.PersonPicture
 
 /** @param onOpen called when a result is opened, before it is */
 @Composable
@@ -81,7 +79,7 @@ fun Results(found: Found, grid: LazyGridState, free: PaddingValues, onOpen: () -
         posters("movies", "Movies", result.movies)
         posters("shows", "Shows", result.shows)
         if (result.people.isNotEmpty()) wide("people") {
-            Section("People") { items(result.people, { it.name }) { PersonCard(it) { onOpen(); actions.openPerson(it.name) } } }
+            Section("People") { items(result.people, { it.name }) { p -> PersonCard(p.name, p.image?.let { Images.person(it, 320) }, 88.dp) { onOpen(); actions.openPerson(p.name) } } }
         }
         if (result.episodes.isNotEmpty()) {
             wide("episodes") { SectionTitle("Episodes") }
@@ -94,15 +92,6 @@ fun Results(found: Found, grid: LazyGridState, free: PaddingValues, onOpen: () -
 private fun Section(title: String, content: LazyListScope.() -> Unit) = Column(Modifier.padding(bottom = 16.dp)) {
     SectionTitle(title)
     LazyRow(contentPadding = PaddingValues(start = Side, end = Side + endInset()), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
-}
-
-@Composable
-private fun PersonCard(person: SearchPerson, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Column(Modifier.width(88.dp).pressable(source).clickable(source, null, onClickLabel = "Open", onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        PersonPicture(person.image, person.name, Modifier.size(88.dp))
-        Text(person.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 /** An episode with its still, its name first, as that is what was searched for. */

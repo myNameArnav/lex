@@ -35,7 +35,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PlatformImeOptions
-import androidx.compose.ui.unit.dp
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.ui.common.IconAction
 import kotlinx.coroutines.flow.collectLatest

@@ -39,7 +39,7 @@ object Names {
         return s.title.takeIf { rest.isNotEmpty() && it != track(s) }
     }
 
-    fun resolution(w: Int, h: Int) = when { w >= 3200 || h >= 1800 -> "4K"; w >= 1800 || h >= 1000 -> "1080p"; w >= 1200 || h >= 700 -> "720p"; h > 0 -> "${h}p"; else -> null }
+    fun resolution(w: Int, h: Int) = when { w >= 3200 || h >= 1800 -> "4K"; w >= 1800 || h >= 1000 -> "1080p"; w >= 1200 || h >= 700 -> "720p"; w >= 900 || h >= 540 -> "576p"; h > 0 -> "${h}p"; else -> null }
 
     fun version(f: MediaFile) = f.edition.ifEmpty { listOfNotNull(resolution(f.width, f.height), codec(f.vcodec)).joinToString(" ") }
     fun versionDetail(f: MediaFile) = facts(if (f.edition.isEmpty()) null else listOfNotNull(resolution(f.width, f.height), codec(f.vcodec)).joinToString(" "), f.hdr, size(f.size))

@@ -1,6 +1,7 @@
 package io.github.mynamearnav.lex.ui.account
 
-import androidx.compose.ui.graphics.Color
+import io.github.mynamearnav.lex.ui.common.Choice
+import io.github.mynamearnav.lex.player.ui.SubtitleLook
 import io.github.mynamearnav.lex.data.AppSettings
 import io.github.mynamearnav.lex.data.Languages
 import java.text.Collator
@@ -18,27 +19,7 @@ val SubtitleModes = listOf(
     Choice("always", "Always"),
 )
 
-/** With how large each is, as the player draws it. */
-val SubtitleSizes = listOf(
-    "xsmall" to "Extra small", "small" to "Small", "medium" to "Medium", "large" to "Large", "xlarge" to "Extra large", "huge" to "Huge",
-)
-val SubtitleScale = mapOf("xsmall" to .5f, "small" to .65f, "medium" to .8f, "large" to 1f, "xlarge" to 1.2f, "huge" to 1.45f)
-
-val SubtitleColors = listOf("white", "yellow", "green", "cyan", "blue", "magenta", "red", "grey", "black").map { Choice(it, it.replaceFirstChar(Char::uppercase)) }
-
-fun subtitleColor(name: String) = Color(
-    when (name) {
-        "yellow" -> 0xFFFFEB3B
-        "green" -> 0xFF4CFF4C
-        "cyan" -> 0xFF40E0FF
-        "blue" -> 0xFF4A7DFF
-        "magenta" -> 0xFFFF4DFF
-        "red" -> 0xFFFF4D4D
-        "grey" -> 0xFF9E9E9E
-        "black" -> 0xFF000000
-        else -> 0xFFFFFFFF
-    },
-)
+val SubtitleColors = SubtitleLook.colours.keys.map { Choice(it, it.replaceFirstChar(Char::uppercase)) }
 
 val SubtitleEdges = listOf(
     Choice("auto", "Automatic", "An outline, unless there is a background"),

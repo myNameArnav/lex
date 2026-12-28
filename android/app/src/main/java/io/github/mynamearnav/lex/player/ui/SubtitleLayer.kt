@@ -38,7 +38,6 @@ import io.github.mynamearnav.lex.player.text.StyledView
 @Composable
 fun SubtitleLayer(playback: Playback, prefs: Preferences, zoom: () -> Float, covered: Int, beside: Int, sample: Boolean, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxSize()) {
     val density = LocalDensity.current
-    val context = LocalContext.current
     val (width, height) = with(density) { maxWidth.roundToPx() to maxHeight.roundToPx() }
     val film = playback.size.on(width, height, zoom())
     val box = IntSize(minOf(film.width, width), minOf(film.height, height))
@@ -49,16 +48,10 @@ fun SubtitleLayer(playback: Playback, prefs: Preferences, zoom: () -> Float, cov
     val text = with(density) { minOf(minOf(width, height) * .06f, 40.dp.toPx()) } * SubtitleLook.scale(prefs)
     val cues = playback.tracks.cues
     val (styled, plain) = remember(cues) { cues.map { StyledText.line(it) to it }.partition { it.first != null }.let { (a, b) -> a.mapNotNull { it.first } to b.map { it.second } } }
-    val style = remember(prefs) { SubtitleLook.style(context, prefs) }
-    val shown = if (sample && cues.isEmpty()) listOf(Cue.Builder().setText("This is how subtitles look.").build()) else plain
+    val shown = if (sample && cues.isEmpty()) listOf(SubtitleLook.sample) else plain
 
     Box(Modifier.align(Alignment.Center).size(with(density) { box.width.toDp() }, with(density) { box.height.toDp() }).padding(end = with(density) { maxOf(0, beside - (width - box.width) / 2).toDp() })) {
-        AndroidView(::SubtitleView, Modifier.fillMaxSize()) { v ->
-            v.setStyle(style)
-            v.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, text)
-            v.setBottomPaddingFraction(maxOf(SubtitleLook.bottom(prefs), raised))
-            v.setCues(SubtitleLook.arrange(shown, prefs, raised))
-        }
+        PlainSubtitles(shown, prefs, text, raised)
     }
     // Styled ones are placed on the picture itself, also where it sticks out.
     AndroidView(
@@ -68,5 +61,19 @@ fun SubtitleLayer(playback: Playback, prefs: Preferences, zoom: () -> Float, cov
         v.setVideoSize(playback.size.width, playback.size.height)
         v.setScale(SubtitleLook.scale(prefs) / .8f)
         v.show(styled)
+    }
+}
+
+/** Those without a style of their own. @param size of the letters in pixels. @param raised part of the height that something else needs below them */
+@OptIn(UnstableApi::class)
+@Composable
+fun PlainSubtitles(cues: List<Cue>, prefs: Preferences, size: Float, raised: Float) {
+    val context = LocalContext.current
+    val style = remember(prefs) { SubtitleLook.style(context, prefs) }
+    AndroidView(::SubtitleView, Modifier.fillMaxSize()) { v ->
+        v.setStyle(style)
+        v.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+        v.setBottomPaddingFraction(maxOf(SubtitleLook.bottom(prefs), raised))
+        v.setCues(SubtitleLook.arrange(cues, prefs, raised))
     }
 }

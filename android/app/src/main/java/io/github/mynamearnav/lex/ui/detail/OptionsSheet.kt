@@ -2,6 +2,8 @@
 
 package io.github.mynamearnav.lex.ui.detail
 
+import io.github.mynamearnav.lex.ui.common.Confirm
+import io.github.mynamearnav.lex.ui.common.Sheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,26 +15,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,11 +38,9 @@ import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.ui.common.Artwork
 import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
-import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.data.cardDetail
 import io.github.mynamearnav.lex.data.cardTitle
 import io.github.mynamearnav.lex.data.episodes
-import kotlinx.coroutines.launch
 
 /**
  * Everything that can be done with a title.
@@ -98,24 +86,6 @@ fun OptionsSheet(item: Item, here: Boolean = false, file: Long = 0, onDismiss: (
     }
 }
 
-/** A sheet as tall as what is in it. What it is given to close it with runs its argument once the sheet has slid away. */
-@Composable
-private fun Sheet(onDismiss: () -> Unit, scrolls: Boolean = true, content: @Composable (close: (then: () -> Unit) -> Unit) -> Unit) {
-    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val scope = rememberCoroutineScope()
-    var closing by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismiss, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
-            content { then ->
-                if (!closing) {
-                    closing = true
-                    scope.launch { state.hide() }.invokeOnCompletion { then() }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun SheetRow(icon: Int, text: String, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -124,38 +94,14 @@ private fun SheetRow(icon: Int, text: String, onClick: () -> Unit) = Row(
     Text(text, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.titleMedium)
 }
 
-/** One of several, such as seasons or versions. */
-@Composable
-fun <T> ChoiceSheet(title: String, all: List<T>, chosen: T, key: (T) -> Any, name: (T) -> String, detail: (T) -> String, onPick: (T) -> Unit, onDismiss: () -> Unit) = Sheet(onDismiss, scrolls = false) { close ->
-    Text(title, Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-    val at = all.indexOfFirst { key(it) == key(chosen) }
-    LazyColumn(state = rememberLazyListState(maxOf(0, at - 2))) {
-        items(all, key) { one ->
-            val on = key(one) == key(chosen)
-            Row(
-                Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { close { onDismiss(); onPick(one) } }.heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(name(one), style = MaterialTheme.typography.titleMedium)
-                    Text(detail(one), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = Side).size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-        item { Spacer(Modifier.height(12.dp)) }
-    }
-}
-
 /** Asks before a whole show or season is marked. */
 @Composable
 fun MarkDialog(item: Item, on: Boolean, onDismiss: () -> Unit) {
     val actions = LocalActions.current
     val what = if (item.isSeason) (if (item.season == 0) "the specials" else "season ${item.season}") else "“${item.title}”"
-    AlertDialog(
-        onDismiss, { TextButton({ actions.setPlayed(item, on); onDismiss() }) { Text(if (on) "Mark as watched" else "Mark as not watched") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-        title = { Text("Mark $what as ${if (on) "watched" else "not watched"}?", style = MaterialTheme.typography.headlineSmall) },
-        text = { Text("This changes ${if (item.childCount == 1) "its 1 episode" else "all ${episodes(item.childCount)}"}. Lex forgets where you stopped in any of them, and this can’t be undone.", style = MaterialTheme.typography.bodyMedium) },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    )
+    Confirm(
+        "Mark $what as ${if (on) "watched" else "not watched"}?",
+        "This changes ${if (item.childCount == 1) "its 1 episode" else "all ${episodes(item.childCount)}"}. Lex forgets where you stopped in any of them, and this can’t be undone.",
+        if (on) "Mark as watched" else "Mark as not watched", onDismiss,
+    ) { actions.setPlayed(item, on) }
 }

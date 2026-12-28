@@ -19,15 +19,17 @@ import io.github.mynamearnav.lex.data.Preferences
 @OptIn(UnstableApi::class)
 object SubtitleLook {
     val sizes = listOf(Triple("xsmall", "Extra small", .5f), Triple("small", "Small", .65f), Triple("medium", "Medium", .8f), Triple("large", "Large", 1f), Triple("xlarge", "Extra large", 1.2f), Triple("huge", "Huge", 1.45f))
+    /** To judge the look by. */
+    val sample: Cue = Cue.Builder().setText("This is how subtitles look.").build()
     val heights = listOf(5 to "Low", 10 to "Normal", 18 to "High")
-    private val colours = mapOf("white" to 0xffffff, "yellow" to 0xffeb3b, "green" to 0x4cff4c, "cyan" to 0x40e0ff, "blue" to 0x4a7dff, "magenta" to 0xff4dff, "red" to 0xff4d4d, "grey" to 0x9e9e9e, "black" to 0x000000)
+    val colours = mapOf("white" to 0xffffff, "yellow" to 0xffeb3b, "green" to 0x4cff4c, "cyan" to 0x40e0ff, "blue" to 0x4a7dff, "magenta" to 0xff4dff, "red" to 0xff4d4d, "grey" to 0x9e9e9e, "black" to 0x000000)
 
     fun scale(p: Preferences) = (sizes.firstOrNull { it.first == p.subSize } ?: sizes[2]).third
 
     /** Part of the height below them. */
     fun bottom(p: Preferences) = (p.subPos.coerceIn(2.0, 40.0) / 100).toFloat()
 
-    private fun colour(name: String, opacity: Double) = ((opacity.coerceIn(0.0, 1.0) * 255).toInt() shl 24) or (colours[name] ?: 0xffffff)
+    fun colour(name: String, opacity: Double = 1.0) = ((opacity.coerceIn(0.0, 1.0) * 255).toInt() shl 24) or (colours[name] ?: 0xffffff)
 
     fun style(context: Context, p: Preferences) = CaptionStyleCompat(
         colour(p.subColor, p.subOpacity),

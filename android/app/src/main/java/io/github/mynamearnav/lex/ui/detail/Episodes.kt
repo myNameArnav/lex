@@ -1,5 +1,7 @@
 package io.github.mynamearnav.lex.ui.detail
 
+import io.github.mynamearnav.lex.ui.common.ChoiceSheet
+import io.github.mynamearnav.lex.ui.common.Choice
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -179,9 +181,8 @@ private fun SeasonHead(e: Episodes, modifier: Modifier) = Column(modifier) {
         if (e.open.childCount > 0) SeasonMenu(e)
     }
     if (choosing) ChoiceSheet(
-        "Seasons", e.seasons, e.open, { it.season },
-        name = { it.seasonName() }, detail = { if (it.childCount == 0) "Not in your library" else left(it.childCount, it.unplayedCount) }, onPick = e.pick,
-    ) { choosing = false }
+        "Seasons", e.seasons.map { Choice(it.season, it.seasonName(), if (it.childCount == 0) "Not in your library" else left(it.childCount, it.unplayedCount)) }, e.open.season, { choosing = false },
+    ) { number -> e.seasons.firstOrNull { it.season == number }?.let(e.pick) }
 }
 
 @Composable
@@ -236,21 +237,8 @@ private fun EpisodeRow(item: Item, next: Boolean, modifier: Modifier) {
                 }, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
             }
         }
-        if (!hidden && item.overview.isNotEmpty()) Story(item.overview)
+        if (!hidden && item.overview.isNotEmpty()) LongText(item.overview, 2, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 8.dp).widthIn(max = 640.dp), quiet, says = false)
     }
-}
-
-/** Two lines. A tap on them shows the rest, if there is more. */
-@Composable
-private fun Story(text: String) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    var long by remember(text) { mutableStateOf(false) }
-    Text(
-        text,
-        Modifier.padding(top = 8.dp).widthIn(max = 640.dp).then(if (long || open) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Show all of it") { open = !open } else Modifier),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (!open) long = it.hasVisualOverflow },
-    )
 }
 
 @Composable

@@ -1,5 +1,8 @@
 package io.github.mynamearnav.lex.ui.account
 
+import io.github.mynamearnav.lex.ui.common.ChoiceSheet
+import io.github.mynamearnav.lex.player.ui.PlainSubtitles
+import io.github.mynamearnav.lex.player.ui.SubtitleLook
 import io.github.mynamearnav.lex.ui.theme.OnArt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,7 +67,7 @@ fun SubtitlePage(onBack: () -> Unit) {
     val prefs = LocalPreferences.current
     val set = rememberSetter()
     var ask by rememberSaveable { mutableStateOf<Look?>(null) }
-    val sizes = SubtitleSizes.map { it.first }
+    val sizes = SubtitleLook.sizes.map { it.first }
     // While a finger is on a slider only the picture follows. The server hears of where it ends.
     val size = remember(prefs.subSize) { SliderState(sizes.indexOf(prefs.subSize).coerceAtLeast(0).toFloat(), sizes.size - 2, 0f..sizes.lastIndex.toFloat()) }
     val height = remember(prefs.subPos) { SliderState(prefs.subPos.toFloat().coerceIn(2f, 40f), trackRange = 2f..40f) }
@@ -76,7 +79,7 @@ fun SubtitlePage(onBack: () -> Unit) {
         SettingsPage("Subtitle appearance", onBack, fixed = { if (stays) Preview(shown) }) {
             if (!stays) Preview(shown, 320.dp)
             Column(Modifier.padding(horizontal = Side).padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
-                Setting("Size", SubtitleSizes[size.value.roundToInt()].second, size) { set("subSize", JsonPrimitive(sizes[size.value.roundToInt()])) }
+                Setting("Size", SubtitleLook.sizes[size.value.roundToInt()].second, size) { set("subSize", JsonPrimitive(sizes[size.value.roundToInt()])) }
                 Setting("Height", "${height.value.roundToInt()}%", height) { set("subPos", JsonPrimitive(height.value.roundToInt())) }
             }
             Column(Modifier.padding(top = 8.dp)) {
@@ -102,7 +105,7 @@ fun SubtitlePage(onBack: () -> Unit) {
 }
 
 @Composable
-private fun Swatch(color: String) = Box(Modifier.size(24.dp).clip(CircleShape).background(subtitleColor(color)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+private fun Swatch(color: String) = Box(Modifier.size(24.dp).clip(CircleShape).background(Color(SubtitleLook.colour(color))).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,14 +124,13 @@ private fun Setting(label: String, value: String, state: SliderState, onDone: ()
 private fun Preview(prefs: Preferences, width: Dp = PageWidth) {
     val repository = LocalContext.current.graph.repository
     val picture by produceState<LexImage?>(null) { value = (repository.savedHome() ?: runCatching { repository.home() }.getOrNull())?.rows?.firstNotNullOfOrNull { row -> row.items.firstOrNull { it.isMovie } }?.let { Images.backdrop(it, 960) } }
-    BoxWithConstraints(
+    Box(
         Modifier.widthIn(max = width).windowInsetsPadding(PageInsets.only(WindowInsetsSides.End)).padding(horizontal = Side).padding(top = 4.dp)
             .fillMaxWidth().aspectRatio(16f / 9).clip(MaterialTheme.shapes.medium).background(OnArt.ground).clearAndSetSemantics { contentDescription = "Preview" },
         Alignment.BottomCenter,
     ) {
         AsyncImage(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         // As large as on a whole screen, so in proportion larger than the player would draw it on this small one.
-        val size = with(LocalDensity.current) { (20.dp * (SubtitleScale[prefs.subSize] ?: .8f)).toSp() }
-        SubtitleSample("This is how subtitles look.", prefs, size, Modifier.padding(bottom = maxHeight * (prefs.subPos.toFloat() / 100)).padding(horizontal = 16.dp))
+        PlainSubtitles(listOf(SubtitleLook.sample), prefs, with(LocalDensity.current) { 20.dp.toPx() } * SubtitleLook.scale(prefs), 0f)
     }
 }

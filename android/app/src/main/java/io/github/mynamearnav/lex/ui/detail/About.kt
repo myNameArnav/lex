@@ -1,5 +1,12 @@
 package io.github.mynamearnav.lex.ui.detail
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import io.github.mynamearnav.lex.ui.library.PersonCard
+import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.MediaFile
+import io.github.mynamearnav.lex.ui.common.ChoiceSheet
+import io.github.mynamearnav.lex.ui.common.Choice
 import android.text.format.Formatter
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
@@ -20,7 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -87,7 +93,7 @@ fun About(page: TitlePage, modifier: Modifier) {
         } else {
             if (item.tagline.isNotEmpty()) Text(item.tagline, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
             when {
-                item.overview.isNotEmpty() -> LongText(item.overview)
+                item.overview.isNotEmpty() -> LongText(item.overview, 4, MaterialTheme.typography.bodyLarge)
                 item.metaStatus == 0 -> Text("Lex is still looking this up.", style = MaterialTheme.typography.bodyMedium, color = quiet)
             }
         }
@@ -102,19 +108,18 @@ fun WaitingStory() = Column(Modifier.padding(horizontal = Side, vertical = 12.dp
     for (part in listOf(1f, .94f, .6f)) Placeholder(Modifier.fillMaxWidth(part).height(16.dp), MaterialTheme.shapes.extraSmall)
 }
 
+/** The first [lines] of it. A tap shows the rest, if there is more. @param says whether words below it offer that too */
 @Composable
-private fun LongText(text: String) {
+fun LongText(text: String, lines: Int, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, says: Boolean = true) {
     var open by rememberSaveable { mutableStateOf(false) }
     var long by remember(text) { mutableStateOf(false) }
+    val more = long || open
     Column(
-        Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
-            .then(if (long || open) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Show all of it") { open = !open } else Modifier),
+        modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+            .then(if (more) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (open) "Show less" else "Show all of it") { open = !open } else Modifier),
     ) {
-        Text(
-            text, style = MaterialTheme.typography.bodyLarge, maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (!open) long = it.hasVisualOverflow },
-        )
-        if (long || open) Box(Modifier.heightIn(min = 40.dp), Alignment.CenterStart) { Text(if (open) "Less" else "More", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+        Text(text, color = color, style = style, maxLines = if (open) Int.MAX_VALUE else lines, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!open) long = it.hasVisualOverflow })
+        if (more && says) Box(Modifier.heightIn(min = 40.dp), Alignment.CenterStart) { Text(if (open) "Less" else "More", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
     }
 }
 
@@ -148,12 +153,8 @@ private fun Version(page: TitlePage) {
     }
     if (choosing) {
         val context = LocalContext.current
-        ChoiceSheet(
-            if (files.inParts()) "Parts" else "Versions", files, file, { it.id },
-            name = { it.versionName(files) },
-            detail = { if (it.unreadable) "Can’t be read" else listOfNotNull(if (it.duration > 0) length(it.duration) else null, Formatter.formatShortFileSize(context, it.size)).joinToString("\u00a0· ") },
-            onPick = { page.choose(it.id) },
-        ) { choosing = false }
+        fun detail(f: MediaFile) = if (f.unreadable) "Can’t be read" else facts(if (f.duration > 0) length(f.duration) else null, Formatter.formatShortFileSize(context, f.size))
+        ChoiceSheet("${what}s", files.map { Choice(it.id, it.versionName(files), detail(it)) }, file.id, { choosing = false }, onPick = page.choose)
     }
 }
 
@@ -191,19 +192,10 @@ private fun Cast(item: Item, cast: List<IndexedValue<Person>>) {
     val actions = LocalActions.current
     Shelf("Cast and crew") {
         items(cast, { it.index }) { (index, person) ->
-            val source = remember { MutableInteractionSource() }
-            Column(
-                Modifier.width(88.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).pressable(source).clickable(source, null, role = Role.Button) { actions.openPerson(person.name) }, horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Artwork(if (person.image.isEmpty()) null else Images.person(item, index), person.name.initials(), Modifier.size(76.dp), CircleShape)
-                Text(person.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(person.role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            PersonCard(person.name, if (person.image.isEmpty()) null else Images.person(item, index), 76.dp, person.role) { actions.openPerson(person.name) }
         }
     }
 }
-
-private fun String.initials() = split(' ').filter { it.isNotEmpty() }.let { if (it.size > 1) listOf(it.first(), it.last()) else it }.joinToString("") { it.take(1) }
 
 @Composable
 private fun Extras(item: Item, extras: List<Extra>) {

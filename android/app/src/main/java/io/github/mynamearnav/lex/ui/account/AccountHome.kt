@@ -1,5 +1,8 @@
 package io.github.mynamearnav.lex.ui.account
 
+import io.github.mynamearnav.lex.ui.common.Confirm
+import io.github.mynamearnav.lex.ui.common.ChoiceSheet
+import io.github.mynamearnav.lex.ui.common.Choice
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Column
@@ -7,11 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,7 +89,7 @@ class AccountModel(private val graph: Graph, private val context: Context) : Vie
 private enum class Ask { Countdown, SkipBack, SkipForward, Audio, Subtitles, SubtitleLanguage, Theme, Pictures, SignOut }
 
 @Composable
-fun AccountHome(onBack: () -> Unit, open: (AccountPage) -> Unit) {
+fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
     val context = LocalContext.current
     val graph = context.graph
     val browser = LocalUriHandler.current
@@ -134,7 +135,7 @@ fun AccountHome(onBack: () -> Unit, open: (AccountPage) -> Unit) {
             RowLine()
             ValueRow("Subtitle language", prefs.subLang?.let(::languageName) ?: samePhone()) { ask = Ask.SubtitleLanguage }
             RowLine()
-            ValueRow("Subtitle appearance", opens = true) { open(AccountPage.Subtitles) }
+            ValueRow("Subtitle appearance", opens = true) { open(SubtitleRoute) }
         }
         Section("Browsing") {
             SwitchRow("Hide spoilers", prefs.hideSpoilers, "Covers names, stills and descriptions of episodes you haven’t watched") { set("hideSpoilers", JsonPrimitive(it)) }
@@ -145,9 +146,9 @@ fun AccountHome(onBack: () -> Unit, open: (AccountPage) -> Unit) {
             ValueRow("Clear saved pictures", pictures?.let { if (it > 0) Formatter.formatShortFileSize(context, it) else "None saved" } ?: " ", enabled = (pictures ?: 0) > 0) { ask = Ask.Pictures }
         }
         Section("Account") {
-            ValueRow("Change password", opens = true) { open(AccountPage.Password) }
+            ValueRow("Change password", opens = true) { open(PasswordRoute) }
             RowLine()
-            ValueRow("Signed-in devices", opens = true) { open(AccountPage.Devices) }
+            ValueRow("Signed-in devices", opens = true) { open(DevicesRoute) }
             RowLine()
             ValueRow("Sign out", color = MaterialTheme.colorScheme.error) { ask = Ask.SignOut }
         }
@@ -156,7 +157,7 @@ fun AccountHome(onBack: () -> Unit, open: (AccountPage) -> Unit) {
             RowLine()
             FactRow("Server version", version.ifEmpty { "Unknown" })
             RowLine()
-            ValueRow("Open-source licenses", opens = true) { open(AccountPage.Licenses) }
+            ValueRow("Open-source licenses", opens = true) { open(LicensesRoute) }
             RowLine()
             ValueRow("Lex on GitHub", end = { Icon(painterResource(R.drawable.ic_external_link), null, Modifier.size(20.dp), tint = Lex.colors.faint) }) { if (!browser.open(PROJECT)) actions.say("There’s no browser on this phone.") }
         }
@@ -186,9 +187,3 @@ fun rememberSetter(): (String, JsonPrimitive?) -> Unit {
     val actions = LocalActions.current
     return remember(graph, actions) { { key, value -> graph.preferences.set(key, value) { actions.say("Not saved. ${it.plainly()}") } } }
 }
-
-@Composable
-fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
-    onDismiss, { TextButton({ onDismiss(); onConfirm() }) { Text(action) } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    title = { Text(title, style = MaterialTheme.typography.titleLarge) }, text = { Text(text) }, containerColor = MaterialTheme.colorScheme.surfaceContainer,
-)

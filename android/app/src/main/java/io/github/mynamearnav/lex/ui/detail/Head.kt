@@ -244,46 +244,35 @@ private fun MoreActions(page: TitlePage) {
     val canRestart = item.progress != null && page.file?.unreadable != true
     val restart = { actions.play(item, 0.0, page.playFile) }
     val listed = item.isMovie || item.isShow
-    if (!listed || LocalDensity.current.fontScale > 1.3f) {
-        // One or two of them, or large letters: they lie beside each other from the edge.
-        FlowRow(Modifier.offset(x = (-8).dp)) {
-            if (listed) {
-                Toggle(R.drawable.ic_bookmark, R.drawable.ic_bookmark_fill, "Watchlist", item.userData?.watchlist == true, inRow = true) { actions.setWatchlist(item, it) }
-                Toggle(R.drawable.ic_heart, R.drawable.ic_heart_fill, "Favorite", item.userData?.favorite == true, inRow = true) { actions.setFavorite(item, it) }
-            }
-            Toggle(R.drawable.ic_circle_check, R.drawable.ic_circle_check, "Watched", item.watched, inRow = true) { page.mark(item, it) }
-            if (canRestart) Row(Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = restart).heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionFace(R.drawable.ic_rotate_ccw, "Start over", MaterialTheme.colorScheme.onSurfaceVariant, inRow = true)
-            }
+    // One or two of them, or large letters: they lie beside each other from the edge.
+    val inRow = !listed || LocalDensity.current.fontScale > 1.3f
+    val all: @Composable (Modifier) -> Unit = { cell ->
+        if (listed) {
+            Toggle(R.drawable.ic_bookmark, R.drawable.ic_bookmark_fill, "Watchlist", item.userData?.watchlist == true, cell, inRow) { actions.setWatchlist(item, it) }
+            Toggle(R.drawable.ic_heart, R.drawable.ic_heart_fill, "Favorite", item.userData?.favorite == true, cell, inRow) { actions.setFavorite(item, it) }
         }
-        return
+        Toggle(R.drawable.ic_circle_check, R.drawable.ic_circle_check, "Watched", item.watched, cell, inRow) { page.mark(item, it) }
+        if (canRestart) Action(R.drawable.ic_rotate_ccw, "Start over", MaterialTheme.colorScheme.onSurfaceVariant, inRow, cell.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = restart))
+        else if (!inRow) Spacer(cell)
     }
-    Row(Modifier.fillMaxWidth().widthIn(max = 440.dp)) {
-        val cell = Modifier.weight(1f)
-        Toggle(R.drawable.ic_bookmark, R.drawable.ic_bookmark_fill, "Watchlist", item.userData?.watchlist == true, cell) { actions.setWatchlist(item, it) }
-        Toggle(R.drawable.ic_heart, R.drawable.ic_heart_fill, "Favorite", item.userData?.favorite == true, cell) { actions.setFavorite(item, it) }
-        Toggle(R.drawable.ic_circle_check, R.drawable.ic_circle_check, "Watched", item.watched, cell) { page.mark(item, it) }
-        if (canRestart) Column(
-            cell.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = restart).actionCell(), horizontalAlignment = Alignment.CenterHorizontally,
-        ) { ActionFace(R.drawable.ic_rotate_ccw, "Start over", MaterialTheme.colorScheme.onSurfaceVariant) }
-        else Spacer(cell)
-    }
+    if (inRow) FlowRow(Modifier.offset(x = (-8).dp)) { all(Modifier) }
+    else Row(Modifier.fillMaxWidth().widthIn(max = 440.dp)) { all(Modifier.weight(1f)) }
 }
 
-private fun Modifier.actionCell() = heightIn(min = 60.dp).padding(vertical = 8.dp, horizontal = 2.dp)
-
 @Composable
-private fun Toggle(icon: Int, filled: Int, label: String, on: Boolean, modifier: Modifier = Modifier, inRow: Boolean = false, set: (Boolean) -> Unit) {
+private fun Toggle(icon: Int, filled: Int, label: String, on: Boolean, modifier: Modifier, inRow: Boolean, set: (Boolean) -> Unit) {
     val feel = LocalHapticFeedback.current
     val color by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.motionScheme.fastEffectsSpec(), label = label)
-    val touch = modifier.clip(MaterialTheme.shapes.small).toggleable(on, role = Role.Checkbox) { feel.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff); set(it) }
-    if (inRow) Row(touch.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { ActionFace(if (on) filled else icon, label, color, inRow = true) }
-    else Column(touch.actionCell(), horizontalAlignment = Alignment.CenterHorizontally) { ActionFace(if (on) filled else icon, label, color) }
+    Action(if (on) filled else icon, label, color, inRow, modifier.clip(MaterialTheme.shapes.small).toggleable(on, role = Role.Checkbox) { feel.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff); set(it) })
 }
 
+/** An icon with its name beside it, or below. */
 @Composable
-private fun ActionFace(icon: Int, label: String, color: Color, inRow: Boolean = false) {
-    Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color)
-    if (inRow) Text(label, Modifier.padding(start = 8.dp, end = 4.dp), style = MaterialTheme.typography.titleSmall, color = color)
-    else Text(label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center, maxLines = 2)
-}
+private fun Action(icon: Int, label: String, color: Color, inRow: Boolean, modifier: Modifier) =
+    if (inRow) Row(modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color)
+        Text(label, Modifier.padding(start = 8.dp, end = 4.dp), style = MaterialTheme.typography.titleSmall, color = color)
+    } else Column(modifier.heightIn(min = 60.dp).padding(vertical = 8.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color)
+        Text(label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center, maxLines = 2)
+    }

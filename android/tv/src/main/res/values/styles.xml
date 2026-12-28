@@ -32,11 +32,6 @@
     <item name="android:defaultFocusHighlightEnabled">false</item>
     <item name="android:fontFamily">@font/ui</item>
   </style>
-  <style name="Over" parent="Screen">
-    <item name="android:windowIsTranslucent">true</item>
-    <item name="android:windowBackground">@android:color/transparent</item>
-  </style>
-
   <style name="Title">
     <item name="android:textColor">@color/text</item>
     <item name="android:textSize">28sp</item>

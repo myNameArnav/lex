@@ -1,5 +1,6 @@
 package io.github.mynamearnav.lex.ui.detail
 
+import io.github.mynamearnav.lex.player.Names
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.Languages
 import io.github.mynamearnav.lex.data.Marks
@@ -109,19 +110,8 @@ fun List<MediaFile>.pick(chosen: Long): MediaFile? {
     return from.firstOrNull { it.id == chosen } ?: from.firstOrNull()
 }
 
-private fun MediaFile.size() = when {
-    width == 0 && height == 0 -> null
-    width >= 3200 || height >= 2000 -> "4K"
-    width >= 1800 || height >= 1000 -> "1080p"
-    width >= 1200 || height >= 700 -> "720p"
-    width >= 900 || height >= 540 -> "576p"
-    else -> "${height}p"
-}
-
-private val codecs = mapOf("h264" to "H.264", "hevc" to "HEVC", "av1" to "AV1", "vp9" to "VP9", "mpeg4" to "MPEG-4", "mpeg2video" to "MPEG-2", "vc1" to "VC-1")
-
 /** 1080p HDR10 HEVC */
-fun MediaFile.picture() = listOf(size(), hdr, codecs[vcodec] ?: vcodec.uppercase()).filter { !it.isNullOrEmpty() }.joinToString(" ")
+fun MediaFile.picture() = listOf(Names.resolution(width, height), hdr, Names.codec(vcodec)).filter { !it.isNullOrEmpty() }.joinToString(" ")
 
 /** What tells one version from another. */
 fun MediaFile.versionName(all: List<MediaFile>): String {

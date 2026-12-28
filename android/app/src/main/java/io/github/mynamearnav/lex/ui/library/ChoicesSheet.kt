@@ -1,7 +1,6 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package io.github.mynamearnav.lex.ui.library
 
+import io.github.mynamearnav.lex.ui.common.Sheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,20 +10,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +35,8 @@ import io.github.mynamearnav.lex.ui.common.isWide
 
 /** The order and the filters. They count at once, and the titles change behind the sheet. */
 @Composable
-fun ChoicesSheet(choice: Choice, genres: List<String>, onChoose: (Choice) -> Unit, onDismiss: () -> Unit) = ModalBottomSheet(
-    onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+fun ChoicesSheet(choice: Choice, genres: List<String>, onChoose: (Choice) -> Unit, onDismiss: () -> Unit) = Sheet(onDismiss) {
+    Column(Modifier.padding(bottom = 16.dp)) {
         Heading("Sort by")
         Options(Sort.entries, choice.sort, { it.label }) { onChoose(choice.copy(sort = it)) }
 

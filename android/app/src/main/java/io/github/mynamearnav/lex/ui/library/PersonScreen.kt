@@ -1,5 +1,15 @@
 package io.github.mynamearnav.lex.ui.library
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
+import io.github.mynamearnav.lex.ui.common.pressable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Dp
+import io.github.mynamearnav.lex.data.LexImage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,7 +34,6 @@ import androidx.lifecycle.viewModelScope
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
-import io.github.mynamearnav.lex.data.PersonImage
 import io.github.mynamearnav.lex.ui.common.Artwork
 import io.github.mynamearnav.lex.ui.common.Loader
 import io.github.mynamearnav.lex.ui.common.LocalMarks
@@ -48,7 +57,7 @@ fun PersonScreen(name: String) {
     val grid = rememberLazyGridState()
     NamedPage(person?.name?.ifEmpty { null } ?: name, grid, vm.loader, state, titles = person?.items?.size, header = { shown ->
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            PersonPicture(if (person == null) null else person.image, if (person == null) "" else shown, Modifier.size(128.dp), MaterialTheme.typography.displaySmall)
+            PersonPicture(person?.image?.let { Images.person(it, 320) }, if (person == null) "" else shown, Modifier.size(128.dp), MaterialTheme.typography.displaySmall)
             Text(shown, Modifier.padding(top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
             Count(person?.items?.size)
         }
@@ -63,8 +72,21 @@ fun PersonScreen(name: String) {
 
 /** Someone's face, or their initials. */
 @Composable
-fun PersonPicture(image: PersonImage?, name: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.titleLarge) =
-    Artwork(image?.let { Images.person(it, 320) }, initials(name), modifier, CircleShape, style = style)
+fun PersonPicture(image: LexImage?, name: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.titleLarge) =
+    Artwork(image, initials(name), modifier, CircleShape, style = style)
+
+/** Someone to tap on a shelf. @param role what they did, if that matters there */
+@Composable
+fun PersonCard(name: String, image: LexImage?, size: Dp, role: String? = null, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Column(
+        Modifier.width(88.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).pressable(source).clickable(source, null, onClickLabel = "Open", role = Role.Button, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PersonPicture(image, name, Modifier.size(size))
+        Text(name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (role != null) Text(role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 /** Ada Moreno Vale → AV */
 fun initials(name: String): String {
