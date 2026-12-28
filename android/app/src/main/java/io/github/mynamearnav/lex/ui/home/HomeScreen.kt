@@ -69,6 +69,7 @@ fun HomeScreen() {
     val home = state.data
     val rows = remember(home, marks, state.asked) { home?.rows?.with(marks, state.asked) }
 
+    rows?.firstOrNull()?.let { list.StayAtStart(it.id) }
     OnReturn { vm.loader.load() }
     // Titles come in one by one while Lex goes through a library for the first time.
     Repeating(home != null && home.libraries.any { it.lastScan == 0L }, 5_000, vm.loader::load)

@@ -80,7 +80,7 @@ fun Shelf(row: HomeRow, modifier: Modifier = Modifier) = Column(modifier.padding
  * This shows it, unless someone has scrolled on.
  */
 @Composable
-private fun LazyListState.StayAtStart(first: Any) {
+fun LazyListState.StayAtStart(first: Any) {
     val last = remember { arrayOf(first) }
     if (last[0] == first) return
     last[0] = first
