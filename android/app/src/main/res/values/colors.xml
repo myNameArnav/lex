@@ -1,4 +1,5 @@
 <resources>
     <color name="ground">#F5F6F8</color>
     <color name="icon_ground">#F2B33D</color>
+    <color name="shortcut_ground">#14161B</color>
 </resources>

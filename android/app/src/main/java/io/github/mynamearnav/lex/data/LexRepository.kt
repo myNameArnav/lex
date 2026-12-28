@@ -1,6 +1,7 @@
 package io.github.mynamearnav.lex.data
 
 import android.content.Context
+import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,11 @@ class LexRepository(context: Context, private val api: LexApi) {
     private val _version = MutableStateFlow(0)
     /** Goes up when what the server has changed. Collect it to load again. */
     val version: StateFlow<Int> = _version
+
+    private val seen = LruCache<Long, Item>(60)
+    /** A title as its card showed it, so that its page has something to show at once. */
+    fun seen(id: Long): Item? = seen[id]
+    fun saw(item: Item) { seen.put(item.id, item) }
 
     /** Something else changed the server, such as playback. */
     fun changed() { _version.update { it + 1 } }
@@ -58,6 +64,7 @@ class LexRepository(context: Context, private val api: LexApi) {
 
     fun clear() {
         cache.delete()
+        seen.evictAll()
         _marks.value = Marks()
     }
 }

@@ -10,8 +10,9 @@ interface AppActions {
     /**
      * Opens a title's page.
      * @param art the [sharedArt] key of the poster that was tapped, which then flies there
+     * @param instead takes the place of the page that is open, so that Back doesn't return to it
      */
-    fun open(item: Item, art: String? = null)
+    fun open(item: Item, art: String? = null, instead: Boolean = false)
     fun openPerson(name: String)
     fun openCollection(id: Long, name: String)
     /** The Library tab, at this library. */
