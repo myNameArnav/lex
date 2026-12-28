@@ -36,15 +36,25 @@ class Planner(context: Context, private val graph: Graph, private val reports: R
     /**
      * Asks how the file will be sent. The player can choose among the tracks of an original, so [sound]
      * only matters to Lex when it has to repackage the film, or when this phone can't decode it.
+     * @param sub Lex draws it into the picture when nobody else can. Only its answer tells whether that is so
      * @param quality kbit/s, or 0 for the original
      */
-    suspend fun plan(n: Now, start: Double, sound: Stream?, quality: Int, burn: Int = -1): Plan {
-        val plan = ask(n, start, -1, burn, quality)
-        val wrong = sound != null && if (plan.hls) plan.audio != sound.index else !hears(sound)
-        if (!wrong) return plan
-        n.plan = plan
-        // The first answer still plays when this doesn't work out.
-        return try { ask(n, start, sound!!.index, burn, quality) } catch (_: Refusal) { plan }
+    suspend fun plan(n: Now, start: Double, sound: Stream?, sub: Stream?, quality: Int): Plan {
+        var audio = -1
+        var burn = -1
+        var plan = ask(n, start, audio, burn, quality)
+        // Another sound can turn an original into HLS, which then needs the subtitles drawn in.
+        repeat(2) {
+            val wrong = sound != null && if (plan.hls) plan.audio != sound.index else !hears(sound)
+            val missing = sub != null && converts && !plan.shows(sub)
+            if (!wrong && !missing) return plan
+            if (wrong) audio = sound!!.index
+            if (missing) burn = sub!!.index
+            n.plan = plan
+            // The answer before still plays when this doesn't work out.
+            plan = try { ask(n, start, audio, burn, quality) } catch (e: Refusal) { if (e.code in 502..504) throw e else return plan }
+        }
+        return plan
     }
 
     private suspend fun ask(n: Now, start: Double, audio: Int, burn: Int, quality: Int): Plan {
@@ -60,6 +70,8 @@ class Planner(context: Context, private val graph: Graph, private val reports: R
             }
             if (answer.wait == null) return answer.plan.also { Log.i(Playback.TAG, "item ${n.item.id}: ${it.method}, hls ${it.hls}, audio ${it.audio}, ${it.reasons}") }
             request = request.copy(session = answer.plan.sessionId)
+            // It is open already, so whoever stops waiting has to end it.
+            n.plan = n.plan.copy(sessionId = request.session)
             onWait(answer.wait.limit)
             do delay(5000) while (!graph.api.slots(request.session).free)
             onWait(null)

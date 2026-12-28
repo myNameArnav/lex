@@ -23,7 +23,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import io.github.mynamearnav.lex.Graph
@@ -50,6 +49,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
+import kotlin.math.abs
 
 /**
  * Plays a title from Lex: asks how it will be sent, plays that, and tells Lex how far someone got.
@@ -110,13 +110,20 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     private val memory = TrackMemory(context, graph.account)
     private val auto = Autopilot { prefs }
     private var wishes = Wishes()
+    /** What was chosen last. [tracks] only follows once the film is there in a form that has it. */
+    private var wantedAudio: Stream? = null
+    private var wantedSub: Stream? = null
     private var opening: Job? = null
     private var ticking: Job? = null
     private var reconnecting: Job? = null
-    private val network = NetworkWatch(context) { if (stage == Stage.On && (buffering || offline)) reconnect(again = true) }
+    private val network = NetworkWatch(context) { if (stage == Stage.On && (buffering || offline)) reconnect(away = true, again = true) }
     /** When it last asked for a new session. One that ends again at once has another reason. */
     private var renewed = 0L
     private var askedFile = 0L
+    /** A finger is on the seek bar. */
+    private var scrubbing = false
+    /** Where it broke although Lex was there. If it does so again, the connection isn't the reason. */
+    private var stumbled: Double? = null
     private var reported = 0L
     /** Since when it is buffering, or when it last asked whether Lex is still there. */
     private var waiting = 0L
@@ -132,12 +139,13 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     /** @param from seconds, or null to go on where someone stopped. @param file 0 for the best one, or an extra's */
     fun open(item: Item, from: Double?, file: Long, play: Boolean = true, onItsOwn: Boolean = false) {
         leave(onItsOwn)
+        if (!onItsOwn) sleep.forgetPassed()
         this.item = item
         askedFile = file
         stage = Stage.Starting
         exo.playWhenReady = play
         lost = from ?: item.position
-        opening = scope.launch { trying(from ?: item.position) { start(item, from, file) } }
+        opening = scope.launch { trying { start(item, from, file) } }
     }
 
     private suspend fun start(asked: Item, from: Double?, fileId: Long) {
@@ -149,14 +157,15 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         }
         val file = detail.pick(fileId) ?: return fail("Nothing to play", "Lex has no video for this title that it can read.", false)
         val length = file.duration.takeIf { it > 0 } ?: detail.item.duration
-        val start = (from ?: if (extra == null) detail.item.position else 0.0).let { if (it > length - 3) 0.0 else it }
+        val start = (from ?: if (extra == null) detail.item.position else 0.0).let { if (length > 0 && it > length - 3) 0.0 else it }
         wishes = memory.wishes(detail.item, prefs)
         val sound = TrackChoice.audio(file.audio, wishes.audioLang)
-        val chapters = file.info?.chapters.orEmpty().filter { it.start < length }.sortedBy { it.start }
-        val moments = Moments(if (extra == null) detail.segments else emptyList(), chapters, length, extra == null && detail.next != null, prefs.countdown)
+        val chapters = file.info?.chapters.orEmpty().filter { length <= 0 || it.start < length }.sortedBy { it.start }
+        val moments = Moments(if (extra == null) detail.segments else emptyList(), chapters, length, extra == null && detail.next != null && detail.partAfter(file) == null, prefs.countdown)
         val spoiler = detail.item.isSpoiler(prefs)
         val fresh = Now(detail.item, detail, file, extra, Plan(), moments, chapters.mapIndexed { i, c -> if (spoiler || c.title.isBlank()) c.copy(title = "Chapter ${i + 1}") else c })
-        val plan = try { planner.plan(fresh, start, sound, quality) } catch (e: CancellationException) {
+        val sub = TrackChoice.subtitle(file.subtitles.orEmpty(), sound, wishes)
+        val plan = try { planner.plan(fresh, start, sound, sub, quality) } catch (e: Exception) {
             finish(fresh, 0.0)
             throw e
         }
@@ -165,11 +174,14 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         duration = length
         fresh.plan = plan
         tracks.shift(wishes.subOffset)
-        load(start, sound, TrackChoice.subtitle(file.subtitles.orEmpty(), sound, wishes))
-        graph.api.runCatching { trickplay(file.id) }.onSuccess { if (it.usable) trickplay = Trickplay(graph, scope, file.id, it) }
+        wantedAudio = sound
+        wantedSub = sub
+        load(start)
+        // Not part of opening, which another choice of sound or quality cancels.
+        scope.launch { graph.api.runCatching { trickplay(file.id) }.onSuccess { if (it.usable && now === fresh) trickplay = Trickplay(graph, scope, file.id, it) } }
     }
 
-    private fun load(start: Double, sound: Stream?, sub: Stream?) {
+    private fun load(start: Double) {
         val n = now ?: return
         val old = exo.currentMediaItem?.takeIf { it.mediaId == n.item.id.toString() }?.mediaMetadata
         // A decoder that is kept can fail to notice that the picture now has another size.
@@ -179,7 +191,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
                 .setMimeType(if (n.plan.hls) MimeTypes.APPLICATION_M3U8 else null).setMediaMetadata(old ?: n.metadata(prefs)).build()),
             (start * 1000).toLong(),
         )
-        tracks.prepare(n.file, n.plan, sound, sub)
+        tracks.prepare(n.file, n.plan, wantedAudio, wantedSub?.takeIf(n.plan::shows))
         exo.prepare()
         stage = Stage.On
         reported = SystemClock.elapsedRealtime()
@@ -204,6 +216,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
 
     fun play() {
         touched()
+        sleep.forgetPassed()
         if (stillThere) return here()
         if (stage == Stage.Ended) return again()
         if (exo.playbackState == Player.STATE_IDLE && stage == Stage.On) exo.prepare()
@@ -220,19 +233,27 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
 
     fun seek(seconds: Double) {
         touched()
-        val end = duration - .5
-        // Just before the end, where the film still has a picture, and ends by itself.
-        exo.seekTo((seconds.coerceIn(0.0, maxOf(0.0, end)) * 1000).toLong())
-        if (stage == Stage.Ended) stage = Stage.On
+        val to = within(seconds, duration)
+        val n = now
+        if (stage == Stage.Ended && n != null) {
+            // Lex was told that it is over, so it has to be asked again. There is nothing further on.
+            if (to < duration - 3) open(n.item, to, n.file.id)
+            return
+        }
+        if (lost != null) lost = to
+        exo.seekTo((to * 1000).toLong())
     }
 
     /** While a finger is on the seek bar. The film follows it only when it is an original: Lex converts too slowly for that. */
     fun scrub(on: Boolean) {
         touched()
+        scrubbing = on
         if (now?.plan?.hls == false && trickplay == null || !on) exo.setScrubbingModeEnabled(on)
+        // It ran out under the finger, which then went back to where it was.
+        if (!on && exo.playbackState == Player.STATE_ENDED && stage == Stage.On) ended()
     }
 
-    fun scrubTo(seconds: Double) { if (exo.isScrubbingModeEnabled) exo.seekTo((seconds * 1000).toLong()) }
+    fun scrubTo(seconds: Double) { if (exo.isScrubbingModeEnabled) exo.seekTo((within(seconds, duration) * 1000).toLong()) }
 
     fun skip(seconds: Int) = seek(position() / 1000.0 + seconds)
 
@@ -251,10 +272,11 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         if (stage != Stage.On) return
         val clock = SystemClock.elapsedRealtime()
         if (clock - reported >= BEAT) report()
-        sleep.left()?.takeIf { playing }?.let(::fallAsleep)
+        exo.volume = sleep.volume()
+        if (playing && sleep.left() == 0L) fallAsleep()
         if (buffering && !network.there) offline = true
         if (buffering && clock - waiting > PATIENCE) doubt(clock)
-        if (!playing || buffering) return
+        if (!playing || buffering || scrubbing) return
         when (val move = auto.pass(position() / 1000.0, TICK / 1000.0, n.moments, n.next, sleep.atEnd)) {
             is Autopilot.Move.Jump -> {
                 exo.seekTo((move.to * 1000).toLong())
@@ -265,10 +287,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         }
     }
 
-    /** Gets quieter first. */
-    private fun fallAsleep(left: Long) {
-        exo.volume = (left / FADE).toFloat().coerceIn(0f, 1f)
-        if (left > 0) return
+    private fun fallAsleep() {
         sleep.off()
         pause()
         exo.volume = 1f
@@ -300,8 +319,12 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     private fun ended() {
         val n = now ?: return
         val part = if (n.extra == null) n.detail.partAfter(n.file) else null
-        // Lex would take the end of a part for the end of the film.
-        if (part != null) return open(n.item, 0.0, part.id)
+        if (part != null) {
+            // Lex would take the end of a part for the end of the film.
+            finish(n, 0.0)
+            stage = Stage.Ended
+            return open(n.item, 0.0, part.id)
+        }
         report(ended = true)
         finish(n)
         stage = Stage.Ended
@@ -316,7 +339,16 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     fun again() {
         touched()
         val n = now
-        if (stage is Stage.Failed) retry() else if (n != null) open(n.item, 0.0, n.file.id)
+        if (stage is Stage.Failed) {
+            stumbled = null
+            retry()
+        } else if (n != null) open(n.item, 0.0, if (n.extra == null && n.detail.isInParts()) 0 else n.file.id)
+    }
+
+    /** Whether this is what someone means who asks to play it. @param file 0 for the title itself, not one of its extras */
+    fun has(id: Long, file: Long): Boolean {
+        val n = now
+        return item?.id == id && if (n == null) askedFile == file else if (file == 0L) n.extra == null else n.file.id == file
     }
 
     fun close() {
@@ -335,6 +367,8 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         now = null
         stage = Stage.Idle
         tracks.clear()
+        scrubbing = false
+        exo.setScrubbingModeEnabled(false)
         exo.stop()
         exo.clearMediaItems()
         exo.volume = 1f
@@ -349,26 +383,29 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         planner.startOver()
         renewed = 0
         lost = null
+        stumbled = null
     }
 
     private fun finish(n: Now, at: Double = here) {
-        if (n.plan.sessionId.isNotEmpty()) reports.stop(n.plan.sessionId, at) { graph.repository.changed() }
+        if (n.plan.sessionId.isNotEmpty()) reports.stop(n.plan.sessionId, n.reported(at)) { graph.repository.changed() }
     }
 
     // The same film, sent another way
 
     /** Plans again and goes on from the same place. The old one plays until the answer is there. */
-    private fun replan(sound: Stream? = tracks.audio, sub: Stream? = tracks.subtitle, fresh: Boolean = false, position: Double? = null) {
+    private fun replan(fresh: Boolean = false) {
         val n = now ?: return
         opening?.cancel()
         changing = true
-        val at = position ?: here
+        if (fresh) {
+            // With one converter the new one would wait for the old.
+            finish(n)
+            n.plan = n.plan.copy(sessionId = "")
+        }
         opening = scope.launch {
-            trying(at) {
-                if (fresh) n.plan = n.plan.copy(sessionId = "")
-                val burn = sub?.takeIf { !it.fetchable && n.plan.hls || !it.fetchable && it.external }?.index ?: -1
-                n.plan = planner.plan(n, at, sound, quality, burn)
-                load(if (exo.playbackState == Player.STATE_IDLE || position != null) at else position() / 1000.0, sound, sub)
+            trying {
+                n.plan = planner.plan(n, here, wantedAudio, wantedSub, quality)
+                load(here)
                 lost = null
             }
             changing = false
@@ -379,15 +416,16 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         touched()
         val n = now ?: return
         want(wishes.copy(audioLang = s.language))
-        if (n.plan.hls || !planner.hears(s)) replan(sound = s) else tracks.hear(s)
+        wantedAudio = s
+        if (changing || n.plan.hls || !planner.hears(s)) replan() else tracks.hear(s)
     }
 
     fun read(s: Stream?) {
         touched()
         val n = now ?: return
         want(TrackChoice.remember(wishes, s))
-        val drawn = s != null && !s.fetchable && (n.plan.hls || s.external)
-        if (drawn || n.plan.burnSubs) replan(sub = s) else tracks.show(s)
+        wantedSub = s
+        if (changing || n.plan.burnSubs || s != null && !n.plan.shows(s)) replan() else tracks.show(s)
     }
 
     /** Subtitles that can be shown the way the film is sent now, or by converting it. */
@@ -423,7 +461,7 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     /** Where it is, was, or is about to be. */
     val here get() = lost ?: (position() / 1000.0)
 
-    private suspend fun trying(at: Double, what: suspend () -> Unit) {
+    private suspend fun trying(what: suspend () -> Unit) {
         try {
             what()
         } catch (e: CancellationException) {
@@ -432,12 +470,19 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
             Log.w(TAG, "can't plan: $e")
             changing = false
             // The film may still be playing in its old form.
-            if (now != null && exo.playbackState == Player.STATE_READY) { notice = "That didn’t work. ${e.plainly()}"; return }
-            lost = at
+            if (now?.plan?.sessionId?.isNotEmpty() == true && exo.playbackState == Player.STATE_READY) {
+                wantedAudio = tracks.audio
+                wantedSub = tracks.subtitle
+                notice = "That didn’t work. ${e.plainly()}"
+                return
+            }
+            lost = here
             when {
                 e is Refusal && e.code == 410 -> stopped()
-                e is Refusal -> fail("Can’t play this", e.plainly())
-                e is IOException -> reconnect()
+                // Those come from a proxy in front of Lex. When Lex converts for others, it says so in its answer.
+                e is Refusal && e.code !in 502..504 -> fail("Can’t play this", e.plainly())
+                e is IOException && stuck() -> fail("Can’t play this", e.plainly())
+                e is IOException -> reconnect(plan = true)
                 else -> fail("Can’t play this", e.plainly())
             }
         }
@@ -463,10 +508,11 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         planner.startOver()
         if (n == null) {
             stage = Stage.Starting
-            opening = scope.launch { trying(lost ?: 0.0) { start(it, lost, askedFile) } }
+            opening = scope.launch { trying { start(it, lost, askedFile) } }
         } else {
             stage = Stage.Starting
-            replan(fresh = true, position = here)
+            lost = here
+            replan(fresh = true)
         }
     }
 
@@ -477,16 +523,27 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         return true
     }
 
-    /** Lex is gone, or the network is. Tries until it is back, as nobody should have to. */
-    private fun reconnect(again: Boolean = false) {
+    private fun stuck() = stumbled?.let { abs(it - here) < 2 } == true
+
+    /**
+     * Lex is gone, or the network is. Tries until it is back, as nobody should have to.
+     * @param away whether that is certain
+     * @param plan whether Lex still has to say how it sends the film
+     */
+    private fun reconnect(away: Boolean = false, again: Boolean = false, plan: Boolean = false) {
         if (reconnecting?.isActive == true && !again) return
         reconnecting?.cancel()
         val since = SystemClock.elapsedRealtime()
         reconnecting = scope.launch {
-            graph.api.awaitServer { if (SystemClock.elapsedRealtime() - since > 1000) offline = true }
+            var gone = away
+            graph.api.awaitServer {
+                gone = true
+                if (SystemClock.elapsedRealtime() - since > 1000) offline = true
+            }
             offline = false
+            stumbled = if (gone) null else here
             Log.i(TAG, "connected again")
-            if (now == null || exo.currentMediaItem == null) retry()
+            if (plan || now == null || exo.currentMediaItem == null) retry()
             else {
                 // It may still wait for an answer that got lost with the network.
                 exo.stop()
@@ -498,23 +555,24 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
     /** The film is late. The player tries a few times before it says so, and this finds out sooner whether Lex is there. */
     private fun doubt(clock: Long) {
         waiting = clock
-        scope.launch { if (!graph.api.answers() && buffering) reconnect() }
+        scope.launch { if (!graph.api.answers() && buffering) reconnect(away = true) }
     }
 
     override fun onPlayerError(error: PlaybackException) {
         val n = now ?: return
-        val http = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0
-        Log.w(TAG, "${error.errorCodeName}, http $http", error)
+        val trouble = Trouble.of(error)
+        Log.w(TAG, "${error.errorCodeName}: $trouble", error)
         lost = position() / 1000.0
-        when {
-            http == 410 -> stopped()
-            http == 503 -> { stage = Stage.Starting; replan() }
-            // Its key ended with the session: Lex restarted, or this was paused for long.
-            http in setOf(401, 403, 404) && renewable() -> replan(fresh = true)
-            http == 403 -> fail("Lex won’t send this", "It allows only so much to be sent outside its own network. Try a lower quality.")
-            http == 404 -> fail("Can’t find the film", "Its file is gone, or the drive it is on isn’t connected.")
-            http == 0 && error.errorCode in 2000..2999 && error.errorCode != PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED -> reconnect()
-            else -> another(error.errorCode in 3000..4999)
+        when (trouble) {
+            Trouble.Stopped -> stopped()
+            Trouble.Busy -> { stage = Stage.Starting; replan() }
+            Trouble.Expired, Trouble.Forbidden, Trouble.Missing ->
+                if (renewable()) replan(fresh = true)
+                else if (trouble == Trouble.Forbidden) fail("Lex won’t send this", "It allows only so much to be sent outside its own network. Try a lower quality.")
+                else if (trouble == Trouble.Missing) fail("Can’t find the film", "Its file is gone, or the drive it is on isn’t connected.")
+                else another(false)
+            Trouble.Away -> if (stuck()) another(false) else reconnect()
+            Trouble.Unplayable -> another(error.errorCode in 3000..4999)
         }
     }
 
@@ -533,10 +591,11 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         waiting = SystemClock.elapsedRealtime()
         if (state == Player.STATE_READY) {
             lost = null
+            if (duration <= 0 && exo.duration != C.TIME_UNSET) duration = exo.duration / 1000.0
             reconnecting?.cancel()
             offline = false
         }
-        if (state == Player.STATE_ENDED && stage == Stage.On) ended()
+        if (state == Player.STATE_ENDED && stage == Stage.On && !scrubbing) ended()
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
@@ -573,7 +632,10 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         if (stage != Stage.On) return
         reported = SystemClock.elapsedRealtime()
         // Lex counts only time between two reports that say it was playing.
-        reports.progress(exo.progress(n, paused = !ended && !exo.playWhenReady)) {
+        val at = position() / 1000.0
+        val told = n.reported(at)
+        // Held back near the end of a part, it would look stuck to Lex.
+        reports.progress(exo.progress(n, told, paused = !ended && !exo.playWhenReady || told < at)) {
             if (now !== n) return@progress
             if (it is Refusal && it.code == 410) stopped()
             else if (it is Refusal && it.code == 404 && renewable()) replan(fresh = true)
@@ -591,6 +653,5 @@ class Playback(private val context: Context, private val graph: Graph, val exo: 
         private const val TICK = 250L
         private const val BEAT = 10_000L
         private const val PATIENCE = 3000L
-        private const val FADE = 8000.0
     }
 }

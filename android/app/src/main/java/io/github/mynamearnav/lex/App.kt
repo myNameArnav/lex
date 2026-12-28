@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -69,10 +70,18 @@ class Graph(app: Context) {
         return me
     }
 
+    /** Set by the player while it is there: ends what plays, and returns once the server knows. */
+    var ending: suspend () -> Unit = {}
+
     /** Tells the server that a sign-in is over. Nobody waits for it: it may be away. */
     fun revoke(old: Account) {
         val request = Request.Builder().url("${old.url}/api/auth/logout").header("Authorization", "Bearer ${old.token}").post("{}".toRequestBody()).build()
-        scope.launch { runCatching { plain.newCall(request).read() } }
+        val current = account.current.value?.signedInAt == old.signedInAt
+        scope.launch {
+            // What plays can only be ended with the token that is about to go.
+            if (current) withTimeoutOrNull(5000) { ending() }
+            runCatching { plain.newCall(request).read() }
+        }
     }
 
     /** Forgets the account on this phone. Telling the server is up to whoever calls it. */
