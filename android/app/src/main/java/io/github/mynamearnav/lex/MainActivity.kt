@@ -1,6 +1,7 @@
 package io.github.mynamearnav.lex
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -26,6 +27,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        // A TV's own home screen opens the TV's screens by itself. Other ways to open an app may not.
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            startActivity(Intent(this, io.github.mynamearnav.lex.tv.MainActivity::class.java))
+            finish()
+            return
+        }
         enableEdgeToEdge()
         // The sign-in may have ended, and preferences may have changed elsewhere.
         lifecycleScope.launch { graph.me() }

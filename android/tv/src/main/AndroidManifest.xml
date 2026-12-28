@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Lex shows on a TV. The app adds the rest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <application>
+        <activity
+            android:name="io.github.mynamearnav.lex.tv.MainActivity"
+            android:banner="@drawable/banner"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:enableOnBackInvokedCallback="false"
+            android:exported="true"
+            android:icon="@mipmap/icon"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape"
+            android:theme="@style/Screen"
+            android:windowSoftInputMode="adjustPan">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="app.plonk.tv.PlayerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:enableOnBackInvokedCallback="false"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Screen" />
+    </application>
+</manifest>

@@ -1,0 +1,55 @@
+<resources>
+  <color name="brand">#F2B33D</color>
+  <color name="tv_ground">#0C0D10</color>
+  <color name="card">#F51C1F26</color>
+  <color name="text">#E9EBF0</color>
+  <color name="quiet">#B8E9EBF0</color>
+  <color name="control">#29E9EBF0</color>
+  <color name="problem">#FFB59C</color>
+
+  <dimen name="art_space">72dp</dimen>
+  <dimen name="card_space">16dp</dimen>
+
+  <style name="Screen" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">@color/tv_ground</item>
+    <item name="android:textColorPrimary">@color/text</item>
+    <item name="android:colorAccent">@color/brand</item>
+    <item name="android:defaultFocusHighlightEnabled">false</item>
+    <item name="android:fontFamily">@font/ui</item>
+  </style>
+  <style name="Over" parent="Screen">
+    <item name="android:windowIsTranslucent">true</item>
+    <item name="android:windowBackground">@android:color/transparent</item>
+  </style>
+
+  <style name="Title">
+    <item name="android:textColor">@color/text</item>
+    <item name="android:textSize">28sp</item>
+    <item name="android:fontFamily">@font/ui</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:letterSpacing">-0.01</item>
+  </style>
+  <style name="Body">
+    <item name="android:textColor">@color/quiet</item>
+    <item name="android:textSize">17sp</item>
+    <item name="android:fontFamily">@font/ui</item>
+    <item name="android:lineSpacingMultiplier">1.15</item>
+  </style>
+  <style name="Button">
+    <item name="android:textColor">@color/button_text</item>
+    <item name="android:background">@drawable/button</item>
+    <item name="android:stateListAnimator">@animator/focus</item>
+    <item name="android:textSize">17sp</item>
+    <item name="android:fontFamily">@font/ui</item>
+    <item name="android:gravity">center_vertical</item>
+    <item name="android:minHeight">44dp</item>
+    <item name="android:paddingStart">20dp</item>
+    <item name="android:paddingEnd">20dp</item>
+    <item name="android:drawableTint">@color/button_text</item>
+    <item name="android:drawablePadding">10dp</item>
+    <item name="android:focusable">true</item>
+    <item name="android:clickable">true</item>
+    <item name="android:singleLine">true</item>
+    <item name="android:ellipsize">end</item>
+  </style>
+</resources>

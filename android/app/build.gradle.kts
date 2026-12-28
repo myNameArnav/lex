@@ -15,7 +15,7 @@ android {
         applicationId = "io.github.mynamearnav.lex"
         // Lets several builds live side by side: ./gradlew assembleDebug -PidSuffix=.mine
         providers.gradleProperty("idSuffix").orNull?.let { applicationIdSuffix = it }
-        minSdk = 28
+        minSdk = 26
         // 37 needs the local network permission. The flow for it is there (data/LocalNetwork.kt).
         targetSdk = 36
         versionCode = major * 10_000 + minor * 100 + patch
@@ -39,6 +39,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":tv"))
+
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

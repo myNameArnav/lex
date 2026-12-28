@@ -8,7 +8,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.text.pgs.PgsParser
-import java.lang.ref.Reference
 
 /** Subtitles that don't come with the film, so that changing them doesn't load it again. */
 interface SubtitleFile {
@@ -29,16 +28,16 @@ class TextFile(bytes: ByteArray, styled: Boolean, fonts: List<StyledText.Font> =
         reader.create(format).parse(bytes, 0, bytes.size, SubtitleParser.OutputOptions.allCues()) { lines += it }
     }
 
-    override fun at(ms: Long): List<Cue> {
-        // Its lines only point to their styles, which live as long as it does.
-        Reference.reachabilityFence(reader)
+    // Its lines only point to their styles, which live as long as the reader does. Locking it keeps it
+    // from being taken for unused, also on Android 8, which has no reachabilityFence.
+    override fun at(ms: Long): List<Cue> = synchronized(reader) {
         val us = ms * 1000
         val now = lines.filter { us >= it.startTimeUs && us < it.endTimeUs }
         if (now != shown) {
             shown = now
             cues = now.flatMap { it.cues }
         }
-        return cues
+        cues
     }
 }
 
