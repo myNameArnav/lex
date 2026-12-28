@@ -99,6 +99,10 @@ func TestClientName(t *testing.T) {
 		"Mozilla/5.0 (X11; Linux x86_64) Ladybird/2026.47.7 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36":                 "Ladybird on Linux",
 		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:145.0) Gecko/20100101 Firefox/145.0":                                                     "Firefox on macOS",
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0":            "Edge on Windows",
+		"Lex/0.1.8 (Android 14; Pixel 8)":       "Lex on Pixel 8",
+		"Lex/0.1.8 (Android 9; HiSmartTV A4)":   "Lex on HiSmartTV A4",
+		"Lex/0.1.8 (Android 13; Tab (2nd gen))": "Lex on Tab (2nd gen)",
+		"Lex/0.1.8 (Android 14; )":              "Lex on Android",
 	} {
 		if got := clientName(ua); got != want {
 			t.Errorf("clientName(%q) = %q, want %q", ua, got, want)
