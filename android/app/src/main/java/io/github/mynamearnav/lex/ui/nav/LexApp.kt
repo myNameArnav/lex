@@ -104,7 +104,8 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     override fun open(item: Item, art: String?) = nav.navigate(TitleRoute(item.id, item.kind, item.title, item.updatedAt, art)) { launchSingleTop = true }
     override fun openPerson(name: String) = nav.navigate(PersonRoute(name))
     override fun openCollection(id: Long, name: String) = nav.navigate(CollectionRoute(id, name))
-    override fun openLibrary(id: Long) = nav.navigate(LibraryRoute(id)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
+    override fun openLibrary(id: Long, genre: String?) = nav.navigate(LibraryRoute(id, genre)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
+    override fun openMyList(favorites: Boolean) = nav.navigate(MyListRoute(favorites)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
     override fun openSearch() = nav.toTab(Tab.Search)
     override fun openAccount() = nav.navigate(AccountRoute) { launchSingleTop = true }
     override fun back() { nav.popBackStack() }
@@ -135,7 +136,7 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     }
 }
 
-private fun route(tab: Tab): Any = when (tab) { Tab.Home -> HomeRoute; Tab.Library -> LibraryRoute(); Tab.Search -> SearchRoute; Tab.MyList -> MyListRoute }
+private fun route(tab: Tab): Any = when (tab) { Tab.Home -> HomeRoute; Tab.Library -> LibraryRoute(); Tab.Search -> SearchRoute; Tab.MyList -> MyListRoute() }
 
 /** Every tab keeps the pages opened in it. */
 private fun NavHostController.toTab(tab: Tab) = navigate(route(tab)) {
@@ -206,9 +207,9 @@ private fun Pages(nav: NavHostController) = SharedTransitionLayout {
         // Pages fade and artwork moves between them, as on the web.
         NavHost(nav, HomeRoute, enterTransition = { fadeIn(tweenIn) }, exitTransition = { fadeOut(tweenOut) }, popEnterTransition = { fadeIn(tweenIn) }, popExitTransition = { fadeOut(tweenOut) }) {
             composable<HomeRoute> { page(this) { HomeScreen() } }
-            composable<LibraryRoute> { page(this) { LibraryScreen(it.toRoute<LibraryRoute>().id) } }
+            composable<LibraryRoute> { page(this) { it.toRoute<LibraryRoute>().let { to -> LibraryScreen(to.id, to.genre) } } }
             composable<SearchRoute> { page(this) { SearchScreen() } }
-            composable<MyListRoute> { page(this) { MyListScreen() } }
+            composable<MyListRoute> { page(this) { MyListScreen(it.toRoute<MyListRoute>().favorites) } }
             composable<TitleRoute> { page(this) { TitleScreen(it.toRoute()) } }
             composable<PersonRoute> { page(this) { PersonScreen(it.toRoute<PersonRoute>().name) } }
             composable<CollectionRoute> { page(this) { CollectionScreen(it.toRoute()) } }

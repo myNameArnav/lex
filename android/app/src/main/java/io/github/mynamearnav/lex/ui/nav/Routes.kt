@@ -6,9 +6,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable object HomeRoute
 /** @param id the library to show, or 0 for the last one */
-@Serializable data class LibraryRoute(val id: Long = 0)
+@Serializable data class LibraryRoute(val id: Long = 0, val genre: String? = null)
 @Serializable object SearchRoute
-@Serializable object MyListRoute
+@Serializable data class MyListRoute(val favorites: Boolean = false)
 /** What is known of the title already, to show at once: its name, picture version and the shared poster's key. */
 @Serializable data class TitleRoute(val id: Long, val kind: String = "", val title: String = "", val version: Long = 0, val art: String? = null)
 @Serializable data class PersonRoute(val name: String)

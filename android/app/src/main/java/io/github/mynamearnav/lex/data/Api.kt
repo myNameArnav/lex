@@ -65,6 +65,9 @@ class LexApi(private val client: OkHttpClient, private val account: AccountStore
     suspend fun home(): String = text("GET", url("/api/home"))
     suspend fun items(library: Long? = null, sort: String = "title", descending: Boolean = false, genre: String? = null, filter: String? = null, offset: Int = 0, limit: Int = 60, seed: Int? = null): ItemList =
         get("/api/items", "library" to library, "sort" to sort, "desc" to if (descending) 1 else null, "genre" to genre, "filter" to filter, "offset" to offset, "limit" to limit, "seed" to seed)
+    suspend fun libraries(): List<Library> = get("/api/libraries")
+    /** How many titles start with each letter: #, a to z, and ~ for other scripts. */
+    suspend fun letters(library: Long? = null, genre: String? = null, filter: String? = null): Map<String, Int> = get("/api/letters", "library" to library, "genre" to genre, "filter" to filter)
     suspend fun genres(library: Long? = null): List<String> = get("/api/genres", "library" to library)
     suspend fun detail(id: Long): Detail = get("/api/items/$id")
     suspend fun collection(id: Long): CollectionItems = get("/api/collections/$id")

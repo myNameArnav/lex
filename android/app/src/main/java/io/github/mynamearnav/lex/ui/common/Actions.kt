@@ -14,8 +14,9 @@ interface AppActions {
     fun open(item: Item, art: String? = null)
     fun openPerson(name: String)
     fun openCollection(id: Long, name: String)
-    /** The Library tab, at this library. */
-    fun openLibrary(id: Long)
+    /** The Library tab, at this library, or at [ALL_LIBRARIES]. */
+    fun openLibrary(id: Long, genre: String? = null)
+    fun openMyList(favorites: Boolean)
     fun openSearch()
     fun openAccount()
     fun back()
@@ -34,6 +35,9 @@ interface AppActions {
     /** A short message at the bottom. */
     fun say(message: String, action: String? = null, onAction: () -> Unit = {})
 }
+
+/** Stands for every library together, where a library's id is asked for. */
+const val ALL_LIBRARIES = -1L
 
 val LocalActions = staticCompositionLocalOf<AppActions> { error("No actions here") }
 val LocalPreferences = staticCompositionLocalOf { Preferences() }
