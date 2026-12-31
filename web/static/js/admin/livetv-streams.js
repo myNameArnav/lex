@@ -2,7 +2,7 @@
 // (with a test), a playlist's dialog, and picking channels from a playlist.
 
 import { h, fill, icons, run, modal, confirmDialog, plural, debounce, latest } from '../ui.js';
-import { api } from '../api.js';
+import { api, errorText } from '../api.js';
 import { field, formErrors, submitInline } from './forms.js';
 
 /** @typedef {import('../../../types/api.gen').tvLineup} Lineup */
@@ -128,7 +128,7 @@ export function sourceDialog(sources, src, onSaved) {
       await run(upBtn, async () => {
         const res = await fetch(`/api/admin/tv/files?kind=${kind}`, { method: 'POST', body: f, credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' } });
         const r = await res.json().catch(() => ({}));
-        if (!res.ok) { status.textContent = ''; throw new Error(r.error || `Upload failed (${res.status})`); }
+        if (!res.ok) { status.textContent = ''; throw new Error(errorText(r.error) || `Upload failed (${res.status})`); }
         d[fileKey] = r.file; d[urlKey] = '';
         if (!d.name.trim()) { d.name = f.name.replace(/\.[^.]+$/, '').replaceAll('_', ' '); name.value = d.name; }
         show(`${f.name}${r.channels != null ? ` · ${plural(r.channels, 'channel')}` : ''}`);
@@ -162,8 +162,8 @@ export function sourceDialog(sources, src, onSaved) {
   };
   const form = h('form', { class: 'form tv-channel-form', novalidate: true, onsubmit: (e) => { e.preventDefault(); submit(); } },
     field('Name', name),
-    h('div', { class: 'field' }, h('span', null, 'Playlist'), h('div', { class: 'help' }, 'A list of channels (M3U), by its address or as a file. Or your provider’s channel API (JSON, as OnnetPlayer apps read), which brings its own guide: enter its address, and the User-Agent and headers its app sends below. You then pick which of its channels to add.'), playlistPick),
-    h('div', { class: 'field' }, h('span', null, 'Guide ', h('span', { class: 'muted' }, '(optional)')), h('div', { class: 'help' }, 'What’s on (XMLTV, may be gzipped), matched to channels by their tvg-id. Not needed for a channel API. Without one, channels show as Live.'), guidePick),
+    h('div', { class: 'field' }, h('span', null, 'Playlist'), h('div', { class: 'help' }, 'A list of channels (M3U), as an address or a file. A provider’s channel API works too (the JSON that OnnetPlayer apps read) and brings its own guide: enter its address here, and the User-Agent and headers its app sends below. You pick which channels to add in the next step.'), playlistPick),
+    h('div', { class: 'field' }, h('span', null, 'Guide ', h('span', { class: 'muted' }, '(optional)')), h('div', { class: 'help' }, 'What’s on each channel (XMLTV, may be gzipped), matched by tvg-id. Without a guide, channels only show as Live. A channel API doesn’t need one.'), guidePick),
     field('User-Agent', input('userAgent', { placeholder: 'Optional' }), 'Sent when reading the playlist and guide, and for its channels unless the playlist names one.'),
     headersEditor(d, 'Sent when reading the playlist and guide, and with its channels unless the playlist gives them their own. For a channel API, the app’s own data, e.g. Content-APP-DATA: {"groupId":1,…}, which is kept on the server and sent only to the API.'));
   const m = modal({ title: src ? `Edit ${src.name}` : 'New playlist', wide: true, dismissible: false, body: form,

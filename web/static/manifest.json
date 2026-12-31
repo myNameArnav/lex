@@ -2,7 +2,7 @@
   "id": "/",
   "name": "lex",
   "short_name": "lex",
-  "description": "Your movies and shows, streamed from your own lex server.",
+  "description": "Your movies and shows, streamed from your own Lex server.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

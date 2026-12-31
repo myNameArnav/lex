@@ -109,7 +109,7 @@ export const casting = {
     if (!(device in known)) {
       // Asked once per device: the receiver can't say which codecs it decodes.
       prefs.set('castDevices', { ...known, [device]: 'chromecast' });
-      toast(`${device} gets H.264, which every Chromecast plays. For a 4K or Google TV model, choose it in Settings → Cast device`);
+      toast(`${device} gets H.264, which every Chromecast plays. For a 4K or Google TV model, choose it in Settings › Cast device`);
     }
     // Before the item loaded, start() plans for the TV by itself.
     if (this.item) this.loadPlan(t).catch((e) => { if (!this.closed && this.casting === c) this.planFailed(e); });
@@ -231,7 +231,7 @@ export const casting = {
     }
     if (this.plan && this.plan.method !== 'transcode' && c.failed !== this.plan) {
       c.failed = this.plan;
-      toast(`${c.device} couldn’t play the ${this.plan.method === 'direct' ? 'original file' : 'remuxed stream'}. Transcoding for it`);
+      toast(`${c.device} couldn’t play the ${this.plan.method === 'direct' ? 'original file' : 'repackaged file'}. Transcoding it instead`);
       this.replan({ mode: 'transcode', resume: true });
       return;
     }

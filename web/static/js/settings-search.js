@@ -53,7 +53,7 @@ const INDEX = {
     ['Buffering', 'buffer memory', [
       ['Buffer ahead', 'preload read ahead memory'],
       ['Keep behind playhead', 'back buffer rewind memory'],
-      ['Progress update interval', 'resume position heartbeat save'],
+      ['Save your position every', 'resume progress update interval heartbeat'],
     ]],
     ['Technical: this browser’s codecs', 'codec support hevc h265 av1 hdr capabilities compatibility', []],
   ],
@@ -102,7 +102,7 @@ const INDEX = {
   libraries: [
     ['Library scanning', 'rescan', [
       ['Rescan every (minutes)', 'scan interval periodic schedule'],
-      ['Probe workers', 'ffprobe parallel threads'],
+      ['New files to analyze at once', 'probe workers ffprobe parallel threads'],
       ['Scan on startup', 'boot start'],
       ['Watch folders for new files', 'inotify instant realtime detect new files copy smb automatic'],
     ]],
@@ -114,7 +114,7 @@ const INDEX = {
       ['Use TMDB', 'tmdb themoviedb'],
       ['Use TVmaze for shows (no key)', 'tvmaze shows'],
     ]],
-    ['Local', 'nfo artwork', [
+    ['Local files', 'nfo artwork', [
       ['Use local artwork & hints', 'nfo poster fanart plexmatch artwork'],
       ['Generate missing thumbnails and artwork', 'stills thumbnails posters backdrops ffmpeg'],
     ]],
@@ -215,7 +215,7 @@ const INDEX = {
       ['Keep free on disk (GB)', 'disk space free'],
       ['Largest file to cache (GB)', 'file size'],
       ['Copy speed limit (MB/s)', 'speed throttle'],
-      ['Cache what\'s being played', 'playing copy'],
+      ['Cache what’s being played', 'playing copy'],
       ['Prefetch upcoming episodes', 'next episodes prefetch'],
     ]],
     ['Status', 'cache usage', []],
@@ -230,7 +230,7 @@ const INDEX = {
     ['Add user', 'create account new user', [
       ['Username', 'new user name'],
       ['Password', 'new user'],
-      ['Administrator', 'admin role'],
+      ['Admin', 'administrator role'],
     ]],
   ],
   devices: [['Signed-in devices', 'sessions sign out logout clients', []]],
@@ -248,7 +248,7 @@ const INDEX = {
   ],
   about: [
     ['AI disclosure', 'llm ai', []],
-    ['lex', 'version database data folder go', []],
+    ['Lex', 'version database data folder go', []],
     ['ffmpeg', 'ffprobe encoders version', []],
     ['Caches', 'artwork subtitles clear cache images', []],
   ],
@@ -388,7 +388,7 @@ export function searchBox({ isAdmin, choose }) {
     if (!q) { close(); live.textContent = ''; return; }
     empty.hidden = results.length > 0;
     list.hidden = !results.length;
-    empty.textContent = `No settings match ‘${q}’`;
+    empty.textContent = `No settings match “${q}”`;
     pop.hidden = false;
     input.setAttribute('aria-expanded', String(results.length > 0));
     setActive(results.length ? 0 : -1);

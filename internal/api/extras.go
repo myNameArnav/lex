@@ -28,7 +28,7 @@ func (s *Server) cacheItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.St.Config().CacheEnabled {
-		writeErr(w, 400, "the SSD cache is disabled (Settings → SSD cache)")
+		writeErr(w, 400, "the SSD cache is turned off (Settings › SSD cache)")
 		return
 	}
 	n := 0
@@ -65,7 +65,7 @@ func (s *Server) itemTree(id int64) []int64 {
 
 func (s *Server) introScan(w http.ResponseWriter, r *http.Request) {
 	if !s.Intro.Available {
-		writeErr(w, 400, "this ffmpeg has no chromaprint support")
+		writeErr(w, 400, "finding intros needs an FFmpeg with Chromaprint, and this server's doesn't have it")
 		return
 	}
 	s.Intro.TriggerNow()

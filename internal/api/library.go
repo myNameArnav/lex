@@ -110,10 +110,10 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	uid := u.ID
 	var rows []homeRow
 	if cw, err := s.St.ContinueWatching(uid, 20); err == nil && len(cw) > 0 {
-		rows = append(rows, homeRow{ID: "continue", Title: "Continue Watching", Kind: "landscape", Items: cw})
+		rows = append(rows, homeRow{ID: "continue", Title: "Continue watching", Kind: "landscape", Items: cw})
 	}
 	if nu, err := s.St.NextUp(uid, 20); err == nil && len(nu) > 0 {
-		rows = append(rows, homeRow{ID: "nextup", Title: "Next Up", Kind: "landscape", Items: nu})
+		rows = append(rows, homeRow{ID: "nextup", Title: "Next up", Kind: "landscape", Items: nu})
 	}
 	const watchlistLimit = 24
 	wl, wlErr := s.St.Watchlist(uid, watchlistLimit)
@@ -128,7 +128,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	for _, l := range libs {
 		items, _, err := s.St.ListItems(uid, store.ListQuery{LibraryID: l.ID, Sort: "latest", Desc: true, Limit: 24, NoTotal: true, Readable: true})
 		if err == nil && len(items) > 0 {
-			rows = append(rows, homeRow{ID: "lib-" + strconv.FormatInt(l.ID, 10), Title: "Recently Added in " + l.Name, Kind: "poster", LibraryID: l.ID, Items: items})
+			rows = append(rows, homeRow{ID: "lib-" + strconv.FormatInt(l.ID, 10), Title: "Recently added in " + l.Name, Kind: "poster", LibraryID: l.ID, Items: items})
 		}
 	}
 	// A short shelf already contains every visible watchlist ID. If it
@@ -357,7 +357,7 @@ func (s *Server) itemDetail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		writeErr(w, 404, "no such extra")
+		writeErr(w, 404, "this extra is no longer in the library")
 		return
 	}
 	out := map[string]any{"item": it, "segments": s.segments(it.ID)}
@@ -440,7 +440,7 @@ func (s *Server) clearProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.St.ClearProgress(userOf(r).ID, it.ID); err != nil {
-		writeErr(w, 500, "could not clear progress")
+		writeErr(w, 500, "couldn't clear your progress")
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})

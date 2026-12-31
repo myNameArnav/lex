@@ -385,7 +385,7 @@ func (c Caps) tooManyChannels(a *store.Stream) bool {
 func Decide(cfg store.Config, f *store.File, req PlanRequest, remote bool) (*Plan, error) {
 	info := f.Info
 	if info == nil {
-		return nil, fmt.Errorf("file has not been analysed yet; try again in a moment")
+		return nil, fmt.Errorf("file has not been analyzed yet; try again in a moment")
 	}
 	v := info.Video()
 	if v == nil {

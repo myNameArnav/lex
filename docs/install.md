@@ -1,4 +1,4 @@
-# Installing lex
+# Installing Lex
 
 ## One-command install
 
@@ -19,9 +19,9 @@ curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh -o 
 Run `bash install.sh` when ready. If Lex is already installed, the script
 stops before downloading a bundle. Run `lex update --check` to check for updates.
 
-The installer from the main branch detects the CPU and Raspberry Pi model, verifies the release using
-its embedded public key, then calls `sudo ./lex install`. It starts Lex on
-localhost and offers LAN access in interactive terminals. Continue with [first login](#first-login) and grant the service
+The installer detects your CPU or Raspberry Pi model, checks the release's
+signature, then runs `sudo ./lex install`. Lex starts on localhost. In a
+terminal, the installer also offers to let other devices connect. Continue with [first login](#first-login) and grant the service
 account [media access](#install-a-systemd-service).
 
 The installer selects the latest stable release by default. To install a
@@ -34,8 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/myNameArnav/lex/main/install.sh | b
 To install without questions, add `--yes`, and `--port PORT` for another port
 than 8240. Then continue with [`lex setup`](#set-up-from-the-command-line).
 
-`--version` selects the release bundle only. The bootstrap script still comes from
-`main`. For an existing installation, use `sudo lex update`.
+`--version` only changes the Lex release. The install script itself still comes from
+`main`. If Lex is already installed, use `sudo lex update` instead.
 
 ## Linux downloads
 
@@ -71,8 +71,8 @@ sudo ./lex install
 
 This copies the bundle to `/opt/lex`, links `/usr/local/bin/lex`, creates a
 `lex` service account and starts `lex.service` at boot and immediately.
-The service stores its data in `/var/lib/lex`. Give the account read and
-directory traversal access to your media. For example, if your media group
+The service stores its data in `/var/lib/lex`. The account must be able
+to open your media folders and read the files in them. For example, if your media group
 is named `media`, run `sudo usermod -aG media lex` and restart the service
 with `sudo lex restart`. The installer refuses to replace an
 unrelated account, service, installation or data directory. It does not
@@ -110,8 +110,8 @@ instead of a password: `sudo` for the installed service.
 | `lex update --check` | Compare versions without downloading an archive or restarting |
 
 For a portable installation use `LEX_DATA=/path/to/data ./lex doctor`.
-The doctor reads the library list without migrating the database or scanning
-media files. Missing optional hardware acceleration alone is informational.
+It reads the library list, but doesn't change the database or scan media
+files. Missing hardware acceleration is only a note, not a failure.
 
 ### Updates
 
@@ -121,8 +121,8 @@ media files. Missing optional hardware acceleration alone is informational.
 sudo lex update
 ```
 
-Lex checks the latest stable GitHub release, verifies the matching archive
-against the Ed25519-signed SHA256 checksums and stages it before switching.
+Lex checks the latest stable GitHub release, checks the archive
+against the release's signed checksums and unpacks it before switching.
 To select a newer stable release, use `sudo lex update --version X.Y.Z`.
 Unsigned releases, downgrades and mismatched signatures are refused.
 An active service restarts, interrupting streams. A stopped service stays
@@ -133,7 +133,7 @@ or [set up container updates](#update-a-container-from-settings).
 
 #### Update from Settings
 
-In **Settings → Server → General**, choose **Check for updates** to compare
+In **Settings › Server › General**, choose **Check for updates** to compare
 the running version with the latest stable GitHub release. Checking never
 installs anything.
 
@@ -145,9 +145,9 @@ Run `sudo lex update --enable-web` once for setup alone, or let the next
 Back up first. Confirming downloads the release and interrupts playback
 when the server restarts.
 
-The systemd socket lets the local lex account request a signed
-upgrade through the existing installer. It accepts only a newer stable version
-number. Use `sudo lex update --disable-web` to remove this permission. Later CLI updates preserve that choice.
+This works through a systemd socket. It lets the `lex` account ask the
+installer for a newer stable, signed release and nothing else. To turn it off,
+run `sudo lex update --disable-web`. Later updates keep that choice.
 For failures, see `sudo journalctl -u 'lex-update@*'`.
 
 #### Update a container from Settings
@@ -165,7 +165,7 @@ sudo systemctl enable --now lex-container-update.socket
 Uncomment the `/var/lib/lex-update` volume in `lex.container`, then run
 `sudo systemctl daemon-reload` and `sudo systemctl restart lex`.
 
-Nothing updates until an administrator chooses **Update server**. The
+Nothing updates until an admin chooses **Update server**. The
 container can only ask for a version number. The host script pulls that release
 of the official image, refuses older versions and leaves other containers alone.
 If Lex doesn't come back healthy, it restores the previous image. Database
@@ -178,10 +178,11 @@ For failures, see `sudo journalctl -u 'lex-container-update@*'`.
 
 Run `sudo lex uninstall` to stop and disable the managed service and remove
 its systemd unit, command link and program files. This ends active streams.
-Your media, `/var/lib/lex` and the `lex` account stay in place. A root-owned
-marker at `/var/lib/lex.retained` records the data owner's IDs. To reinstall,
-run `sudo ./lex install` from a newly extracted bundle. Lex reuses the retained
-data and creates a fresh localhost-only unit. Save any custom unit edits first.
+Your media, `/var/lib/lex` and the `lex` account stay in place. A file
+at `/var/lib/lex.retained` records which account owns the data. To reinstall,
+run `sudo ./lex install` from a newly extracted bundle. Lex uses your
+existing data and creates a new unit that only listens on localhost. Save any
+changes you made to the unit first.
 
 ### Command help
 
@@ -209,7 +210,7 @@ other devices should be able to connect. Press Enter to stay on localhost.
 Unattended installs without a terminal stay local. To enable access later,
 run **`sudo lex lan`** over SSH.
 
-If this is your first login, choose an administrator name and password. Lex creates
+If this is your first login, choose an admin name and password. Lex creates
 the account while still on localhost, then restarts on all interfaces.
 Open the printed URL matching your server's LAN IP and sign in.
 HTTP is unencrypted. Restrict port 8420 to your LAN with a firewall and
@@ -217,19 +218,19 @@ never forward it on your router.
 
 To keep Lex local, open <http://localhost:8420> on the server or run
 `ssh -N -L 8420:127.0.0.1:8420 user@server` on your computer and open
-the same URL there. Create the first administrator before allowing LAN access.
+the same URL there. Create the first admin before allowing LAN access.
 For portable runs, use `-addr :8420` after setup. For older managed releases,
 change `127.0.0.1:8420` to `:8420` in `/etc/systemd/system/lex.service`,
 then run `sudo systemctl daemon-reload` and `sudo lex restart`.
 Reverse that edit to return to localhost. The updater reads the configured port.
 
-Add an absolute media path under **Settings → Libraries**.
+Add an absolute media path under **Settings › Libraries**.
 
 Keep the extracted directory together. Lex looks for FFmpeg and FFprobe in
 `bin/` beside its executable, then on `PATH`. Flags override environment
 variables, which override discovery. The Pi archive includes the hardware
 codec patches. Hardware acceleration also requires compatible drivers and
-device permissions. Check **Settings → Transcoding** for availability.
+device permissions. Check **Settings › Transcoding** for availability.
 
 ### Connecting from another device
 
@@ -292,8 +293,8 @@ go build -trimpath -o lex ./cmd/lex
 ./lex -addr 127.0.0.1:8420 -data ./data
 ```
 
-Open <http://localhost:8420>, create the first administrator, and add a library
-(an absolute path) in Settings → Libraries. lex listens on loopback by default;
+Open <http://localhost:8420>, create the first admin, and add a library
+(an absolute path) in Settings › Libraries. Lex listens on loopback by default;
 use `-addr :8420` for LAN access behind a firewall, and read
 [security and privacy](../SECURITY.md) before exposing it further.
 
@@ -304,8 +305,8 @@ use `-addr :8420` for LAN access behind a firewall, and read
 | `-ffmpeg` / `-ffprobe` | `LEX_FFMPEG` / `LEX_FFPROBE` | bundled, then `PATH` |
 | `-debug` | `LEX_DEBUG=1` | off |
 | `-version`, `-healthcheck` | — | print version / probe the server and exit |
-| `-restore <file>` | — | replace the database with a backup and exit (stop lex first) |
-| `-reset-password <user>` | — | set a new password for an account, sign out its devices and exit (stop lex first) |
+| `-restore <file>` | — | replace the database with a backup and exit (stop Lex first) |
+| `-reset-password <user>` | — | set a new password for an account, sign out its devices and exit (stop Lex first) |
 
 ## Docker
 
@@ -322,11 +323,11 @@ The container builds FFmpeg and FFprobe 9.1 from source. The default arm64
 build applies the Raspberry Pi 9.0.3 hardware codec patches to 9.1.
 
 Or edit the media path in `docker-compose.yml` and run `docker compose up -d`.
-Add `/media` as the library path in lex. On a Raspberry Pi, add
+Add `/media` as the library path in Lex. On a Raspberry Pi, add
 `-f docker-compose.rpi.yml` to pass the hardware codec devices through; for
 other arm64 boards build with `--build-arg RPI_FFMPEG=no`. HEVC hardware
 decoding also needs the media controllers (`/dev/media*`) and a read-only
-`/run/udev`; without them FFmpeg decodes in software and Settings → Transcoding
+`/run/udev`; without them FFmpeg decodes in software and Settings › Transcoding
 says why.
 
 ## Running as a service
@@ -336,17 +337,17 @@ says why.
 codec modules, and `deploy.sh` to install either over SSH. Review paths, users
 and device group IDs for your host first.
 
-For remote access, put lex behind an HTTPS reverse proxy or a VPN. If you
+For remote access, put Lex behind an HTTPS reverse proxy or a VPN. If you
 enable **Trust reverse-proxy headers**, list every proxy in **Trusted proxy
 peers**. Clients outside **Local networks** get the **Remote bitrate limit**.
-Settings → **Sonarr & Radarr** connects lex's rescan webhook with one
-click (lex adds it through their API, trying its addresses until the app's own
+Settings › **Sonarr & Radarr** connects Lex's rescan webhook with one
+click (Lex adds it through their API, trying its addresses until the app's own
 Test passes). The webhook URL carries its own token; keep it private.
 
 ## Disk scheduler for a USB hard drive
 
-lex runs background disk work in the Linux **idle I/O class**, so a stream
-reading the same drive goes first. Only the **BFQ** scheduler honours that
+Lex runs background disk work in the Linux **idle I/O class**, so a stream
+reading the same drive goes first. Only the **BFQ** scheduler honors that
 class; `mq-deadline`, the usual default for USB drives, mostly ignores it.
 
 Check the media drive (the scheduler in brackets is active):
@@ -377,10 +378,10 @@ See [backups](backups.md) for backing up and restoring the database.
 
 ## Lost the admin password
 
-Stop lex, then run `lex -data <data> -reset-password <user>` on the host. It
+Stop Lex, then run `lex -data <data> -reset-password <user>` on the host. It
 asks for the new password twice without showing it (or reads it from the first
-line of stdin), signs out every device of that account, and exits; start lex
-again and sign in. An unknown name lists the accounts. Run it as the user lex
+line of stdin), then signs that account out everywhere. Start Lex again and sign
+in. If the name doesn't exist, it lists the accounts. Run it as the user Lex
 runs as, so the database files keep their owner. With the container image:
 
 ```sh

@@ -194,7 +194,7 @@ test('no results says so, and Esc clears the box', async () => {
   input.dispatch('input');
   const empty = el.querySelector('p');
   assert.equal(empty.hidden, false);
-  assert.equal(empty.textContent, 'No settings match ‘qqqq’');
+  assert.equal(empty.textContent, 'No settings match “qqqq”');
   assert.equal(input.getAttribute('aria-expanded'), 'false');
   input.dispatch('keydown', { key: 'Enter' });
   const esc = input.dispatch('keydown', { key: 'Escape' });
