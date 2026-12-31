@@ -167,7 +167,7 @@ func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Log.Warnf("hls %s seg %d: %v", f.Path, n, err)
-		writeErr(w, 500, "could not produce segment")
+		writeErr(w, 500, "couldn't convert this part of the video; the server log has the details")
 		return
 	}
 	w.Header().Set("Content-Type", ctype)

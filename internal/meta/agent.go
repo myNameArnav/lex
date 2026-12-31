@@ -944,7 +944,7 @@ func (a *Agent) Refresh(ctx context.Context, itemID int64) error {
 		err = a.refreshChildren(ctx, show, false, nil)
 	}
 	if errors.Is(err, ErrNoMatch) {
-		return fmt.Errorf("no metadata match found for %q", it.Title)
+		return fmt.Errorf("no match found for %q", it.Title)
 	}
 	return err
 }

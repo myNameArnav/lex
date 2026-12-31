@@ -39,22 +39,22 @@ export async function librariesSection(ctx) {
   const scanForm = await configForm(({ num, tg }) => [
     h('div', { class: 'form-section' }, h('h2', null, 'Library scanning'),
       h('div', { class: 'form-grid' },
-        field('Rescan every (minutes)', num('scanIntervalMin', { min: 0 }), '0 disables periodic scans. While Sonarr and Radarr call the rescan webhook, or every library’s folders are watched, Lex scans at most every 6 hours, so the drive can sleep.'),
-        field('Probe workers', num('probeWorkers', { min: 1, max: 8 }), 'Parallel ffprobe processes for new files. 1 is best on a Pi.')),
+        field('Rescan every (minutes)', num('scanIntervalMin', { min: 0 }), '0 turns scheduled scans off. While Sonarr and Radarr tell Lex about new files, or every library’s folders are watched, Lex scans at most every 6 hours so the drive can sleep.'),
+        field('New files to analyze at once', num('probeWorkers', { min: 1, max: 8 }), '1 is best on a Raspberry Pi.')),
       tg('scanOnStartup', 'Scan on startup'),
-      tg('watchFolders', 'Watch folders for new files', 'Scans a library a few seconds after files are added, renamed or deleted in its folders, instead of at the next periodic scan. Not for network shares (NFS, SMB) or FUSE mounts, which don’t report changes.')),
+      tg('watchFolders', 'Watch folders for new files', 'Scans a library a few seconds after files are added, renamed or deleted, instead of waiting for the next scheduled scan. Doesn’t work on network shares (NFS, SMB) or FUSE mounts, which don’t report changes.')),
   ]);
   const box = h('div', { class: 'form' });
   box.appendChild(h('div', { class: 'row' }, h('div', { class: 'spacer' }),
     h('button', { class: 'btn', disabled: !libs.length, dataset: { focusKey: 'lib-scan-all' }, onclick: (e) => run(e.currentTarget, () => api('/api/admin/scan', { method: 'POST', body: {} }), 'Scanning all libraries') }, h('span', { html: icons.refresh }), 'Scan all'),
     h('button', { class: 'btn primary', dataset: { focusKey: 'lib-add' }, onclick: () => libraryModal() }, h('span', { html: icons.plus }), 'Add library')));
   if (!libs.length) {
-    box.appendChild(emptyState({ level: 'h2', title: 'Add your first library', text: 'Point lex at the folder with your movies or TV shows, e.g. /media/movies.',
+    box.appendChild(emptyState({ level: 'h2', title: 'Add your first library', text: 'Point Lex at the folder with your movies or TV shows, e.g. /media/movies.',
       actions: [h('button', { class: 'btn primary', onclick: () => libraryModal() }, 'Add library')] }));
   }
   const status = new Map();
   for (const l of libs) {
-    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${plural(l.itemCount, 'item')} · scanned ${timeAgo(l.lastScan)}${l.watch?.watching ? ' · watched' : ''}`);
+    const meta = h('span', { class: 'dim' }, `${KIND_LABELS[l.kind] || l.kind} · ${plural(l.itemCount, 'item')} · scanned ${timeAgo(l.lastScan)}${l.watch?.watching ? ' · watching for new files' : ''}`);
     const live = h('span', { class: 'row small muted', hidden: true });
     status.set(l.name, { meta, live });
     box.appendChild(h('div', { class: 'form-section' },
@@ -68,21 +68,21 @@ export async function librariesSection(ctx) {
         h('button', { class: 'btn sm', 'aria-label': `Edit ${l.name}`, dataset: { focusKey: `lib-edit-${l.id}` }, onclick: () => libraryModal(l) }, 'Edit'),
         h('button', { class: 'btn sm danger', 'aria-label': `Remove ${l.name}`, onclick: async (e) => {
           const btn = e.currentTarget;
-          if (!(await confirmDialog(`Remove library “${l.name}”? Files on disk are not touched; watch history for its items is removed.`, 'Remove', true, 'Remove library?'))) return;
+          if (!(await confirmDialog(`Remove library “${l.name}”? Your files stay on disk, but everyone’s watch history for its titles is removed.`, 'Remove', true, 'Remove library?'))) return;
           if (!(await run(btn, () => api(`/api/admin/libraries/${l.id}`, { method: 'DELETE' }), `Removed ${l.name}`))) return;
           focusAfterRoute('lib-add'); // the card goes away
           await loadLibraries();
           refreshSoft();
         } }, 'Remove'))));
   }
-  box.appendChild(h('div', { class: 'help' }, 'Types: Movies (one movie per folder or file), TV Shows (Show/Season N/episodes), Mixed (auto-detects episodes by S01E01 or Season folders, which suits anime folders with both series and films).'));
+  box.appendChild(h('div', { class: 'help' }, 'Types: Movies (one movie per folder or file), TV shows (Show/Season N/episodes), or Mixed, which spots episodes by S01E01 names or Season folders. Mixed suits anime folders with both series and movies.'));
   box.appendChild(scanForm);
   const show = (s) => {
     for (const [name, { meta, live }] of status) {
       const on = !!s?.running && s.library === name;
       meta.hidden = on;
       live.hidden = !on;
-      if (on) live.replaceChildren(h('div', { class: 'spinner sm' }), s.phase === 'probing' ? `Probing · ${s.probeDone}/${s.probeTotal}` : `${upper(s.phase || 'scanning')}…`);
+      if (on) live.replaceChildren(h('div', { class: 'spinner sm' }), s.phase === 'probing' ? `Analyzing files · ${s.probeDone}/${s.probeTotal}` : `${upper(s.phase || 'scanning')}…`);
     }
   };
   show(tasks?.scan);
@@ -151,7 +151,7 @@ function libraryModal(lib) {
   const parent = (p) => p?.replace(/\/[^/]+$/, '');
   const browser = folderBrowser(onPick, [parent(lib?.paths?.[0]), parent(state.libraries[0]?.paths?.[0]), '/media', '/mnt']);
   const retypeNote = lib ? h('span', null, ` Changing the type rebuilds the library: watch progress, watched status and favorites for its ${lib.itemCount} items are reset for everyone.`) : null;
-  const typeHelp = h('div', { class: 'help' }, 'Movies: one film per folder or file. TV Shows: Show/Season/episodes. Mixed: both, detected per folder.', retypeNote);
+  const typeHelp = h('div', { class: 'help' }, 'Movies: one movie per folder or file. TV shows: Show/Season/episodes. Mixed: both, detected per folder.', retypeNote);
   const typeSel = select(kind, Object.entries(KIND_LABELS), (v) => { kind = v; retypeNote?.classList.toggle('warn', v !== lib.kind); });
   const submit = async (e) => {
     const btn = e.currentTarget;
@@ -184,7 +184,7 @@ function libraryModal(lib) {
         throw Object.assign(new Error(ex.message), { name: 'AbortError' });
       }
       m.close();
-    }, lib ? 'Library updated; rescanning' : 'Library added; scanning now', { busyLabel: lib ? 'Saving…' : 'Adding…' });
+    }, lib ? 'Library updated. Scanning it now' : 'Library added. Scanning it now', { busyLabel: lib ? 'Saving…' : 'Adding…' });
     if (!ok) { if (failed) err.textContent = upper(failed.message); return; }
     await loadLibraries();
     refreshSoft();
@@ -226,7 +226,7 @@ function folderBrowser(onPick, starts) {
       list.replaceChildren(...[
         r.path !== '/' ? row('up', '..', () => go(r.parent)) : null,
         ...r.dirs.map((d) => row('folder', d, () => go(`${r.path === '/' ? '' : r.path}/${d}`))),
-        r.dirs.length ? null : h('div', { class: 'dim small', style: { padding: '8px' } }, 'No sub-folders'),
+        r.dirs.length ? null : h('div', { class: 'dim small', style: { padding: '8px' } }, 'No subfolders'),
       ].filter(Boolean));
       if (fromList) list.querySelector('button')?.focus();
       return true;

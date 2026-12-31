@@ -14,7 +14,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-var ErrSetupCompleted = errors.New("setup already completed")
+var ErrSetupCompleted = errors.New("this server is already set up")
 
 // passwordCost is the bcrypt cost for new hashes and for the dummy hash
 // Authenticate compares against, so both paths cost the same.
@@ -84,7 +84,7 @@ func (s *Store) createUser(name, password string, admin, initial bool) (*User, e
 		return nil, errors.New("name must be between 1 and 64 bytes")
 	}
 	if strings.ContainsFunc(name, unicode.IsControl) {
-		return nil, errors.New("name must not contain control characters")
+		return nil, errors.New("the name has characters that can't be used, such as line breaks")
 	}
 	h, err := passwordHash(password)
 	if err != nil {

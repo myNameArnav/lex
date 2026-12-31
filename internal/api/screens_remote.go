@@ -150,7 +150,7 @@ func switchAudio(conn screens.Conn, cur *openedPlan, idx int) bool {
 func (p *screenPlay) setAudio(cur *openedPlan, idx int) error {
 	a := cur.file.Info.StreamByIndex(idx)
 	if a == nil || a.Type != "audio" {
-		return errors.New("no such audio track")
+		return errors.New("that audio track is no longer there")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -198,7 +198,7 @@ func (p *screenPlay) playNext() error {
 	case p.state == "starting" || p.state == "waiting":
 		return errStarting
 	case p.following == nil:
-		return errors.New("nothing follows this one")
+		return errors.New("there's nothing to play next")
 	}
 	p.advance = true
 	p.setLocked("starting", p.positionLocked())

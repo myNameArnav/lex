@@ -41,7 +41,7 @@ Stopping the cast brings playback back to the browser, paused where the TV
 was.
 
 The receiver can't say which codecs it decodes, so pick the device type in
-the player's Settings → Cast device. The default, Chromecast, gets H.264 and
+the player's Settings › Cast device. The default, Chromecast, gets H.264 and
 AAC, which every Cast device plays; the 4K and Google TV types also get HEVC,
 VP9 or AV1 as they are, and the Google TV Streamer gets Dolby Digital (Plus).
 If a device can't play 5.1 sound, Lex switches to stereo and remembers that
@@ -77,7 +77,7 @@ point.
 The remote has pause, seek, next episode, audio and subtitles, volume and
 stop. Skip intro and Skip credits appear while the intro or the credits play,
 if Lex knows where they are; with an episode to follow, the credits offer that
-instead. Skip intros automatically and Skip credits automatically (Settings →
+instead. Skip intros automatically and Skip credits automatically (Settings ›
 Player) apply here too, as they were when the title was started, also with the
 page closed. Changing the audio starts another stream at the same position,
 and the next episodes go on in that language. The volume is the TV's own, so
@@ -116,7 +116,7 @@ IPv4 address. Lex keeps the key the TV shows then and connects to no other. If
 the player is reinstalled its key changes, and the address has to be added
 again.
 
-Settings → Network says who can use it: admins (the default), everyone or
+Settings › Network says who can use it: admins (the default), everyone or
 nobody. If the TV shows another app, Lex asks before replacing it. People see
 and control only what they started; admins can stop any play from the
 dashboard. Restarting Lex stops what it plays on TVs.
@@ -127,7 +127,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
 
 ## Libraries
 
-- Movies, TV Shows or Mixed libraries.
+- Movies, TV shows or Mixed libraries.
 - Parses release-style names, `.plexmatch`/`.nfo` ids, local artwork and local
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr imports and watched folders usually rescan just the affected
@@ -138,12 +138,12 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   the periodic scan.
 - Admins get a list of unmatched titles and unreadable files.
 - A file ffprobe can't read (damaged or still downloading) says so on its page
-  instead of offering Play, and stays out of Recently Added until it reads.
+  instead of offering Play, and stays out of Recently added until it reads.
 
 ## Metadata
 
 - TMDB (free key), TVmaze for shows, or a local Radarr.
-- Artwork is cached and served by lex. Titles no provider knows (home videos,
+- Artwork is cached and served by Lex. Titles no provider knows (home videos,
   obscure releases) get a frame of the video as backdrop and a crop of it as
   poster (Settings › Metadata › Generate missing thumbnails and artwork).
 - Collections, cast pages, genres, per-user Watchlist and Favorites (My list), manual
@@ -164,7 +164,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   Phone view has the same switch at the end of its home page.
 - Show pages list missing episodes (dimmed) and upcoming ones with their air
   date, from the show's TMDB or TVmaze episode guide (renewed daily for airing
-  shows). Specials are left out; turn it off in Settings → Interface.
+  shows). Specials are left out; turn it off in Settings › Interface.
 
 ## Player
 
@@ -177,7 +177,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   resets synced settings everywhere and local settings in this browser.
 
 - Resume, Up next, chapters, seek-bar thumbnails, speed, PiP.
-- Skip Intro / Skip Credits, detected with audio fingerprints. A title counts
+- Skip intro / Skip credits, detected with audio fingerprints. A title counts
   as watched once the credits start. With autoplay on, the web player
   prepares the next episode’s details shortly before credits. It waits
   until the transition to request a playback plan.
@@ -191,7 +191,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
 - Expand **Startup** to see elapsed time and the gap between each step
   from Play to the first frame. A browser that only reports when playback
   starts shows an estimate. Admins can inspect the same breakdown in
-  Dashboard → Playback → History. Median and 95th percentile times separate
+  Dashboard › Playback › History. Median and 95th percentile times separate
   estimates from frame measurements and exclude interrupted starts.
 
 ## Phone view
@@ -266,6 +266,6 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   playback to finish.
 - Background work (subtitle extraction, trickplay, intro fingerprints) runs at
   idle priority and waits while something plays from the hard drive. Optional
-  **quiet hours** (Settings → Analysis) hold it for a time window. Idle I/O
+  **quiet hours** (Settings › Analysis) hold it for a time window. Idle I/O
   priority needs the BFQ scheduler; see
   [Disk scheduler](install.md#disk-scheduler-for-a-usb-hard-drive).

@@ -119,7 +119,7 @@ async function liveTab(ctx) {
       h('div', { class: 'cores' }, (s.cores || []).map((c, i) => h('div', { class: 'core', title: `Core ${i}: ${c.toFixed(0)}%` }, h('i', { style: { height: `${c}%` } }), h('span', null, `${c.toFixed(0)}`)))));
     card(cards.mem, `${memPct.toFixed(0)}%`,
       `${fmtBytes(s.memUsed)} of ${fmtBytes(s.memTotal)}${s.swapTotal ? ` · swap ${fmtBytes(s.swapUsed)}` : ''}`,
-      h('div', { class: 'small dim' }, `lex uses ${fmtBytes(s.procRss)} (Go heap ${fmtBytes(s.goHeap)}) · ${s.procCpu.toFixed(1)}% CPU`));
+      h('div', { class: 'small dim' }, `Lex uses ${fmtBytes(s.procRss)} (Go heap ${fmtBytes(s.goHeap)}) · ${s.procCpu.toFixed(1)}% CPU`));
     // The busiest storage drive when the kernel says (Linux), else I/O wait:
     // time the CPU sat idle waiting for a disk.
     const busy = Object.entries(r.diskBusy || {}).sort((a, b) => b[1] - a[1])[0];
@@ -132,7 +132,7 @@ async function liveTab(ctx) {
     const times = hist.map((p) => p.t);
     if (times.length > 1) {
       const pct = (v) => `${v.toFixed(0)}%`;
-      lineChart(cards.cpu.chart, { title: 'CPU over the last hour', times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: 'Host', values: hist.map((p) => p.cpu) }, { name: 'lex', values: hist.map((p) => p.pcpu / Math.max(1, s.numCpu)) }] });
+      lineChart(cards.cpu.chart, { title: 'CPU over the last hour', times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: 'Host', values: hist.map((p) => p.cpu) }, { name: 'Lex', values: hist.map((p) => p.pcpu / Math.max(1, s.numCpu)) }] });
       lineChart(cards.mem.chart, { title: 'Memory over the last hour', times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: 'Used', values: hist.map((p) => p.mem) }] });
       lineChart(cards.disk.chart, { title: `${diskLabel} over the last hour`, times, height: 96, max: 100, ticks: 2, fmt: pct, series: [{ name: diskLabel, values: hist.map((p) => (psi ? p.iopsi : p.iowait) || 0) }] });
       // In bits per second so the gridlines land on round rates; an idle
@@ -424,7 +424,7 @@ function startupTimes(groups) {
         h('div', { class: 'startup-values' },
           h('span', null, h('span', { class: 'dim small' }, 'Median '), time(g.median)),
           h('span', null, h('span', { class: 'dim small' }, '95th percentile '), time(g.p95))))),
-    h('p', { class: 'small dim' }, 'Excludes starts that waited for viewer interaction.'));
+    h('p', { class: 'small dim' }, 'Leaves out starts that waited for someone to press play.'));
 }
 
 // Plays, share and stall time per playback method, in one table.
@@ -507,7 +507,7 @@ const help = (text) => h('p', { class: 'help', style: { marginTop: 0 } }, text);
 export function unmatchedModal() {
   return listModal({
     title: 'Unmatched titles', noun: 'title', empty: 'Every title has a match.',
-    intro: help('No metadata provider matched these. A folder name that isn’t “Title (Year)” is the usual cause: rename it, or pick the right title with Fix match. For home videos and titles no provider has, set the details yourself with Edit.'),
+    intro: help('Lex found no match for these. The usual cause is a folder name that isn’t “Title (Year)”: rename the folder, or pick the right title with Fix match. For home videos and titles no provider lists, add the details yourself with Edit.'),
     load: () => api('/api/admin/stats/library/unmatched'),
     row: (r, m, gone) => {
       const pic = poster(r);
@@ -533,13 +533,13 @@ export function unmatchedModal() {
 function unreadableModal() {
   return listModal({
     title: 'Unreadable files', noun: 'file', empty: 'Every file is readable.',
-    intro: help('ffprobe couldn’t read these files, so they have no duration or codecs and may not play. A damaged or still-copying file, or a share that timed out, are the usual causes. lex retries them by itself with a growing delay.'),
+    intro: help('Lex couldn’t read these files, so it doesn’t know their length or codecs and they may not play. A file may be damaged or still copying, or a network share may have timed out. Lex keeps trying, waiting longer each time.'),
     load: () => api('/api/admin/stats/library/unreadable'),
     row: (r, _m, gone) => {
       const title = r.show ? `${r.show} · S${r.season} E${r.episode}` : r.title;
       const err = h('div', { class: 'small bad', style: { overflowWrap: 'anywhere' } }, r.error);
       const when = h('div', { class: 'small dim' }, `Tried ${plural(r.attempts, 'time')}, last ${timeAgo(r.probedAt)} · ${fmtBytes(r.size)}`);
-      const btn = h('button', { class: 'btn sm', type: 'button' }, 'Probe again');
+      const btn = h('button', { class: 'btn sm', type: 'button' }, 'Try again');
       const row = h('div', { class: 'title-row', style: { alignItems: 'flex-start' } },
         h('div', { class: 'grow', style: { minWidth: 0 } },
           h('a', { class: 'plain-link', href: `#/item/${r.itemId}` }, title),
@@ -547,7 +547,7 @@ function unreadableModal() {
         btn);
       btn.onclick = async () => {
         let res = null;
-        if (!(await run(btn, async () => { res = await api(`/api/admin/files/${r.fileId}/probe`, { method: 'POST' }); }, undefined, { busyLabel: 'Probing…' }))) return;
+        if (!(await run(btn, async () => { res = await api(`/api/admin/files/${r.fileId}/probe`, { method: 'POST' }); }, undefined, { busyLabel: 'Checking…' }))) return;
         if (res.ok) {
           toast('The file is readable now', 'ok');
           gone(row);
@@ -595,10 +595,10 @@ async function historySection(ctx, days) {
       rows.length === 100 ? pager('Older', offset + 100) : null,
       h('button', { class: 'btn sm danger', onclick: async (e) => {
         const btn = e.currentTarget;
-        if (!(await confirmDialog('Delete all playback history? Every total, chart and list on this tab is calculated from it and will reset to zero. Watch progress and watched status are kept.', 'Delete history', true, 'Delete playback history?'))) return;
-        if (!(await run(btn, () => api('/api/admin/history', { method: 'DELETE' }), 'Playback history cleared'))) return;
+        if (!(await confirmDialog('Every total, chart and list on this tab is calculated from it and will reset to zero. Watch progress and watched marks are kept.', 'Delete history', true, 'Delete playback history?'))) return;
+        if (!(await run(btn, () => api('/api/admin/history', { method: 'DELETE' }), 'Playback history deleted'))) return;
         if (offset) location.hash = page(0); else refreshSoft();
-      } }, 'Clear history')),
+      } }, 'Delete history')),
     rows.length ? h('div', { class: 'panel table-wrap' }, h('table', { class: 'tbl history' },
       h('tr', null, ['When', 'User', 'Title', 'Method', 'Startup', 'Watched', 'Data', 'Stalls', 'Output', 'Client'].map((t) => h('th', { scope: 'col' }, t))),
       rows.map((r) => h('tr', null,

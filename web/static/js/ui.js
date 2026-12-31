@@ -280,16 +280,33 @@ export function letterOffsets(counts, desc = false) {
   return out;
 }
 
-export const KIND_LABELS = { movies: 'Movies', shows: 'TV Shows', mixed: 'Mixed' };
+export const KIND_LABELS = { movies: 'Movies', shows: 'TV shows', mixed: 'Mixed' };
 
 // Playback method names, Title Case everywhere in the UI.
 export const METHOD_LABEL = { direct: 'Direct Play', remux: 'Direct Stream', transcode: 'Transcode' };
 
+const REASONS = {
+  'forced direct play': 'Direct Play chosen in player settings',
+  'non-default audio track': 'another audio track is selected',
+  'burning in hdmv_pgs_subtitle subtitles': 'image subtitles are added to the picture',
+  'burning in dvd_subtitle subtitles': 'image subtitles are added to the picture',
+  'remuxed in the browser': 'repackaged in the browser',
+};
+const REASON_CODECS = { h264: 'H.264', ac3: 'AC-3', eac3: 'E-AC-3', truehd: 'TrueHD', h264_10: 'H.264 10-bit', hevc10: 'HEVC 10-bit', av1_10: 'AV1 10-bit' };
+
 // reasonLabel turns a server conversion reason into UI copy ("forced remux"
-// means the user picked the method in the player).
+// means the user picked the method in the player). The server's wording is
+// kept in the playback history, so it's translated here rather than there.
 export function reasonLabel(r) {
-  const m = /^forced (direct|remux|transcode)$/.exec(r);
-  return m ? `${METHOD_LABEL[m[1]]} chosen in player settings` : r === 'forced direct play' ? 'Direct Play chosen in player settings' : r;
+  if (Object.hasOwn(REASONS, r)) return REASONS[r];
+  const name = (/** @type {string} */ c) => REASON_CODECS[c] || c.toUpperCase();
+  let m;
+  if ((m = /^forced (direct|remux|transcode)$/.exec(r))) return `${METHOD_LABEL[m[1]]} chosen in player settings`;
+  if ((m = /^container (\S+) not supported$/.exec(r))) return `player can’t open ${name(m[1])} files`;
+  if ((m = /^(audio|video) codec (\S+) not supported$/.exec(r))) return `player can’t play ${name(m[2])} ${m[1]}`;
+  if ((m = /^audio codec (\S+) converted in the browser$/.exec(r))) return `${name(m[1])} audio converted in the browser`;
+  if ((m = /^bitrate (\d+) kbps over (\d+) kbps limit$/.exec(r))) return `bitrate (${fmtBitrate(+m[1] * 1000)}) over the ${fmtBitrate(+m[2] * 1000)} limit`;
+  return r;
 }
 
 export const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;

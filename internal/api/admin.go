@@ -245,11 +245,11 @@ func cleanPaths(in []string) ([]string, error) {
 			continue
 		}
 		if !filepath.IsAbs(p) {
-			return nil, userErr("paths must be absolute: " + p)
+			return nil, userErr("enter the folder's full path, not " + p)
 		}
 		st, err := os.Stat(p)
 		if err != nil || !st.IsDir() {
-			return nil, userErr("not a readable folder: " + p)
+			return nil, userErr("Lex can't open this folder: " + p)
 		}
 		out = append(out, filepath.Clean(p))
 	}
@@ -683,7 +683,7 @@ func (s *Server) myDevices(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteMyDevice(w http.ResponseWriter, r *http.Request) {
 	switch err := s.St.DeleteUserToken(userOf(r).ID, r.PathValue("prefix")); {
 	case errors.Is(err, store.ErrNotFound):
-		writeErr(w, 404, "no such device")
+		writeErr(w, 404, "this device is already signed out")
 	case err != nil:
 		writeErr(w, 400, err.Error())
 	default:
@@ -762,7 +762,7 @@ func (s *Server) statsSessions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) killSession(w http.ResponseWriter, r *http.Request) {
 	if !s.Sess.Kill(r.PathValue("id")) {
-		writeErr(w, 404, "no such session")
+		writeErr(w, 404, "this stream has already ended")
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
@@ -925,7 +925,7 @@ func (s *Server) restartServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Restart == nil {
-		writeErr(w, 503, "Restart unavailable on this server")
+		writeErr(w, 503, "This server can’t be restarted from the browser")
 		return
 	}
 	s.restartOnce.Do(func() { close(s.Restart) })

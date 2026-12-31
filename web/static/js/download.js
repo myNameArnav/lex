@@ -12,9 +12,9 @@ export async function downloadFile(it, file) {
   const url = downloadURL(it, file);
   try {
     const r = await fetch(url, { method: 'HEAD' });
-    if (!r.ok) throw new Error(r.status === 403 ? 'This file is over the limit for streaming away from home' : r.status === 404 ? 'The file is missing on the server' : 'Could not download this file');
+    if (!r.ok) throw new Error(r.status === 403 ? 'This file is over the limit for streaming away from home' : r.status === 404 ? 'The file is missing on the server' : 'Couldn’t download this file');
   } catch (err) {
-    toast(err instanceof TypeError ? 'Could not reach the server' : err.message, 'error');
+    toast(err instanceof TypeError ? 'Can’t reach the server' : err.message, 'error');
     return;
   }
   const a = document.createElement('a');

@@ -7,7 +7,7 @@ Contributors only need [contributing](../CONTRIBUTING.md).
 
 The version number lives in `internal/version/VERSION`; builds add the commit
 they came from (`lex -version` prints e.g. `lex 0.0.34 (1507120)`, also shown
-in Settings → About and the account menu). To release, bump that file, commit,
+in Settings › About and the account menu). To release, bump that file, commit,
 and push a matching tag:
 
 ```sh

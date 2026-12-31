@@ -4,7 +4,7 @@
 // until they're reset here.
 
 import { h, toast, modal, run, icons } from '../ui.js';
-import { api, img } from '../api.js';
+import { api, errorText, img } from '../api.js';
 import { field } from '../admin/forms.js';
 import { refreshSoft } from '../app.js';
 import { DETAIL_LABELS, detailsBody } from '../details-form.js';
@@ -70,7 +70,7 @@ export async function editDetails(id, { onDone = refreshSoft } = {}) {
       await run(up, async () => {
         const res = await fetch(`/api/items/${it.id}/image/${kind}`, { method: 'PUT', body: f, credentials: 'same-origin', headers: { 'Content-Type': f.type || 'application/octet-stream' } });
         const r = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(r.error || `Upload failed (${res.status})`);
+        if (!res.ok) throw new Error(errorText(r.error) || `Upload failed (${res.status})`);
         it = r;
         changed = true;
         pic.style.visibility = '';
@@ -114,7 +114,7 @@ export async function editDetails(id, { onDone = refreshSoft } = {}) {
   const m = modal({ title: `Edit details: ${it.title}`, wide: true, dismissible: false, onClose: () => {
     if (changed && !notified) { notified = true; onDone(it); }
   }, body: [
-    h('p', { class: 'help', style: { marginTop: 0 } }, 'For titles no metadata provider knows, or gets wrong. What you change here stays through metadata refreshes and Fix match until you reset it.'),
+    h('p', { class: 'help', style: { marginTop: 0 } }, 'Fill in or correct what the metadata provider is missing or gets wrong. Your changes are kept through metadata refreshes and Fix match until you reset them.'),
     h('form', { class: 'edit-details', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(); } },
       textField('title'),
       h('div', { class: 'edit-pair' }, textField('sortTitle'), textField('year')),

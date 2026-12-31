@@ -53,7 +53,7 @@ func (s *Server) subClient() *subsearch.Client {
 // name server paths).
 func (s *Server) subFail(w http.ResponseWriter, what string, err error) {
 	s.Log.Errorf("subtitles: %s: %v", what, err)
-	writeErr(w, 500, "subtitle error; see admin logs")
+	writeErr(w, 500, "something went wrong with the subtitles; the server log has the details")
 }
 
 // downloadedStreams lists downloaded subtitles as external streams.

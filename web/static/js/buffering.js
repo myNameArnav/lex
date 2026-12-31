@@ -61,7 +61,7 @@ export function bufferingCause({ needKbps = 0, bandwidth = 0, remote = false, jo
     const disk = (host || []).find((s) => s.kind === 'disk');
     return {
       kind: 'disk',
-      text: `${disk ? disk.text.replace(/\.$/, ';') : 'Server disk too slow:'} ${Math.round(diskWait * 100)}% of the stream's time goes to reading the file, not your connection.`,
+      text: `${disk ? disk.text.replace(/\.$/, ';') : 'Server disk too slow:'} ${Math.round(diskWait * 100)}% of the stream’s time goes to reading the file, not your connection.`,
       hint: serverHint('disk'),
     };
   }
