@@ -81,7 +81,7 @@ fun OptionsSheet(item: Item, here: Boolean = false, file: Long = 0, onDismiss: (
         val mark = if (item.watched) "Mark as not watched" else "Mark as watched"
         if (item.isPlayable) option(R.drawable.ic_circle_check, mark) { actions.setPlayed(item, !item.watched) }
         else if (item.childCount > 0) SheetRow(R.drawable.ic_circle_check, mark) { close { asking = !item.watched } }
-        if (started) option(R.drawable.ic_x, "Remove from Continue Watching") { actions.forgetProgress(item) }
+        if (started) option(R.drawable.ic_x, "Remove from Continue watching") { actions.forgetProgress(item) }
         Spacer(Modifier.height(12.dp))
     }
 }

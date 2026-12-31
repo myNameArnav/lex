@@ -58,7 +58,7 @@ fun TracksPanel(playback: Playback, controls: Controls) {
     val readable = playback.readable()
     Choice("Off", null, tracks.subtitle == null) { playback.read(null) }
     for (s in readable) Choice(
-        Names.track(s), if (tracks.subtitle?.index == s.index && tracks.fetching) "Getting them…" else Names.subtitleDetail(s), tracks.subtitle?.index == s.index,
+        Names.track(s), if (tracks.subtitle?.index == s.index && tracks.fetching) "Loading…" else Names.subtitleDetail(s), tracks.subtitle?.index == s.index,
     ) { if (tracks.subtitle?.index != s.index) playback.read(s) }
     if (tracks.failed) Text("Couldn’t load these subtitles.", Modifier.padding(horizontal = Side, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     if (readable.isEmpty()) return
@@ -113,7 +113,7 @@ fun SpeedPanel(playback: Playback) {
 @Composable
 fun QualityPanel(playback: Playback) {
     for ((kbps, name) in Names.qualities) Choice(name, if (kbps == 0) "As the file is" else "Up to ${Names.megabits(kbps)}", playback.quality == kbps) { if (playback.quality != kbps) playback.limit(kbps) }
-    Small("A lower quality uses less data. Lex converts the video for that.")
+    Small("Lower quality uses less data. Lex converts the video to make it smaller.")
 }
 
 @Composable
@@ -133,7 +133,7 @@ fun SleepPanel(playback: Playback, controls: Controls) {
     val left = sleep.left()
     if (left != null) Choice("${(left / 60_000.0).roundToInt().coerceAtLeast(1)} minutes left", null, true) { controls.panel = null }
     for (m in listOf(15, 30, 45, 60)) Choice("$m minutes", null, false) { pick(m) { sleep.set(m) } }
-    Choice(if (playback.now?.item?.isEpisode == true) "End of the episode" else "End of the film", null, sleep.atEnd) { pick(0, sleep::endOfTitle) }
+    Choice(if (playback.now?.item?.isEpisode == true) "End of the episode" else "End of the movie", null, sleep.atEnd) { pick(0, sleep::endOfTitle) }
 }
 
 @Composable
@@ -160,7 +160,7 @@ fun LookPanel(playback: Playback, prefs: Preferences) {
         )
         Text(heightName(held), Modifier.widthIn(min = 56.dp), style = MaterialTheme.typography.bodyMedium.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
     }
-    Small("Colours and fonts are in your account’s settings.")
+    Small("To change colors, open your account and choose Subtitle appearance.")
 }
 
 private fun heightName(at: Float) = SubtitleLook.heights.firstOrNull { it.first == at.roundToInt() }?.second ?: "${at.roundToInt()}%"

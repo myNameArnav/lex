@@ -92,7 +92,7 @@ fun LibraryScreen(id: Long, genre: String? = null) {
     ) { free ->
         val error = state.error
         when {
-            state.libraries?.isEmpty() == true -> Whole(free) { Message(R.drawable.ic_library, "No libraries yet", "Whoever runs this Lex server can add one, or let you see one, in Lex on the web.") }
+            state.libraries?.isEmpty() == true -> Whole(free) { Message(R.drawable.ic_library, "No libraries yet", "An admin of this server can add a library, or give you access to one, in Lex on the web.") }
             titles.total == null && error != null -> Whole(free) { Problem(error, vm::retry) }
             else -> PosterGrid(grid, free, end = if (room) RailWidth else Side) {
                 wide("choices") { ChoicesRow(titles, state.choice, cells.size) { sheet = true } }

@@ -200,7 +200,7 @@ private fun MainAction(page: TitlePage, loaded: Boolean, failed: Boolean, arrivi
     val what = if (item.isPlayable) item else page.next
     Box(Modifier.fillMaxWidth().heightIn(min = ButtonHeight), Alignment.CenterStart) {
         when {
-            loaded && item.isPlayable && page.file == null -> Trouble("There is no file for this in your library any more.")
+            loaded && item.isPlayable && page.file == null -> Trouble("This title’s file is no longer in your library.")
             page.file?.unreadable == true -> Trouble("Lex can’t read this file. It may be damaged, or still being copied.")
             what != null -> PlayButton(
                 (if (what.progress != null) "Resume" else "Play") + if (what === item) "" else " ${what.number()}", what.left(), what.progress,

@@ -96,7 +96,7 @@ fun PasswordPage(onBack: () -> Unit) {
     }
     SettingsPage("Change password", onBack) {
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) {
-            Text("This signs you out everywhere else.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Changing it signs you out on all your other devices.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             PasswordField(model.current, "Current password", ContentType.Password, Modifier.padding(top = 20.dp), isError = state.at == 1, action = ImeAction.Next, onAction = { next.requestFocus() })
             Column(Modifier.keptInView()) {
                 PasswordField(model.new, "New password", ContentType.NewPassword, Modifier.padding(top = 12.dp).focusRequester(next), isError = state.at == 2, onAction = { model.change() })

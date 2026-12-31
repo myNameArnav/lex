@@ -92,7 +92,7 @@ fun SignInStep(to: SignInRoute, onBack: () -> Unit) {
         Text(to.server, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
         Text(ServerAddress.short(url), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!url.isHttps && !ServerAddress.isLocal(url.host) && !ServerAddress.isTailnet(url.host)) Text(
-            "This connection isn’t encrypted. Others on the way could read your password.", Modifier.padding(top = 12.dp),
+            "This connection isn’t encrypted. Someone else on the network could read your password.", Modifier.padding(top = 12.dp),
             style = MaterialTheme.typography.bodyMedium, color = Lex.colors.warning,
         )
         NameField(model.name, "Name", Modifier.padding(top = 24.dp).focusRequester(nameFocus), content = ContentType.Username)

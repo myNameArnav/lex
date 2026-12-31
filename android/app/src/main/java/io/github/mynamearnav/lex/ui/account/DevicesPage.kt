@@ -77,7 +77,7 @@ fun DevicesPage(onBack: () -> Unit) {
         }
     }
     devices?.firstOrNull { it.prefix == ask }?.let { device ->
-        Confirm("Sign out ${device.client.ifEmpty { "this device" }}?", "Whoever uses it needs the password to come back.", "Sign out", { ask = null }) { model.signOut(device) { actions.say(it) } }
+        Confirm("Sign out ${device.client.ifEmpty { "this device" }}?", "Anyone using it will need the password to sign in again.", "Sign out", { ask = null }) { model.signOut(device) { actions.say(it) } }
     }
 }
 

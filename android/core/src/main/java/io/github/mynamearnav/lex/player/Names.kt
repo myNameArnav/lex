@@ -53,7 +53,7 @@ object Names {
     fun size(bytes: Long) = if (bytes < 1e9) "${(bytes / 1e6).roundToInt()} MB" else "%.1f GB".format(bytes / 1e9)
     fun megabits(kbps: Int) = "%.1f".format(kbps / 1000.0).removeSuffix(".0").removeSuffix(",0") + " Mbit/s"
 
-    fun timing(ms: Long) = if (ms == 0L) "In time" else "%.1f s ".format(abs(ms) / 1000.0) + if (ms > 0) "later" else "earlier"
+    fun timing(ms: Long) = if (ms == 0L) "On time" else "%.1f s ".format(abs(ms) / 1000.0) + if (ms > 0) "later" else "earlier"
 
     /** "12 minutes of 1 hour 2 minutes", for a screen reader. */
     fun spoken(seconds: Double): String {
@@ -76,8 +76,8 @@ object Names {
             r.startsWith("audio codec") -> "This $device can’t play ${codec(words[2])} sound"
             r.startsWith("video codec") -> "This $device can’t play ${codec(words[2])} video"
             r.startsWith("container") -> "This $device can’t read ${words[1].uppercase()} files"
-            r == "non-default audio track" -> "Another sound than the file’s own was chosen"
-            r.startsWith("bitrate") -> "The file needs ${megabits(words[1].toIntOrNull() ?: 0)}, more than the quality allows"
+            r == "non-default audio track" -> "You chose a different audio track than the file’s default"
+            r.startsWith("bitrate") -> "The file needs ${megabits(words[1].toIntOrNull() ?: 0)}, more than the quality you chose allows"
             r.startsWith("burning in") -> "The subtitles are drawn into the picture"
             r == "forced remux" || r == "forced transcode" -> "The file itself didn’t play"
             r.startsWith("HLS can only remux") -> "Lex can’t repackage this kind of file"

@@ -250,7 +250,7 @@ private fun FileFacts(page: TitlePage) {
     Column(Modifier.padding(horizontal = Side).widthIn(max = TextWidth), Arrangement.spacedBy(8.dp)) {
         when {
             file.unreadable -> Text("Lex can’t read this file.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            file.info == null -> Text("Lex hasn’t looked into this file yet. It does so the first time it’s played.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            file.info == null -> Text("Lex hasn’t read this file’s details yet. They appear after you play it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 Fact("Picture", file.picture())
                 Fact("Sound", file.sound().ifEmpty { "None" })
