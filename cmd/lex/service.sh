@@ -48,7 +48,7 @@ worker=/etc/systemd/system/lex-update@.service
 disabled=$root/web-updates-disabled
 enable_web() {
     if [[ -e $socket || -L $socket || -e $worker || -L $worker ]]; then
-        echo "Unexpected existing web update units. Leaving them untouched." >&2
+        echo "Found web update units that Lex didn't create. Leaving them as they are." >&2
         return 1
     fi
     cat > "$worker" <<'UNIT'
@@ -89,7 +89,7 @@ setup_web() {
         grep -Fxq '# Managed by Lex web updates' "$worker"; then
         systemctl enable --now lex-update.socket
     else
-        echo "Unexpected web update units. Leaving them untouched." >&2
+        echo "Found web update units that Lex didn't create. Leaving them as they are." >&2
         return 1
     fi
 }
@@ -131,7 +131,7 @@ if [[ $action == uninstall ]]; then
     systemctl daemon-reload
     rm -rf -- "$root/$old"
     rmdir "$root" || echo "Kept extra files in $root." >&2
-    echo "Lex uninstalled. Kept $data and the lex account for reinstall."
+    echo "Lex is uninstalled. $data and the lex account are still there in case you reinstall."
     exit 0
 fi
 
@@ -158,13 +158,13 @@ wait_ready() {
     return 1
 }
 if [[ $action == lan ]]; then
-    echo "Restarting Lex with home network access…"
+    echo "Restarting Lex so other devices can connect…"
     sed -i "s/-addr 127\.0\.0\.1:$port /-addr :$port /" "$unit"
     if systemctl daemon-reload && systemctl restart lex.service && wait_ready; then exit 0; fi
     sed -i "s/-addr :$port /-addr 127.0.0.1:$port /" "$unit"
     systemctl daemon-reload
     systemctl restart lex.service
-    die "LAN startup failed. Restored the localhost configuration."
+    die "Lex didn't start with network access on. It's back to this machine only."
 fi
 
 # Copy only the release files, never a portable installation's data or cache.
@@ -186,18 +186,18 @@ cleanup() {
                     userdel lex
                 else
                     stat -c %u:%g "$data" > "$retained"
-                    echo "Preserved $data and the lex account after failed startup." >&2
+                    echo "Lex didn't start. Kept $data and the lex account." >&2
                 fi
             fi
         elif [[ $switched == yes ]]; then
-            echo "Update failed. Restoring the previous Lex release." >&2
+            echo "The update failed. Going back to the previous release…" >&2
             ln -s "$old" "$root/rollback" && mv -Tf "$root/rollback" "$root/current" || exit 1
             if [[ $running == yes ]]; then
                 systemctl reset-failed lex.service
                 if systemctl restart lex.service && wait_ready; then
-                    echo "Previous release is healthy." >&2
+                    echo "The previous release is running again." >&2
                 else
-                    echo "Previous files restored but service is unhealthy. Check journalctl -u lex.service" >&2
+                    echo "The previous files are back, but Lex isn't running properly. See journalctl -u lex.service" >&2
                 fi
             fi
         fi
@@ -225,7 +225,7 @@ ln -s "${next##*/}" "$root/pending"
 running=yes
 if [[ $action == install ]]; then
     if [[ $reuse == no ]]; then
-        echo "Creating the lex service account and $data…"
+        echo "Creating the lex account and $data…"
         useradd --system --user-group --no-create-home --home-dir "$data" --shell /usr/sbin/nologin lex
         created=yes
         install -d -m 700 -o lex -g lex "$data"
@@ -255,7 +255,7 @@ elif [[ $running == yes ]]; then
     systemctl restart lex.service
 fi
 if [[ $running == yes ]]; then
-    wait_ready || die "Lex startup failed. See journalctl -u lex.service"
+    wait_ready || die "Lex didn't start. See journalctl -u lex.service"
 fi
 trap - EXIT
 # Configure only after successful startup. A helper failure must never
@@ -265,13 +265,13 @@ set +e
 web_status=$?
 set -e
 if [[ $web_status != 0 ]]; then
-    echo "Web updates unavailable. Check lex-update.socket and run sudo lex update --enable-web." >&2
+    echo "Updating from Settings isn't available. Check lex-update.socket, then run sudo lex update --enable-web." >&2
 fi
 if [[ $action == update ]]; then
     rm -rf -- "$root/$old"
-    echo "Lex updated."
+    echo "Lex is updated."
 else
     if [[ $reuse == yes ]]; then rm -- "$retained"; fi
-    echo "Lex installed."
-    echo "Grant the lex user read and directory traversal access to your media."
+    echo "Lex is installed."
+    echo "Give the lex user permission to read your media and open the folders above it."
 fi

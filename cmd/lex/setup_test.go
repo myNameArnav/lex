@@ -133,7 +133,7 @@ func TestConfigCommand(t *testing.T) {
 		err := runCLI(args[0], append(args[1:], "--addr", addr, "--data", data), &out)
 		return out.String(), err
 	}
-	if _, err := run("config"); err == nil || !strings.Contains(err.Error(), "no administrator") {
+	if _, err := run("config"); err == nil || !strings.Contains(err.Error(), "no admin yet") {
 		t.Fatalf("before setup: %v", err)
 	}
 	if _, err := run("setup", "--admin", "admin", "--password-file", password); err != nil {

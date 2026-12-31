@@ -86,7 +86,7 @@ func doctor(asJSON bool) error {
 			return err
 		}
 		if account.Uid != fmt.Sprint(os.Geteuid()) {
-			return errors.New("run sudo lex doctor to check access as the lex service user")
+			return errors.New("run sudo lex doctor, so it can check access as the user Lex runs as")
 		}
 	}
 	c := &checkup{managed: managed, Checks: []check{}}
@@ -98,10 +98,10 @@ func doctor(asJSON bool) error {
 	ffprobe := env("LEX_FFPROBE", mediaTool("ffprobe"))
 	info := stream.DetectFFmpeg(ffmpeg, ffprobe)
 	if info.Version == "" {
-		c.bad("ffmpeg", "", "cannot run FFmpeg at %q", ffmpeg)
+		c.bad("ffmpeg", "", "can't run FFmpeg at %q", ffmpeg)
 	} else {
 		c.good("ffmpeg", "FFmpeg %s (%s), H.264 encoders %v", info.Version, ffmpeg, info.Encoders)
-		c.good("hardware", "Pi HEVC decoding available %t, V4L2 encoding available %t", info.HEVCHWDecode, info.V4L2Device)
+		c.good("hardware", "Raspberry Pi HEVC decoding: %t. V4L2 encoding: %t", info.HEVCHWDecode, info.V4L2Device)
 		if info.HEVCHWDecodeIssue != "" {
 			c.good("hardware", "%s", info.HEVCHWDecodeIssue)
 		}
@@ -130,19 +130,19 @@ func (c *checkup) data(dir string) {
 	}
 	var fs unix.Statfs_t
 	if err := unix.Statfs(abs, &fs); err != nil {
-		c.bad("data", "", "data directory %q: %v", abs, err)
+		c.bad("data", "", "data folder %q: %v", abs, err)
 		return
 	}
 	c.good("data", "Data %q, %.2f GiB available", abs, float64(fs.Bavail)*float64(fs.Bsize)/(1<<30))
 	if fs.Bavail == 0 {
-		c.bad("data", "", "data disk full")
+		c.bad("data", "", "the disk with the data folder is full")
 	}
 	if err := unix.Access(abs, unix.R_OK|unix.W_OK|unix.X_OK); err != nil {
-		c.bad("data", "", "data directory access: %v", err)
+		c.bad("data", "", "can't use the data folder: %v", err)
 	}
 	path := filepath.Join(abs, "lex.db")
 	if err := unix.Access(path, unix.R_OK|unix.W_OK); err != nil {
-		c.bad("database", "", "database access %q: %v", path, err)
+		c.bad("database", "", "can't open the database %q: %v", path, err)
 	}
 	// Never call store.Open here. It creates files and performs migrations.
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
@@ -153,11 +153,11 @@ func (c *checkup) data(dir string) {
 	defer db.Close()
 	rows, err := db.Query("SELECT paths FROM libraries")
 	if err != nil {
-		c.bad("database", "", "read library database: %v", err)
+		c.bad("database", "", "can't read the libraries from the database: %v", err)
 		return
 	}
 	defer rows.Close()
-	c.good("database", "Database readable")
+	c.good("database", "Lex can read the database")
 	count := 0
 	for rows.Next() {
 		var raw string
@@ -175,7 +175,7 @@ func (c *checkup) data(dir string) {
 			if r := pathaccess.Check(path); r.Problem != "" {
 				c.bad("library", accessFix(r, c.managed), "library %q: %s", path, r.Message)
 			} else {
-				c.good("library", "Library accessible %q", path)
+				c.good("library", "Lex can read %q", path)
 			}
 		}
 	}
@@ -183,6 +183,6 @@ func (c *checkup) data(dir string) {
 		c.bad("database", "", "%v", err)
 	}
 	if count == 0 {
-		c.good("library", "No library folders configured")
+		c.good("library", "No library folders yet")
 	}
 }

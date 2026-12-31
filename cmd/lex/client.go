@@ -169,7 +169,7 @@ func managedAddr() (string, error) {
 	}
 	m := unitAddr.FindSubmatch(raw)
 	if m == nil {
-		return "", fmt.Errorf("can't tell the listen address from %s", managedUnit)
+		return "", fmt.Errorf("couldn't find Lex's address in %s", managedUnit)
 	}
 	return string(m[1]), nil
 }
@@ -302,9 +302,9 @@ func (c *client) signIn() error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return fixErr("", "there's no Lex database in %s. Name Lex's data folder with --data", c.data)
 	}
-	denied := fixErr("", "this needs the right to change Lex's database in %s. Run it as the user Lex runs as, or with sudo", c.data)
+	denied := fixErr("", "you don't have permission to change Lex's database in %s. Run this as the user Lex runs as, or with sudo", c.data)
 	if c.managed {
-		denied = fixErr(withSudo(), "this needs root, to act for the Lex service")
+		denied = fixErr(withSudo(), "this needs root, because Lex runs as a service")
 	}
 	if errors.Is(err, fs.ErrPermission) {
 		return denied
@@ -323,7 +323,7 @@ func (c *client) signIn() error {
 		return denied
 	}
 	if errors.Is(err, store.ErrNoAdmin) {
-		return fixErr(c.lex("setup --admin NAME --password-file FILE"), "Lex has no administrator yet")
+		return fixErr(c.lex("setup --admin NAME --password-file FILE"), "Lex has no admin yet")
 	}
 	if err != nil {
 		return fmt.Errorf("sign in through %s: %w", c.data, err)

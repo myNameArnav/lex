@@ -98,7 +98,7 @@ func (c *client) state() *state {
 	}
 	s.Running, s.Version, s.SetupRequired = true, info.Version, *info.SetupRequired
 	if s.SetupRequired {
-		s.Next = append(s.Next, step{Reason: "Create the first administrator", Command: c.lex("setup --admin NAME --password-file FILE")})
+		s.Next = append(s.Next, step{Reason: "Create the first admin", Command: c.lex("setup --admin NAME --password-file FILE")})
 		return s
 	}
 	if c.token == "" {
@@ -323,7 +323,7 @@ func setupCommand(set *flag.FlagSet, o *cliOptions) func([]string) error {
 			return err
 		}
 		if *info.SetupRequired && *admin == "" && (len(all) > 0 || len(pairs) > 0 || *lan) {
-			return fixErr(c.lex("setup --admin NAME --password-file FILE"), "create the first administrator before anything else")
+			return fixErr(c.lex("setup --admin NAME --password-file FILE"), "create the first admin before anything else")
 		}
 		var changes []string
 		did := func(format string, a ...any) { changes = append(changes, fmt.Sprintf(format, a...)) }
@@ -403,10 +403,10 @@ func (c *client) ensureAdmin(name, passwordFile string, required bool, did func(
 		}
 		var made struct{ Token string }
 		if err := c.call("POST", "/api/setup", map[string]string{"name": name, "password": password}, &made); err != nil {
-			return fmt.Errorf("create the administrator: %w", err)
+			return fmt.Errorf("create the admin: %w", err)
 		}
 		c.token = made.Token
-		did("Created the administrator %q", name)
+		did("Created the admin %q", name)
 		return nil
 	}
 	if err := c.signIn(); err != nil {
@@ -419,12 +419,12 @@ func (c *client) ensureAdmin(name, passwordFile string, required bool, did func(
 	for _, u := range users {
 		if strings.EqualFold(u.Name, name) {
 			if !u.IsAdmin {
-				return fmt.Errorf("%q exists but isn't an administrator. Change that in Settings → Users", u.Name)
+				return fmt.Errorf("%q exists but isn't an admin. Change that in Settings › Users", u.Name)
 			}
 			return nil // never changes an existing password
 		}
 	}
-	return fmt.Errorf("Lex already has an administrator, and %q isn't an account. Leave out --admin, or add accounts in Settings → Users", name)
+	return fmt.Errorf("Lex already has an admin, and there's no account named %q. Leave out --admin, or add accounts in Settings › Users", name)
 }
 
 // newPassword reads the first line of file ("-" is stdin), or asks when

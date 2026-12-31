@@ -63,10 +63,10 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), `Usage: lex [flags] | lex <command>
 
-Run lex without arguments to start the server on localhost:8420.
+Run lex on its own to start the server on localhost:8420.
 
 Commands for a running Lex, safe to repeat and with --json for scripts:
-  setup       Create the administrator, add media folders, allow LAN access
+  setup       Create the admin, add media folders, let other devices connect
   status      Show addresses, libraries, scans and what's left to do
   library     List, add or remove libraries
   config      Show or change settings
@@ -75,13 +75,13 @@ Commands for a running Lex, safe to repeat and with --json for scripts:
 
 Commands for Linux release bundles:
   install     Set up and start a systemd service
-  lan         Set up access from a trusted home network
-  update      Install a newer release or use --check to check without installing
+  lan         Let other devices on your home network connect
+  update      Install a newer release, or only look for one with --check
   uninstall   Remove the service and programs, keeping your data
   start, stop, restart, logs   Manage the installed service
   doctor      Check media tools, data and library access
-  version     Print the version and build commit
-  help        Show this help or use "lex help <command>" for details
+  version     Show the version and build commit
+  help        Show this help. "lex help <command>" has the details
 
 Server and maintenance flags:`)
 		flag.PrintDefaults()
@@ -93,12 +93,12 @@ Server and maintenance flags:`)
 	debugLog := flag.Bool("debug", os.Getenv("LEX_DEBUG") == "1", "verbose logging")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "check that the server on -addr answers, then exit (for container health checks)")
-	restore := flag.String("restore", "", "replace the database in -data with this backup file, then exit (stop lex first)")
-	resetUser := flag.String("reset-password", "", "set a new password for this account (asked for, or read from stdin), sign out its devices, then exit (stop lex first)")
+	restore := flag.String("restore", "", "replace the database in -data with this backup file, then exit (stop Lex first)")
+	resetUser := flag.String("reset-password", "", "set a new password for this account (asked for, or read from stdin), sign out its devices, then exit (stop Lex first)")
 	flag.Parse()
 	if flag.NArg() > 0 {
 		if flag.NFlag() > 0 {
-			fmt.Fprintln(os.Stderr, "Use server flags or a command separately. See lex help.")
+			fmt.Fprintln(os.Stderr, "Use either server flags or a command, not both. See lex help.")
 			os.Exit(2)
 		}
 		if err := runCommand(flag.Args()); err != nil {
