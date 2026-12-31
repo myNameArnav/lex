@@ -135,7 +135,7 @@ func (s *Server) itemLines(w http.ResponseWriter, r *http.Request) {
 	case "movie", "episode":
 		files, err := s.St.ItemFiles(it.ID)
 		if err != nil || len(files) == 0 {
-			writeErr(w, 404, "no media file for this item")
+			writeErr(w, 404, "this title has no video file")
 			return
 		}
 		f := files[0]

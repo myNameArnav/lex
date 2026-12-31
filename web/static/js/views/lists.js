@@ -71,7 +71,7 @@ export async function collectionView(ctx, id) {
   const playAll = h('button', { class: 'btn primary lg', type: 'button', onclick: () => openPlayer({
     queue: { items: r.items, label: r.collection.name }, onClose: () => { if (!isPlayerOpen()) refreshSoft(); } }) }, h('span', { html: icons.play }), 'Play all');
   return titlesPage({ kind: 'Collection', title: r.collection.name, items: r.items, actions: r.items.length > 1 ? [playAll] : [],
-    empty: { title: 'Nothing here', text: 'None of this collection’s movies are in your library any more.' } });
+    empty: { title: 'Nothing here', text: 'None of this collection’s movies are in your library anymore.' } });
 }
 
 export async function personView(ctx, name) {

@@ -7,7 +7,7 @@ import { field, formActions, formErrors, submitInline, actionsTh } from './forms
 
 export const PW_RULE = { minlength: 12, maxlength: 72 };
 
-export const PW_MSG = 'Use 12–72 bytes (at least 12 characters).';
+export const PW_MSG = 'Use 12 to 72 characters. Accented letters and emoji count as more than one.';
 
 export const pwLength = (v) => { const n = new TextEncoder().encode(v).length; return n >= 12 && n <= 72; };
 
@@ -27,15 +27,15 @@ export async function accountSection() {
     if (empty.length) return errors.fail(empty[0] === cur ? 'Enter your current password' : 'Enter the new password twice', ...empty);
     if (!pwLength(n1.value)) return errors.fail(PW_MSG, n1);
     if (n1.value !== n2.value) return errors.fail('The new passwords don’t match', n2);
-    if (await submitInline(btn, errors, () => api('/api/me/password', { method: 'PUT', body: { current: cur.value, new: n1.value } }), 'Password changed; other devices were signed out',
+    if (await submitInline(btn, errors, () => api('/api/me/password', { method: 'PUT', body: { current: cur.value, new: n1.value } }), 'Password changed. Your other devices were signed out',
       (m) => (/current/i.test(m) ? [cur] : /password must/i.test(m) ? [n1] : []))) cur.value = n1.value = n2.value = '';
   };
   return h('div', { class: 'form' }, h('form', { class: 'form-section', dataset: { searchSection: 'Password' }, novalidate: true, onsubmit },
     h('h2', null, `Signed in as ${state.me.name}`),
-    h('p', { class: 'muted', style: { margin: 0 } }, state.me.isAdmin ? 'Administrator' : 'User'),
+    h('p', { class: 'muted', style: { margin: 0 } }, state.me.isAdmin ? 'Admin' : 'User'),
     // Lets password managers file the new password under this account.
     h('input', { type: 'text', name: 'username', autocomplete: 'username', value: state.me.name, hidden: true, readonly: true, tabindex: -1 }),
-    field('Current password', cur), field('New password', n1, 'Use 12–72 bytes.'), field('Confirm new password', n2),
+    field('Current password', cur), field('New password', n1, 'At least 12 characters.'), field('Confirm new password', n2),
     formActions(btn, errors.err)), myDevices(devs));
 }
 
@@ -112,6 +112,6 @@ function myDevices(devs) {
   return h('div', { class: 'form-section' },
     h('div', { class: 'row wrap section-head' }, h('h2', { class: 'grow' }, 'Your devices', h('span', { class: 'muted section-count' }, ` · ${devs.length}`)),
       others ? h('button', { class: 'btn sm danger', type: 'button', dataset: { focusKey: 'sign-out-others' }, onclick: signOutOthers }, 'Sign out everywhere else') : null),
-    h('p', { class: 'muted', style: { margin: 0 } }, 'Devices unused for 90 days are signed out, and ones only used on the day they signed in after 30. Changing your password also signs out every other device.'),
+    h('p', { class: 'muted', style: { margin: 0 } }, 'A device is signed out after 90 days without use, or after 30 if it was only used on the day it signed in. Changing your password also signs out every other device.'),
     devicesTable('my-devices', devs, { path: '/api/me/devices', focus: 'my-device', who: (d) => d.client, again: 'It will need to sign in again.' }));
 }

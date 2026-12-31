@@ -158,7 +158,7 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 		files = append(files, extras...)
 	}
 	if err != nil || len(files) == 0 {
-		return nil, &planError{404, "no media file for this item"}
+		return nil, &planError{404, "this title has no video file"}
 	}
 	f := files[0]
 	for _, x := range files {
@@ -179,7 +179,7 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 	}
 	// An extra only plays when asked for (a show has no files of its own).
 	if f.Extra != "" && f.ID != req.FileID {
-		return nil, &planError{404, "no media file for this item"}
+		return nil, &planError{404, "this title has no video file"}
 	}
 	// A file added moments ago might not be probed yet: probe it now.
 	if f.Info == nil {
@@ -197,7 +197,7 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 		f.Info = info
 	}
 	if _, err := os.Stat(s.Cache.Resolve(f)); err != nil {
-		return nil, &planError{404, "media file is missing on disk (is the drive mounted?)"}
+		return nil, &planError{404, "the video file is missing on the server; its drive may be disconnected"}
 	}
 	if req.Live != strings.HasPrefix(req.SessionID, stream.LivePrefix) {
 		req.SessionID = ""
@@ -658,7 +658,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cfg.EnableRemux && !cfg.EnableTranscode {
-		writeErr(w, 403, "remuxing is disabled")
+		writeErr(w, 403, "repackaging videos is turned off on this server")
 		return
 	}
 	if p.Duration(f) > 0 && p.Start >= p.Duration(f) {
@@ -718,7 +718,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 				return 0, false, nil, false
 			}
 			s.Log.Errorf("ffmpeg start for file %d: %v", f.ID, err)
-			writeErr(w, 500, "ffmpeg could not start; see admin logs")
+			writeErr(w, 500, "couldn't start converting the video; the server log has the details")
 			return 0, false, nil, false
 		}
 		s.Log.Debugf("ffmpeg %s | %s", strings.Join(args.Args, " "), strings.Join(args.Stage2, " "))
@@ -759,7 +759,7 @@ func (s *Server) streamFile(w http.ResponseWriter, r *http.Request) {
 		msg := ffmpegMsg(job.StderrTail(), rerr)
 		if r.Context().Err() == nil {
 			s.Log.Errorf("ffmpeg failed for %s: %s", filepath.Base(f.Path), msg)
-			writeErr(w, 500, "ffmpeg failed; see admin logs")
+			writeErr(w, 500, "converting the video failed; the server log has the details")
 		}
 		return
 	}
@@ -852,7 +852,7 @@ func (s *Server) subtitle(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if r.Context().Err() == nil {
 			s.Log.Errorf("subtitle file %d/%d: %v", f.ID, idx, err)
-			writeErr(w, 500, "could not extract subtitles; see admin logs")
+			writeErr(w, 500, "couldn't read the subtitles in this file; the server log has the details")
 		}
 		return
 	}
@@ -885,7 +885,7 @@ func (s *Server) serveSup(w http.ResponseWriter, r *http.Request, f *store.File,
 	if err != nil {
 		if r.Context().Err() == nil {
 			s.Log.Errorf("subtitle file %d/%d: %v", f.ID, idx, err)
-			writeErr(w, 500, "could not extract subtitles; see admin logs")
+			writeErr(w, 500, "couldn't read the subtitles in this file; the server log has the details")
 		}
 		return
 	}

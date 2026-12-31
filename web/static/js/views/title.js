@@ -202,8 +202,8 @@ function moreItems(it, d) {
   /** @type {Partial<UserData>} */
   const ud = it.userData || {};
   if (it.kind !== 'show' && ud.position > 0) {
-    items.push({ label: 'Remove from Continue Watching', icon: 'close', onClick: async () => {
-      if (await run(null, () => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue Watching')) refreshSoft();
+    items.push({ label: 'Remove from Continue watching', icon: 'close', onClick: async () => {
+      if (await run(null, () => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue watching')) refreshSoft();
     } });
   }
   if (d.files?.length || it.kind === 'show') items.push({ label: 'Add to playlist…', icon: 'listPlus', onClick: () => addToPlaylist(it) });
@@ -224,7 +224,7 @@ function moreItems(it, d) {
     toast('Metadata refreshed', 'ok', { key });
     refreshSoft();
   } });
-  if (it.metaLocked) items.push({ label: 'Unmatch (auto-match again)', icon: 'refresh', onClick: async () => { if (await run(null, () => api(`/api/items/${it.id}/unmatch`, { method: 'POST' }), 'Unmatched; re-matching in background')) refreshSoft(); } });
+  if (it.metaLocked) items.push({ label: 'Reset match', icon: 'refresh', onClick: async () => { if (await run(null, () => api(`/api/items/${it.id}/unmatch`, { method: 'POST' }), 'Match reset. Looking for a new one')) refreshSoft(); } });
   const cached = d.files?.length && d.files.every((f) => f.cached);
   items.push('-');
   if (cached) {
@@ -238,7 +238,7 @@ function moreItems(it, d) {
     } });
   }
   if (it.kind === 'show' || it.kind === 'episode') {
-    items.push({ label: 'Re-detect intro & credits', icon: 'refresh', onClick: () => run(null, () => api(`/api/items/${it.id}/intro/reset`, { method: 'POST' }), 'Intro & credits detection queued') });
+    items.push({ label: 'Detect intro & credits again', icon: 'refresh', onClick: () => run(null, () => api(`/api/items/${it.id}/intro/reset`, { method: 'POST' }), 'Intro & credits detection queued') });
   }
   return items;
 }
@@ -340,7 +340,7 @@ function mediaView(ctx, d, compatReq, revealed = false) {
   ]));
   if (it.genres?.length) info.push(genreLinks(it));
   if (d.collection) info.push(h('p', { class: 'collection-link' }, 'Part of ', h('a', { href: `#/collection/${d.collection.id}` }, d.collection.name)));
-  if (!file) info.push(h('p', { class: 'bad' }, 'No media file found for this item.'));
+  if (!file) info.push(h('p', { class: 'bad' }, 'This title has no media file.'));
   // Play picks a readable version when there is one (chosenFile).
   if (file?.unreadable) info.push(unreadableNotice(files));
   info.push(h('div', { class: 'actions' },
@@ -390,11 +390,11 @@ function unreadableNotice(files) {
   if (!state.me?.isAdmin) return h('p', { class: 'bad', role: 'status' }, text);
   const bad = files.filter((f) => f.unreadable);
   const err = h('p', { class: 'small mono dim', style: { overflowWrap: 'anywhere', margin: '4px 0 0' } }, bad[0]?.probeError || '');
-  const btn = h('button', { class: 'btn sm', type: 'button' }, 'Probe again');
+  const btn = h('button', { class: 'btn sm', type: 'button' }, 'Try again');
   btn.onclick = async () => {
     /** @type {{ ok: boolean, error?: string }[]} */
     let res = [];
-    if (!(await run(btn, async () => { res = await Promise.all(bad.map((f) => api(`/api/admin/files/${f.id}/probe`, { method: 'POST' }))); }, undefined, { busyLabel: 'Probing…' }))) return;
+    if (!(await run(btn, async () => { res = await Promise.all(bad.map((f) => api(`/api/admin/files/${f.id}/probe`, { method: 'POST' }))); }, undefined, { busyLabel: 'Checking…' }))) return;
     if (res.some((r) => r.ok)) { toast('The file is readable now', 'ok'); refreshSoft(); return; }
     err.textContent = res[0]?.error || err.textContent;
     toast('Still unreadable', 'error');
@@ -510,7 +510,7 @@ function mediaInfoModal(files) {
       h('dt', null, 'Container'), h('dd', null, CONTAINERS[info.format] || info.format || f.container || '?'),
       h('dt', null, 'Duration'), h('dd', null, fmtTime(info.duration || f.duration)),
       h('dt', null, 'Bitrate'), h('dd', null, fmtBitrate(info.bitrate || f.bitrate)),
-      f.probeError ? [h('dt', null, 'Probe error'), h('dd', { class: 'bad' }, f.probeError)] : null))];
+      f.probeError ? [h('dt', null, 'Read error'), h('dd', { class: 'bad' }, f.probeError)] : null))];
     for (const s of info.streams || []) {
       // The browser codec string stays (it helps debug playback) unless it
       // only repeats the codec name ("ac3 · ac-3").

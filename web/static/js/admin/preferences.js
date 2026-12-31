@@ -90,24 +90,24 @@ export function playbackPrefsSection() {
     h('div', { class: 'form-section' }, h('h2', null, 'Quality & method'),
       h('div', { class: 'form-grid' },
         transcode
-          ? field('Streaming quality', select(p.quality, qualityOptions({ maxHeight: state.caps.maxTranscodeHeight}), set('quality', Number)), 'Max bitrate. “Original” direct-plays when the browser supports the file. The resolution is the most a transcode delivers on this server.')
-          : field('Streaming quality', disabled(select(0, [[0, 'Original']], () => {})), 'Transcoding is turned off on this server, so every video plays at its original quality. A lower bitrate needs a transcode.'),
+          ? field('Streaming quality', select(p.quality, qualityOptions({ maxHeight: state.caps.maxTranscodeHeight}), set('quality', Number)), 'The highest bitrate to stream at. “Original” plays the file as it is when the browser supports it. The resolution is the most this server transcodes to.')
+          : field('Streaming quality', disabled(select(0, [[0, 'Original']], () => {})), 'Every video plays at its original quality: lower bitrates need transcoding, which is turned off on this server.'),
         field('Playback method', select(transcode || p.mode !== 'transcode' ? p.mode : 'auto', [['auto', 'Automatic (recommended)'], ['direct', 'Prefer Direct Play'], ['remux', 'Always Direct Stream (remux)'], ...(transcode ? [['transcode', 'Always Transcode']] : [])], set('mode')),
           transcode ? 'Automatic picks the lightest method that works here. Try “Always Transcode” if a video stutters or won’t play.' : 'Automatic picks the lightest method that works here. Transcoding is turned off on this server.'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Player'),
       toggleRow('Autoplay next episode', 'Shows an “Up next” card near the end with a countdown.', p.autoplayNext, set('autoplayNext')),
       toggleRow('Skip intros automatically', 'Otherwise a “Skip intro” button appears while an intro plays.', p.autoSkipIntro, set('autoSkipIntro')),
-      toggleRow('Skip credits automatically', 'When the end credits start, play the next episode right away (with autoplay on), or jump to the end of a film or last episode. Otherwise a “Skip credits” button appears.', p.autoSkipCredits, set('autoSkipCredits')),
-      toggleRow('Show stats for nerds by default', 'Overlay with codecs, bitrate, buffer health, dropped frames and server transcode speed (press i in the player).', p.showStats, set('showStats')),
+      toggleRow('Skip credits automatically', 'Plays the next episode as soon as the credits start (with autoplay on), or jumps to the end of a movie or last episode. Otherwise a “Skip credits” button appears.', p.autoSkipCredits, set('autoSkipCredits')),
+      toggleRow('Show stats for nerds by default', 'Shows codecs, bitrate, buffer, dropped frames and transcode speed over the video. Press i in the player to show or hide it.', p.showStats, set('showStats')),
       h('div', { class: 'form-grid' },
         field('Autoplay countdown', select(p.countdown, [[5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds']], set('countdown', Number))),
         field('Skip back', select(p.skipBack, [[5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds']], set('skipBack', Number))),
         field('Skip forward', select(p.skipFwd, [[10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds'], [60, '60 seconds']], set('skipFwd', Number))))),
     h('div', { class: 'form-section' }, h('h2', null, 'Buffering'),
       h('div', { class: 'form-grid' },
-        field('Buffer ahead', select(p.bufferAhead, [[0, 'Automatic (recommended)'], [30, 'At most 30 seconds'], [60, 'At most 1 minute'], [90, 'At most 90 seconds'], [180, 'At most 3 minutes'], [300, 'At most 5 minutes']], set('bufferAhead', Number)), 'For direct stream and transcode (direct play is always buffered by the browser). Automatic fills as much as the browser allows, usually about 150 MB. A limit keeps a transcode from running far ahead of what you watch.'),
-        field('Keep behind playhead', select(p.backBuffer, [[10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes']], set('backBuffer', Number)), 'Lets you rewind instantly; lower saves memory on phones/TVs.'),
-        field('Progress update interval', select(p.heartbeat, [[5, '5 seconds'], [10, '10 seconds'], [30, '30 seconds']], set('heartbeat', Number)), 'How often your position is saved, so you can resume on another device.'))),
+        field('Buffer ahead', select(p.bufferAhead, [[0, 'Automatic (recommended)'], [30, 'At most 30 seconds'], [60, 'At most 1 minute'], [90, 'At most 90 seconds'], [180, 'At most 3 minutes'], [300, 'At most 5 minutes']], set('bufferAhead', Number)), 'For Direct Stream and transcodes. With Direct Play, the browser decides. Automatic buffers as much as the browser allows, usually about 150 MB. A limit keeps a transcode from running far ahead of what you watch.'),
+        field('Keep behind playhead', select(p.backBuffer, [[10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes']], set('backBuffer', Number)), 'Lets you skip back instantly. Lower values save memory on phones and TVs.'),
+        field('Save your position every', select(p.heartbeat, [[5, '5 seconds'], [10, '10 seconds'], [30, '30 seconds']], set('heartbeat', Number)), 'So you can pick up where you left off on another device.'))),
     h('div', { class: 'form-section' }, h('details', { class: 'caps', open: capsOpen, ontoggle: (e) => { capsOpen = e.target.open; } }, h('summary', null, h('h2', null, 'Technical: this browser’s codecs')),
       state.me.isAdmin ? h('p', { class: 'small', style: { margin: '0 0 12px' } }, h('a', { href: '#/dashboard/library' }, 'See how your library plays in this browser')) : null,
       h('dl', { class: 'kv' }, Object.entries(caps).map(([k, v]) => [h('dt', null, k), h('dd', null, v)])))));
@@ -121,10 +121,10 @@ export function subtitlePrefsSection() {
     h('div', { class: 'form-section' }, h('h2', null, 'Languages'),
       h('div', { class: 'form-grid' },
         field('Preferred audio language', select(p.audioLang, langs, set('audioLang'))),
-        field('Subtitles', select(p.subMode, [['off', 'Off'], ['auto', 'Auto (forced / foreign audio)'], ['always', 'Always on']], set('subMode'))),
+        field('Subtitles', select(p.subMode, [['off', 'Off'], ['auto', 'Automatic (forced or foreign audio)'], ['always', 'Always on']], set('subMode'))),
         field('Subtitle language', select(p.subLang, LANG_OPTIONS, set('subLang')))),
       rememberedTracksRow(),
-      toggleRow('Burn in image subtitles', 'Blu-ray (PGS) subtitles are drawn over the video in the browser. Turn this on to have the server burn them into the picture instead, which means transcoding.', p.burnImageSubs, set('burnImageSubs'))),
+      toggleRow('Burn in image subtitles', 'The browser normally draws Blu-ray (PGS) subtitles over the video. Turn this on to have the server add them to the picture instead, which needs transcoding.', p.burnImageSubs, set('burnImageSubs'))),
     subStyleSection(p, set));
 }
 
@@ -134,19 +134,19 @@ export function interfacePrefsSection() {
   return devicePage(
     h('div', { class: 'form-section' }, h('h2', null, 'Appearance'),
       h('div', { class: 'form-grid' },
-        field('Theme', select(p.theme, [['system', 'Same as the system'], ['dark', 'Dark'], ['light', 'Light']], (v) => { set('theme')(v); applyTheme(v); }), 'For this device. The player is always dark.'),
-        field('Font', select(p.font, [['headings', 'Fredoka for titles'], ['all', 'Fredoka everywhere'], ['system', 'System font']], (v) => { set('font')(v); applyFont(v); }), 'For this device.'))),
+        field('Theme', select(p.theme, [['system', 'Same as the system'], ['dark', 'Dark'], ['light', 'Light']], (v) => { set('theme')(v); applyTheme(v); }), 'Applies to this device. The player is always dark.'),
+        field('Font', select(p.font, [['headings', 'Fredoka for titles'], ['all', 'Fredoka everywhere'], ['system', 'System font']], (v) => { set('font')(v); applyFont(v); }), 'Applies to this device.'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Shows'),
-      toggleRow('Hide spoilers', 'Hide details for unwatched episodes on all your devices.', p.hideSpoilers, set('hideSpoilers')),
-      toggleRow('Show missing episodes', 'Include upcoming and missing episodes in this browser.', p.showMissing, set('showMissing'))),
+      toggleRow('Hide spoilers', 'Hides details of unwatched episodes on all your devices.', p.hideSpoilers, set('hideSpoilers')),
+      toggleRow('Show missing episodes', 'Lists upcoming and missing episodes too, in this browser.', p.showMissing, set('showMissing'))),
     h('div', { class: 'form-section' }, h('h2', null, 'Keyboard'),
-      toggleRow('Single-key shortcuts', 'p, /, ? and g-then-key. Ctrl/⌘ K and the player keys always work.', p.shortcuts, set('shortcuts'))));
+      toggleRow('Single-key shortcuts', 'Press p, /, ?, or g followed by another key. Ctrl/⌘ K and the player’s keys always work.', p.shortcuts, set('shortcuts'))));
 }
 
 // Volume and the stats panel's compact state and position aren't shown on this page, so a
 // reset leaves them as they are.
 async function resetPrefs() {
-  if (!(await confirmDialog('Reset synced playback preferences on all devices and local settings in this browser?', 'Reset', true, 'Reset preferences?'))) return;
+  if (!(await confirmDialog('Your playback preferences go back to the defaults on all your devices, and so do the settings saved in this browser.', 'Reset', true, 'Reset preferences?'))) return;
   const keep = ['volume', 'muted', 'statsCompact', 'statsPos'].map((k) => [k, prefs.get(k)]);
   const saved = prefs.reset();
   keep.forEach(([k, v]) => prefs.set(k, v));

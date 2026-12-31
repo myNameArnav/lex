@@ -138,7 +138,7 @@ function signedIn(me) {
   state.caps = me.caps || {};
   prefs.connect(me.user.id, me.prefs,
     (userId, changes) => api('/api/me/prefs', { method: 'PATCH', body: { userId, changes }, keepalive: true, timeout: 10000 }),
-    (err) => toast(err.status === 409 ? 'Account changed. Reload before editing settings.' : 'Couldn’t sync preferences. Lex will retry next time.', 'error'));
+    (err) => toast(err.status === 409 ? 'You’re signed in to a different account now. Reload to change settings.' : 'Couldn’t sync your preferences. Lex will try again next time.', 'error'));
   applyTheme();
   applyFont();
 }
@@ -167,16 +167,11 @@ async function boot(autoRetry = true) {
       if (app.querySelector('[data-boot-retry]')) boot(false);
     }, { once: true });
     clear(app).appendChild(h('main', { id: 'main' }, emptyState({
-      title: down ? 'Can’t reach lex' : 'Couldn’t start lex', text: down ? 'It may be restarting. Try again in a moment.' : e.message, alert: true,
+      title: down ? 'Can’t reach Lex' : 'Couldn’t start Lex', text: down ? 'It may be restarting. Try again in a moment.' : e.message, alert: true,
       actions: [h('button', { class: 'btn primary', dataset: { bootRetry: '1' }, onclick: () => { clear(app).appendChild(spinner()); boot(); } }, 'Try again')],
     })));
   }
 }
-
-const AUTH_ERRORS = {
-  'invalid username or password': 'Wrong username or password.',
-  'password must be between 12 and 72 bytes': 'Password must be at least 12 characters.',
-};
 
 // renderAuth shows the sign-in card, or the first-run admin form when setup
 // is set. notice says why the user is here (e.g. their session ended).
@@ -211,7 +206,7 @@ function renderAuth(setup, notice = '') {
     } catch (ex) {
       // Setup was finished elsewhere (another tab or device).
       if (setup && ex.status === 409) return renderAuth(false, 'Setup is already done. Sign in.');
-      err.textContent = AUTH_ERRORS[ex.message] || ex.message;
+      err.textContent = `${ex.message.replace(/\.$/, '')}.`;
       if (ex.status === 401) invalid([name, pass]);
       else if (setup && ex.status === 400) invalid([pass]);
       btn.disabled = false;
@@ -458,7 +453,7 @@ function userMenu(anchor) {
     } },
     { label: 'Settings', icon: 'gear', onClick: () => { location.hash = '#/settings'; } },
   ];
-  if (state.me.isAdmin) items.push({ label: 'Dashboard & stats', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
+  if (state.me.isAdmin) items.push({ label: 'Dashboard', icon: 'stats', onClick: () => { location.hash = '#/dashboard'; } });
   if (installPrompt) items.push({ label: 'Install app', icon: 'download', onClick: async () => { const p = installPrompt; installPrompt = null; await p.prompt(); } });
   items.push({ label: 'Phone view', icon: 'devices', onClick: () => { location.hash = POCKET; location.reload(); } });
   // Phones have no keyboard; iPads with one (or a trackpad) keep the entry.
@@ -475,7 +470,7 @@ async function signOut() {
   try {
     await api('/api/auth/logout', { method: 'POST' });
   } catch {
-    toast('Couldn’t sign out: lex is unreachable. Try again.', 'error');
+    toast('Couldn’t sign out because Lex can’t be reached. Try again.', 'error');
     return;
   }
   leaveGuard = null;
@@ -635,7 +630,7 @@ export async function route({ soft = false, refreshed = null } = {}) {
   const slow = setTimeout(() => { if (ctx.isCurrent()) loading?.slow(); }, SLOW_MS);
   let giveUp = 0;
   const timedOut = new Promise((_, reject) => {
-    giveUp = setTimeout(() => { ac.abort(); reject(Object.assign(new Error('lex took too long to answer'), { status: 0, code: 'timeout' })); }, GIVE_UP_MS);
+    giveUp = setTimeout(() => { ac.abort(); reject(Object.assign(new Error('Lex took too long to answer'), { status: 0, code: 'timeout' })); }, GIVE_UP_MS);
   });
   let view;
   try {
@@ -723,7 +718,7 @@ function loadAdmin() {
   ]).then(([m]) => m).catch((e) => {
     adminModule = null;
     adminFails++;
-    throw e instanceof TypeError ? Object.assign(new Error('Network error: server unreachable'), { status: 0 }) : e;
+    throw e instanceof TypeError ? Object.assign(new Error('Can’t reach Lex. Check your connection'), { status: 0 }) : e;
   });
   return adminModule;
 }
@@ -733,11 +728,11 @@ export function notFound() {
 }
 
 function errorView(e, section) {
-  if (e.status === 404) return emptyState({ title: 'Not found', text: section === 'item' ? 'This title isn’t in your library any more.' : 'This page doesn’t exist.', actions: [h('a', { class: 'btn primary', href: '#/' }, 'Go home')] });
+  if (e.status === 404) return emptyState({ title: 'Not found', text: section === 'item' ? 'This title isn’t in your library anymore.' : 'This page doesn’t exist.', actions: [h('a', { class: 'btn primary', href: '#/' }, 'Go home')] });
   const actions = [h('button', { class: 'btn primary', onclick: () => route() }, 'Try again'), section ? h('a', { class: 'btn', href: '#/' }, 'Go home') : null].filter(Boolean);
-  if (e.code === 'timeout') return emptyState({ title: 'lex is taking too long', text: 'It may be busy scanning or restarting. Try again in a moment.', alert: true, actions });
+  if (e.code === 'timeout') return emptyState({ title: 'Lex is taking too long', text: 'It may be busy scanning or restarting. Try again in a moment.', alert: true, actions });
   // 0: no response; 502–504: a proxy in front of Lex while it restarts.
-  if (e.status === 0 || e.status >= 502) return emptyState({ title: 'Can’t reach lex', text: 'It may be restarting. Try again in a moment.', alert: true, actions });
+  if (e.status === 0 || e.status >= 502) return emptyState({ title: 'Can’t reach Lex', text: 'It may be restarting. Try again in a moment.', alert: true, actions });
   return emptyState({ title: 'Couldn’t load this page', text: e.message, alert: true, actions });
 }
 

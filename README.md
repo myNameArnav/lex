@@ -9,7 +9,7 @@ Pi. One Go binary, SQLite, FFmpeg, and an embedded web UI.
 > Built by LLM coding agents under human direction. See
 > [AI disclosure](#ai-disclosure).
 
-![lex home screen](docs/screenshots/home.webp)
+![Lex home screen](docs/screenshots/home.webp)
 
 ## Download Lex
 
@@ -38,9 +38,9 @@ and `sudo lex doctor` to diagnose playback or file access problems.
 [Manual downloads](docs/install.md#linux-downloads) and [Docker](docs/install.md#docker)
 are also available.
 
-## Why lex
+## Why Lex
 
-Most media servers transcode without telling you. lex tells you how each file
+Most media servers transcode without telling you. Lex tells you how each file
 will play in your browser, and why:
 
 - **Asks the browser** what it can play, then picks the cheapest option: play
@@ -62,7 +62,7 @@ will play in your browser, and why:
 ## Features
 
 - Movies and TV libraries, with metadata from TMDB, TVmaze or Radarr
-- Skip Intro / Skip Credits, chapters, seek thumbnails, stats for nerds
+- Skip intro / Skip credits, chapters, seek thumbnails, stats for nerds
 - Find a line: search the subtitles and jump to that moment
 - Phone view: hand a title to mpv or VLC
 - Styled ASS/SSA and PGS subtitles, plus OpenSubtitles downloads
@@ -81,13 +81,13 @@ Details: [features and how playback works](docs/features.md).
 - [Linux performance tuning](https://gist.github.com/myNameArnav/280545b877fbff619b46482145e795c4) — benchmarks, monitoring scripts and rollback steps for small servers
 - [Backups](docs/backups.md)
 - [Contributing](CONTRIBUTING.md)
-- [Security](SECURITY.md): read before exposing lex beyond your LAN
+- [Security](SECURITY.md): read before exposing Lex beyond your LAN
 
 ## AI disclosure
 
 LLM coding agents wrote the code, tests, docs and screenshots; a human chose
 the features and tested on real hardware. Commits name the model in a
-`Co-Authored-By` trailer. lex hasn't had an independent security review, and it
+`Co-Authored-By` trailer. Lex hasn't had an independent security review, and it
 calls no AI service at runtime.
 
 ## License

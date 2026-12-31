@@ -41,7 +41,7 @@ test('a server waiting on its own disk is named instead of the connection', () =
   // a remote viewer watched; the file reads stalled, not the network.
   const c = bufferingCause({ needKbps: 15000, bandwidth: 14e6, remote: true, isAdmin: true, method: 'remux', diskWait: 0.9 });
   assert.equal(c.kind, 'disk');
-  assert.match(c.text, /^Server disk too slow: 90% of the stream's time goes to reading the file, not your connection\.$/);
+  assert.match(c.text, /^Server disk too slow: 90% of the stream’s time goes to reading the file, not your connection\.$/);
   assert.doesNotMatch(c.text, /Your connection to the server is too slow/);
   assert.match(c.hint, /Downloads/);
   assert.doesNotMatch(bufferingCause({ needKbps: 15000, bandwidth: 0, diskWait: 0.9 }).hint, /Downloads/);
@@ -69,7 +69,7 @@ test('an overloaded server is named instead of the connection', () => {
   // Data arrives fast enough: the load isn't why.
   assert.equal(bufferingCause({ needKbps: 8000, bandwidth: 40e6, host: cpu }), null);
   // The disk strain's own words are used for a stream waiting on disk.
-  assert.match(bufferingCause({ needKbps: 15000, bandwidth: 14e6, diskWait: 0.9, host: [{ kind: 'disk', text: 'Server disk overloaded (65% I/O wait).' }] }).text, /^Server disk overloaded \(65% I\/O wait\); 90% of the stream's time goes to reading the file, not your connection\.$/);
+  assert.match(bufferingCause({ needKbps: 15000, bandwidth: 14e6, diskWait: 0.9, host: [{ kind: 'disk', text: 'Server disk overloaded (65% I/O wait).' }] }).text, /^Server disk overloaded \(65% I\/O wait\); 90% of the stream’s time goes to reading the file, not your connection\.$/);
 });
 
 test('disk wait is only a problem while playback runs short and reads lag', () => {

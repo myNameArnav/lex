@@ -10,7 +10,7 @@ bundle_target() {
                 "Raspberry Pi "*) echo arm64-rpi ;;
                 *) echo arm64 ;;
             esac ;;
-        *) echo "Unsupported CPU: $1. Lex needs 64-bit ARM or x86 Linux." >&2; return 1 ;;
+        *) echo "Lex doesn't support this CPU ($1). It needs 64-bit ARM or x86 Linux." >&2; return 1 ;;
     esac
 }
 
@@ -31,7 +31,7 @@ install_lex() (
             --help|-h) echo "$usage"; exit 0 ;;
             --version)
                 if [[ ! ${2-} =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                    echo "Expected --version X.Y.Z" >&2
+                    echo "Give a version number, like --version 1.2.3" >&2
                     exit 1
                 fi
                 requested=v${2#v}
@@ -39,7 +39,7 @@ install_lex() (
                 shift ;;
             --port)
                 if [[ ! ${2-} =~ ^[1-9][0-9]{3,4}$ ]] || (( $2 < 1024 || $2 > 65535 )); then
-                    echo "Expected --port with a number from 1024 to 65535" >&2
+                    echo "Give a port from 1024 to 65535, like --port 8240" >&2
                     exit 1
                 fi
                 options+=(--port "$2")
@@ -51,11 +51,11 @@ install_lex() (
     done
     check_existing_install /opt/lex
     if (( EUID != 0 )) && ! command -v sudo >/dev/null; then
-        echo "Install sudo to run the verified Lex installer." >&2
+        echo "Lex needs sudo to install. Install sudo first, then run this again." >&2
         exit 1
     fi
     for tool in curl openssl tar gzip sha256sum grep mktemp tr; do
-        command -v "$tool" >/dev/null || { echo "Install $tool first." >&2; exit 1; }
+        command -v "$tool" >/dev/null || { echo "Lex needs $tool to install. Install $tool first, then run this again." >&2; exit 1; }
     done
     local model="" target tmp name repo tag
     if [[ -r /proc/device-tree/model ]]; then
@@ -77,24 +77,24 @@ KEY
         if [[ -t 2 && $2 == *.tar.gz ]]; then progress=--progress-bar; fi
         curl -qfSL "$progress" --proto '=https' --proto-redir '=https' --retry 3 "$1" -o "$2"
     }
-    echo "Checking signed Lex release for $target…"
+    echo "Finding the Lex release for $target…"
     fetch "$repo/$channel/checksums.txt" checksums.txt
     read -r _ tag < checksums.txt
-    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version." >&2; exit 1; }
-    echo "Fetching and verifying the release signature for $tag…"
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The release has an invalid version number. Nothing was installed." >&2; exit 1; }
+    echo "Checking the signature of $tag…"
     fetch "$repo/download/$tag/checksums.txt.sig" checksums.txt.sig
     openssl pkeyutl -verify -pubin -inkey release.pub -rawin -in checksums.txt -sigfile checksums.txt.sig
     if [[ -n $requested && $tag != "$requested" ]]; then
-        echo "Requested $requested but received a manifest for $tag." >&2
+        echo "Asked for $requested, but got $tag. Nothing was installed." >&2
         exit 1
     fi
     echo "Downloading $name ($tag)…"
     fetch "$repo/download/$tag/$name" "$name"
-    echo "Verifying the downloaded archive checksum…"
-    sha256sum "$name" | grep -Fxf - checksums.txt >/dev/null || { echo "Archive checksum mismatch." >&2; exit 1; }
+    echo "Checking the download…"
+    sha256sum "$name" | grep -Fxf - checksums.txt >/dev/null || { echo "The download is damaged or was changed. Nothing was installed." >&2; exit 1; }
     echo "Extracting Lex, FFmpeg and FFprobe…"
     tar -xzf "$name" --no-same-owner
-    echo "Starting the verified system installer…"
+    echo "Installing Lex…"
     # With curl | bash, stdin belongs to the script. Give only the verified
     # installer the terminal, and never consume script bytes as answers.
     local -a installer=(./lex/lex install ${options[@]+"${options[@]}"})
@@ -108,7 +108,7 @@ KEY
 
 main() {
     [[ $(uname -s) == Linux && -d /run/systemd/system && $(getconf LONG_BIT) == 64 ]] ||
-        { echo "Lex installation requires 64-bit Linux with systemd." >&2; exit 1; }
+        { echo "Lex needs 64-bit Linux with systemd to install this way." >&2; exit 1; }
     install_lex "$@"
 }
 if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main "$@"; fi

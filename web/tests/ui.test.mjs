@@ -119,7 +119,11 @@ test('method labels and reasons use the Title Case names', async () => {
   assert.equal(ui.reasonLabel('forced remux'), 'Direct Stream chosen in player settings');
   assert.equal(ui.reasonLabel('forced direct play'), 'Direct Play chosen in player settings');
   assert.equal(ui.reasonLabel('audio codec not supported'), 'audio codec not supported');
-  assert.equal(ui.KIND_LABELS.shows, 'TV Shows');
+  assert.equal(ui.reasonLabel('container mkv not supported'), 'player can’t open MKV files');
+  assert.equal(ui.reasonLabel('video codec hevc not supported'), 'player can’t play HEVC video');
+  assert.equal(ui.reasonLabel('audio codec eac3 converted in the browser'), 'E-AC-3 audio converted in the browser');
+  assert.equal(ui.reasonLabel('bitrate 12000 kbps over 8000 kbps limit'), 'bitrate (12.0 Mbps) over the 8.0 Mbps limit');
+  assert.equal(ui.KIND_LABELS.shows, 'TV shows');
 });
 
 test('fmtDateShort gives the time today, the day this year, and the year before', async () => {

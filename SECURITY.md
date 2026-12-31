@@ -1,17 +1,17 @@
 # Security and privacy
 
-lex is intended for a trusted, self-hosted media library. Administrators can
+Lex is intended for a trusted, self-hosted media library. Admins can
 browse the server filesystem, choose library/cache paths, manage every account,
 and see playback history and logs. By default every signed-in user can play
 every library; an admin can limit a regular user to some libraries.
 
 ## Library access
 
-- Settings → Users → **Libraries** lets a regular user see all libraries (the
+- Settings › Users › **Libraries** lets a regular user see all libraries (the
   default, including libraries added later) or only those ticked. Admins always
   see every library.
 - The server enforces it: library lists, home rows, browsing, genres, search,
-  Continue Watching/Next Up, item details, images, watched/favorite marks, play
+  Continue watching/Next up, item details, images, watched/favorite marks, play
   plans, direct/remuxed/HLS streams, subtitles, fonts, trickplay and subtitle
   search all leave out, or answer 404 for, items and files in other libraries,
   the same as for ids that don't exist.
@@ -30,7 +30,7 @@ every library; an admin can limit a regular user to some libraries.
   HTTP. Compose and the example Linux services bind to loopback by default.
 - Proxy-header trust is disabled for new installations. If enabled, set
   `trustedProxies` to the proxy peer's exact CIDRs. The proxy must replace incoming
-  forwarding headers, preserve the public `Host`, and block direct access to lex.
+  forwarding headers, preserve the public `Host`, and block direct access to Lex.
   Existing installations keep their saved toggle but receive a loopback allowlist.
 - Browser mutations use Go's cross-origin protection. API clients without browser
   origin headers can use cookies, `Authorization: Bearer`, or `X-Lex-Token`.
@@ -57,8 +57,8 @@ every library; an admin can limit a regular user to some libraries.
 The data directory contains usernames, password hashes, API credentials,
 hashed session tokens, media paths, watch state, artwork and subtitle caches.
 Device records and playback history include client IP addresses and browser
-labels. Playback history is kept for 365 days by default (Settings → Server →
-Playback history; 0 keeps it forever) and older plays are deleted hourly. Admin logs can include usernames, IPs, titles and paths. lex creates new
+labels. Playback history is kept for 365 days by default (Settings › Server ›
+Playback history; 0 keeps it forever) and older plays are deleted hourly. Admin logs can include usernames, IPs, titles and paths. Lex creates new
 data directories with mode 0700 and databases with mode 0600. Protect existing
 folder permissions, backups and custom cache directories as well.
 
@@ -66,7 +66,7 @@ Metadata lookups send title/year or provider IDs to the configured provider.
 Artwork is downloaded from public HTTP(S) addresses; private, loopback and
 link-local addresses are blocked at connection time, including after redirects.
 Radarr API access intentionally supports a local/private endpoint configured by
-an administrator. Disable online metadata providers if these requests are unwanted.
+an admin. Disable online metadata providers if these requests are unwanted.
 There is no bundled analytics or advertising service. Account/watch data stays
 in the local database unless an operator exports it.
 

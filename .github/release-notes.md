@@ -23,4 +23,4 @@ This release is published as a `linux/arm64` container image (64-bit Raspberry P
 podman pull ghcr.io/mynamearnav/lex:latest
 ```
 
-lex was built by large language models; see the AI disclosure in the README.
+Lex was built by large language models; see the AI disclosure in the README.

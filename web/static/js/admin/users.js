@@ -37,10 +37,10 @@ export async function usersSection() {
         u.id !== state.me.id ? h('button', { class: 'btn sm', dataset: { focusKey: `user-admin-${u.id}` }, onclick: async (e) => {
           const btn = e.currentTarget;
           const ok = u.isAdmin
-            ? await confirmDialog(`Make ${u.name} a regular user? They will no longer be able to change settings, libraries or users.`, 'Make user', false, 'Make user?')
-            : await confirmDialog(`Make ${u.name} an administrator? They can change settings, libraries and users.`, 'Make admin', false, 'Make admin?');
-          if (ok && await run(btn, () => api(`/api/admin/users/${u.id}`, { method: 'PUT', body: { isAdmin: !u.isAdmin } }), u.isAdmin ? `Made ${u.name} a regular user` : `Made ${u.name} an admin`)) refreshSoft();
-        } }, u.isAdmin ? 'Make user' : 'Make admin') : null,
+            ? await confirmDialog(`${u.name} will no longer be able to change settings, libraries or users.`, 'Remove admin', false, `Remove ${u.name} as an admin?`)
+            : await confirmDialog(`${u.name} will be able to change settings, libraries and users.`, 'Make admin', false, `Make ${u.name} an admin?`);
+          if (ok && await run(btn, () => api(`/api/admin/users/${u.id}`, { method: 'PUT', body: { isAdmin: !u.isAdmin } }), u.isAdmin ? `${u.name} is no longer an admin` : `${u.name} is now an admin`)) refreshSoft();
+        } }, u.isAdmin ? 'Remove admin' : 'Make admin') : null,
         u.id !== state.me.id ? h('button', { class: 'btn sm danger', 'aria-label': `Delete ${u.name}`, dataset: { focusKey: `user-del-${u.id}` }, onclick: async (e) => {
           const btn = e.currentTarget;
           if (!(await confirmDialog(`Delete ${u.name}? Their watch history, favorites and signed-in devices are removed. This can’t be undone.`, 'Delete user', true, 'Delete user?'))) return;
@@ -71,8 +71,8 @@ function addUserForm() {
       (m) => (/password/i.test(m) ? [pw] : [name]))) refreshSoft();
   };
   return h('form', { class: 'form-section', novalidate: true, onsubmit }, h('h2', null, 'Add user'),
-    h('div', { class: 'form-grid' }, field('Username', name), field('Password', pw, 'Use 12–72 bytes.')),
-    toggleRow('Administrator', 'Can change settings, libraries and see stats.', false, (v) => { admin = v; }),
+    h('div', { class: 'form-grid' }, field('Username', name), field('Password', pw, 'At least 12 characters.')),
+    toggleRow('Admin', 'Can change settings, libraries and users, and see stats.', false, (v) => { admin = v; }),
     formActions(btn, errors.err));
 }
 
@@ -127,7 +127,7 @@ function resetPasswordModal(u) {
     if (await submitInline(btn, errors, () => api(`/api/admin/users/${u.id}`, { method: 'PUT', body: { password: pw.value } }), `Password reset for ${u.name}`, () => [pw])) m.close();
   };
   const m = modal({ title: `Reset password for ${u.name}`, body: h('form', { id: formId, novalidate: true, onsubmit, style: { display: 'grid', gap: '12px' } },
-    field('New password', pw, `Use 12–72 bytes. ${u.name} will be signed out on all devices.`), show, errors.err),
+    field('New password', pw, `At least 12 characters. ${u.name} will be signed out on all devices.`), show, errors.err),
   actions: [h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, 'Cancel'), btn] });
   pw.focus();
 }

@@ -110,7 +110,7 @@ export const TIERS = {
   remux: { label: 'Server repackages', text: 'The video is copied unchanged. Light work for the server.' },
   transcode: { label: 'Server converts', text: 'The video is re-encoded: heavy work for the server, and lower quality.' },
   unplayable: { label: 'Won’t play', text: 'No way to play it with the current settings.' },
-  unknown: { label: 'Not analysed yet', text: 'The file hasn’t been probed yet.' },
+  unknown: { label: 'Not analyzed yet', text: 'Lex hasn’t read this file yet.' },
 };
 export const TIER_ORDER = ['direct', 'browser', 'remux', 'transcode', 'unplayable', 'unknown'];
 
@@ -128,7 +128,7 @@ export function causeLabel(c, { remote = false } = {}) {
     case 'bitrate': return prefs.get('quality') > 0 ? 'Above this device’s quality setting' : remote ? 'Above the server’s limit for remote streaming' : 'Above the quality limit';
     case 'hls': return `HLS can only repackage MKV files, not ${name}`;
     case 'mode': return `“Always ${c.key === 'transcode' ? 'Transcode' : 'Direct Stream'}” is set on this device`;
-    case 'setting': return { directplay: 'Direct Play is turned off on the server', remux: 'Remuxing is turned off on the server', transcode: 'Converting video is turned off on the server' }[c.key] || `${c.key} is turned off on the server`;
+    case 'setting': return { directplay: 'Direct Play is turned off on the server', remux: 'Direct Stream is turned off on the server', transcode: 'Converting video is turned off on the server' }[c.key] || `${c.key} is turned off on the server`;
     case 'error': return c.key ? c.key[0].toUpperCase() + c.key.slice(1) : 'No playback method works';
   }
   return `${c.kind} ${c.key}`;

@@ -165,7 +165,7 @@ func checkChannel(ch store.TVChannel) error {
 
 func (s *Server) writeChannelErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
-		writeErr(w, 404, "no such channel")
+		writeErr(w, 404, "this channel no longer exists")
 		return
 	}
 	writeUserErr(w, err)

@@ -134,7 +134,7 @@ function landMenuButton(it, title, card) {
     refreshSoft();
   };
   const items = [{ label: 'Details', icon: 'info', onClick: () => { location.hash = `#/item/${it.id}`; } }, { label: 'Mark watched', icon: 'check', onClick: () => act(() => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: true } }), 'Marked watched') }];
-  if (ud.position > 0) items.push({ label: 'Remove from Continue Watching', icon: 'close', onClick: () => act(() => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue Watching') });
+  if (ud.position > 0) items.push({ label: 'Remove from Continue watching', icon: 'close', onClick: () => act(() => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue watching') });
   return h('button', { class: 'btn icon ghost sm card-more', type: 'button', title: 'More', 'aria-label': `More for ${title}`, dataset: { focusKey: `land-more-${it.id}` }, html: icons.more, onclick: (e) => {
     e.stopPropagation();
     popupMenu(e.currentTarget, items);

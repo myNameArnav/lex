@@ -302,7 +302,7 @@ func (s *Server) streamChannel(w http.ResponseWriter, r *http.Request) (tv.Chann
 		return tv.Channel{}, false
 	}
 	if !ok || ch.Stream == nil {
-		writeErr(w, 404, "no such live channel")
+		writeErr(w, 404, "this channel no longer exists")
 		return tv.Channel{}, false
 	}
 	return ch, true
@@ -829,7 +829,7 @@ func (s *Server) tvSourceChannels(w http.ResponseWriter, r *http.Request) {
 	cfg := s.St.Config()
 	i := slices.IndexFunc(cfg.TVSources, func(o store.TVSource) bool { return o.ID == r.PathValue("id") })
 	if i < 0 {
-		writeErr(w, 404, "no such playlist")
+		writeErr(w, 404, "this playlist no longer exists")
 		return
 	}
 	src := cfg.TVSources[i]

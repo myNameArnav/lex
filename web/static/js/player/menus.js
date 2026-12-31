@@ -303,7 +303,7 @@ export const menus = {
     const modes = [
       ['auto', 'Automatic', transcode ? `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}, then ${METHOD_LABEL.transcode}` : `${METHOD_LABEL.direct}, then ${METHOD_LABEL.remux}`],
       ['direct', METHOD_LABEL.direct, 'Original file'],
-      ['remux', METHOD_LABEL.remux, 'New container; video untouched'],
+      ['remux', METHOD_LABEL.remux, 'Repackaged, same video'],
       ['transcode', METHOD_LABEL.transcode, 'Re-encode on the server'],
       ['hls', 'HLS', 'For AirPlay and older devices'],
     // HLS needs native support (Safari, iOS); elsewhere it only falls back.
