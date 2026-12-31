@@ -27,12 +27,12 @@ func resetPassword(addr, dataDir, name string, stdin *os.File, stdout, stderr io
 		return 1
 	}
 	if probe(addr) == nil {
-		return fail("lex is running on %s; stop it first", addr)
+		return fail("Lex is running on %s; stop it first", addr)
 	}
 	abs, _ := filepath.Abs(dataDir)
 	// store.Open would create an empty database for a mistyped -data.
 	if _, err := os.Stat(filepath.Join(abs, "lex.db")); err != nil {
-		return fail("no lex database in %s (set -data to lex's data folder)", abs)
+		return fail("no Lex database in %s (set -data to Lex's data folder)", abs)
 	}
 	st, err := store.Open(abs)
 	if err != nil {
@@ -59,7 +59,7 @@ func resetPassword(addr, dataDir, name string, stdin *os.File, stdout, stderr io
 			}
 		}
 		if len(names) == 0 {
-			return fail("no accounts yet; start lex and create the first administrator")
+			return fail("no accounts yet; start Lex and create the first admin")
 		}
 		return fail("no account named %q; accounts: %s", name, strings.Join(names, ", "))
 	}

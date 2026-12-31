@@ -26,59 +26,60 @@ import (
 var serviceScript string
 
 var commandHelp = map[string]string{
-	"version": "Usage: lex version\nPrint the version and build commit.",
-	"doctor":  "Usage: lex doctor [--json]\nCheck media tools, hardware, disk space, database and library access. Use sudo lex doctor for the installed service.",
+	"version": "Usage: lex version\nShow the version and build commit.",
+	"doctor":  "Usage: lex doctor [--json]\nCheck the media tools, hardware, disk space, database and library access.\nUse sudo lex doctor for the installed service.",
 	"setup": `Usage: lex setup [--admin NAME --password-file FILE] [--movies FOLDER] [--shows FOLDER]
                  [--mixed FOLDER] [--set KEY=VALUE] [--lan] [--wait 5m] [--json]
 Set up a running Lex. Use sudo lex setup for the installed service. Only what
 is missing changes, so it's safe to run again. Without flags it changes nothing
-and shows the state and next steps, like lex status --json.
-  --admin NAME          Create the first administrator. An existing one keeps its password
+and shows the current state and next steps, like lex status --json.
+  --admin NAME          Create the first admin. An existing one keeps its password
   --password-file FILE  Read the password (at least 12 characters) from FILE, or - for stdin
   --movies, --shows, --mixed FOLDER   Add an absolute folder path. Repeat for more folders
   --set KEY=VALUE       Change a setting (see lex help config). Repeat for more
-  --lan                 Let other devices connect. HTTP is unencrypted: trusted networks only
+  --lan                 Let other devices connect. HTTP isn't encrypted, so use trusted networks only
   --wait 5m             Wait up to this long for the scan to finish`,
 	"status": `Usage: lex status [--json]
-Show the managed service state and recent messages. With --json, or for a Lex
-that isn't a managed service, show the addresses, libraries, scan and what is
+Show the service's state and recent messages. With --json, or for a Lex
+that isn't an installed service, show the addresses, libraries, scan and what is
 left to do. Exits with 1 if Lex isn't running.`,
 	"library": `Usage: lex library [list]
        lex library add movies|shows|mixed FOLDER... [--name NAME]
        lex library remove NAME
 List, add or remove libraries. Adding a folder to an existing name extends that
-library. Removing one keeps the files but deletes their watch history.`,
+library. Removing a library keeps your files but deletes their watch history.`,
 	"config": `Usage: lex config [KEY | KEY=VALUE...]
 Show all settings, show one, or change some. KEY=@FILE reads the value from a
 file (@- for stdin), which keeps API keys out of the process list. The full list
 hides keys and passwords. Example: lex config serverName=Home tmdbKey=@tmdb.txt`,
 	"scan": "Usage: lex scan [LIBRARY] [--wait 5m]\nLook for new and changed files in one library or all of them.",
 	"api": `Usage: lex api METHOD /api/PATH [JSON | @FILE | -]
-Call the HTTP API as the first administrator and print the answer. The routes and
+Call the HTTP API as the first admin and print the answer. The routes and
 their types are in web/types/api.gen.d.ts in the source. This can change or delete
-anything an administrator can. Example, adding an account from stdin:
+anything an admin can. Example, adding an account from stdin:
   lex api POST /api/admin/users - <<< '{"name":"sam","password":"…"}'`,
-	"logs":    "Usage: lex logs\nShow the last 100 journal entries for lex.service.",
-	"lan":     "Usage: sudo lex lan [--yes]\nCreate the first admin if needed and restart the managed service on all interfaces (trusted networks only).\nWith --yes it doesn't ask, and the admin must exist already (see lex help setup).",
+	"logs":    "Usage: lex logs\nShow the last 100 log entries of the installed service.",
+	"lan":     "Usage: sudo lex lan [--yes]\nLet other devices on your network connect. Creates the first admin if needed, then restarts Lex.\nHTTP isn't encrypted, so use trusted networks only.\nWith --yes it doesn't ask, and the admin must exist already (see lex help setup).",
 	"start":   "Usage: sudo lex start\nStart the installed service.",
-	"stop":    "Usage: sudo lex stop\nStop the installed service, interrupting playback.",
-	"restart": "Usage: sudo lex restart\nRestart the installed service, interrupting playback.",
+	"stop":    "Usage: sudo lex stop\nStop the installed service. This stops playback for everyone.",
+	"restart": "Usage: sudo lex restart\nRestart the installed service. This stops playback for everyone.",
 	"install": `Usage: sudo ./lex install [--port PORT] [--yes]
 Run inside an extracted Linux release bundle. Installs Lex in /opt/lex,
 creates the lex service account, and enables and starts lex.service.
-Choose LAN access during interactive setup or keep Lex on localhost. A reinstall reuses retained data.
---port picks the HTTP port (default 8240). --yes asks nothing: Lex stays on
-localhost until sudo lex setup continues from there.`,
+It asks whether other devices may connect; otherwise only this machine can.
+Reinstalling keeps your existing data.
+--port sets the HTTP port (default 8240). --yes skips the questions: Lex stays on
+localhost, and sudo lex setup continues from there.`,
 	"update": `Usage: lex update --check | sudo lex update [--version X.Y.Z]
-sudo lex update --enable-web | --disable-web controls updates from Settings.
-Check without downloading a bundle, or install a newer stable version.
-Download and verify the latest stable release for this installation.
-An active service restarts, interrupting playback. Back up /var/lib/lex first.
-If startup fails, rollback restores program files only.`,
+       sudo lex update --enable-web | --disable-web
+Install the latest stable release, or the one you name, after verifying it.
+--check only looks for a newer one. --enable-web allows updates from Settings.
+Lex restarts if it's running, which stops playback. Back up /var/lib/lex first.
+If the new version doesn't start, the old program files come back, but not data.`,
 	"uninstall": `Usage: sudo lex uninstall
-Stop and disable lex.service and remove its unit, programs and command link.
-Keeps /var/lib/lex, the lex account and media. Run sudo ./lex install from
-an extracted bundle to reinstall. Only services created by lex install qualify.`,
+Stop Lex and remove its service, programs and the lex command.
+Your media, /var/lib/lex and the lex account stay. To reinstall, run sudo ./lex
+install from an extracted bundle. Works only on services made by lex install.`,
 }
 
 func runCommand(args []string) error {
@@ -104,7 +105,7 @@ func runCommand(args []string) error {
 	action := args[0]
 	help, ok := commandHelp[action]
 	if !ok {
-		return fmt.Errorf("unknown command %q. See lex help", action)
+		return fmt.Errorf("there's no command %q. See lex help", action)
 	}
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 		fmt.Println(help)
@@ -170,7 +171,7 @@ func runCommand(args []string) error {
 	if action == "update" && len(args) == 3 && args[1] == "--version" {
 		requested = "v" + strings.TrimPrefix(args[2], "v")
 		if !validTag(requested) || !newer(requested, "v"+ver.Release()) {
-			return fmt.Errorf("specify a newer stable version, e.g. X.Y.Z")
+			return fmt.Errorf("name a stable version newer than this one, like 1.2.3")
 		}
 	} else if len(args) != 1 {
 		return fmt.Errorf("%s", help)
@@ -283,7 +284,7 @@ func runCommand(args []string) error {
 	confirm, credentials := confirmLAN, adminCredentials
 	if yes {
 		credentials = func() (string, string, error) {
-			return "", "", fixErr("sudo lex setup --admin NAME --password-file FILE --lan", "create the first administrator before allowing network access")
+			return "", "", fixErr("sudo lex setup --admin NAME --password-file FILE --lan", "create the first admin before allowing network access")
 		}
 		confirm = func() error {
 			if action == "install" {
@@ -297,8 +298,8 @@ func runCommand(args []string) error {
 			if err != errLocalOnly {
 				fmt.Fprintln(os.Stderr, "LAN setup skipped:", err)
 			}
-			fmt.Printf("Open http://localhost:%d on the server. To enable home network access later, run sudo lex lan.\n", port)
-			fmt.Println("To add an administrator and media folders from here, see lex help setup.")
+			fmt.Printf("Open http://localhost:%d on the server. To let other devices connect later, run sudo lex lan.\n", port)
+			fmt.Println("To add an admin and media folders from here, see lex help setup.")
 			return nil
 		}
 		return err
@@ -325,7 +326,7 @@ func managedInstall() bool {
 
 func serviceControl(action string) error {
 	if !managedInstall() {
-		return fmt.Errorf("lex %s requires a service created by lex install", action)
+		return fmt.Errorf("lex %s only works on a service made by lex install", action)
 	}
 	var cmd *exec.Cmd
 	switch action {

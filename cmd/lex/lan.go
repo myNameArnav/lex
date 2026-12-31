@@ -20,8 +20,8 @@ func confirmLAN() error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errLocalOnly
 	}
-	fmt.Println("Only enable this on a trusted network behind a firewall.")
-	fmt.Println("Lex will restart on all interfaces. HTTP sends passwords and media unencrypted.")
+	fmt.Println("Only do this on a trusted network behind a firewall. HTTP sends passwords and media unencrypted.")
+	fmt.Println("Lex will restart so that other devices can connect.")
 	fmt.Print("Allow other devices on your home network to connect to Lex? [y/N] ")
 	return readLANChoice(bufio.NewReader(os.Stdin))
 }
@@ -36,7 +36,7 @@ func readLANChoice(in *bufio.Reader) error {
 }
 
 func adminCredentials() (string, string, error) {
-	fmt.Print("First administrator username: ")
+	fmt.Print("Username for the first admin: ")
 	name, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	name = strings.TrimSpace(name)
 	if err != nil || name == "" {
@@ -55,7 +55,7 @@ func prepareLAN(base string, confirm func() error, credentials func() (string, s
 	defer resp.Body.Close()
 	var info struct{ SetupRequired *bool }
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&info) != nil || info.SetupRequired == nil {
-		return errors.New("could not verify Lex setup status")
+		return errors.New("couldn't check whether Lex is set up")
 	}
 	if err := confirm(); err != nil {
 		return err
@@ -79,13 +79,13 @@ func prepareLAN(base string, confirm func() error, credentials func() (string, s
 	if result.StatusCode != 200 {
 		var msg struct{ Error string }
 		_ = json.NewDecoder(result.Body).Decode(&msg)
-		return fmt.Errorf("admin setup failed (%s) %s", result.Status, msg.Error)
+		return fmt.Errorf("couldn't create the admin (%s) %s", result.Status, msg.Error)
 	}
 	return nil
 }
 
 func printLANAddresses(port string) {
-	fmt.Printf("LAN access enabled. Sign in using your server's address on port %s.\n", port)
+	fmt.Printf("Other devices can connect now. Open your server's address on port %s and sign in.\n", port)
 	for _, u := range lanURLs(port) {
 		fmt.Println("  " + u)
 	}

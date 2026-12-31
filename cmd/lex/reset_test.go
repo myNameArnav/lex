@@ -70,7 +70,7 @@ func TestResetPassword(t *testing.T) {
 	}
 
 	empty := t.TempDir()
-	if code, _, msg := run(stopped, empty, "admin", "new-password-456\n"); code != 1 || !strings.Contains(msg, "no lex database") {
+	if code, _, msg := run(stopped, empty, "admin", "new-password-456\n"); code != 1 || !strings.Contains(msg, "no Lex database") {
 		t.Fatalf("missing database: %d %q", code, msg)
 	}
 	if _, err := os.Stat(filepath.Join(empty, "lex.db")); err == nil {
