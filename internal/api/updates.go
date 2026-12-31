@@ -39,7 +39,7 @@ func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	tag, err := u.Latest()
 	if err != nil {
-		writeErr(w, 502, "Could not check GitHub releases. Try again later.")
+		writeErr(w, 502, "Couldn’t check GitHub releases. Try again later.")
 		return
 	}
 	u.mu.Lock()

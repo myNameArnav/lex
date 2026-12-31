@@ -218,7 +218,7 @@ async function homeView() {
   out.append(...[
     section('Continue watching', cont.slice(0, 12), { wide: true }),
     section('Watchlist', (byId.get('watchlist')?.items || []).filter(Boolean).slice(0, 10)),
-    ...home.rows.filter((r) => r.id.startsWith('lib-')).map((r) => section(r.title.replace('Recently Added in ', 'New in '), r.items.filter(Boolean).slice(0, 8))),
+    ...home.rows.filter((r) => r.id.startsWith('lib-')).map((r) => section(r.title.replace('Recently added in ', 'New in '), r.items.filter(Boolean).slice(0, 8))),
   ].filter(Boolean));
   if (out.childElementCount === 2) out.append(emptyState({ level: 'h2', title: 'Nothing here yet', text: 'Add a library in the full app.' }));
   else out.append(h('label', { class: 'pk-setting' },

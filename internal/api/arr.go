@@ -49,7 +49,7 @@ func (s *Server) arrClient(w http.ResponseWriter, r *http.Request) (*arr.Client,
 		return nil, req, false
 	}
 	if req.Key == "" {
-		writeErr(w, 400, "enter the API key (Settings → General → API Key)")
+		writeErr(w, 400, "enter the API key (Settings › General › API Key)")
 		return nil, req, false
 	}
 	return &arr.Client{Base: req.URL, Key: req.Key}, req, true

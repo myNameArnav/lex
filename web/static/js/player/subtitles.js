@@ -53,7 +53,7 @@ export const subtitles = {
     // fonts and karaoke survive; anything else goes through our overlay.
     if (!plain && /^(ass|ssa)$/.test(s.codec) && !s.downloaded && prefs.get('assRender') !== false && await this.setASS(s, token)) return token === this.subToken;
     if (token !== this.subToken) return false;
-    const slow = setTimeout(() => { if (token === this.subToken) toast('Extracting subtitles from the file… they will appear shortly'); }, 1500);
+    const slow = setTimeout(() => { if (token === this.subToken) toast('Reading subtitles from the file. They’ll appear shortly'); }, 1500);
     const install = (text) => {
       const old = this.subBlob;
       this.subBlob = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
@@ -161,7 +161,7 @@ export const subtitles = {
   // copies out. If that fails, the next plan burns them in instead.
   async setPGS(s, token) {
     const url = `/api/files/${this.file.id}/subs/${s.index}.sup?v=${this.file.mtime || 0}`;
-    const slow = setTimeout(() => { if (token === this.subToken) toast('Extracting subtitles from the file… they will appear shortly'); }, 1500);
+    const slow = setTimeout(() => { if (token === this.subToken) toast('Reading subtitles from the file. They’ll appear shortly'); }, 1500);
     try {
       const { data, partial } = await fetchSubBytes(url);
       if (token !== this.subToken || this.closed) return false;
@@ -182,7 +182,7 @@ export const subtitles = {
       console.warn('PGS renderer failed; burning in', e);
       this.destroyPGS();
       this.noPgs = true;
-      toast('Couldn’t draw these subtitles here: burning them in (transcoding)');
+      toast('This browser couldn’t draw these subtitles, so the server will add them to the picture');
       this.replan();
       return false;
     } finally {
@@ -356,7 +356,7 @@ export const subtitles = {
     if (!next) remember(subtitleChoice(null, mode));
     let ok = true;
     if (needBurn || hadBurn) {
-      if (needBurn) toast('Image-based subtitles need to be burned in: transcoding');
+      if (needBurn) toast('These subtitles are images, so the server will add them to the picture');
       await this.replan();
     } else {
       if (draw) this.plan = { ...this.plan, drawSubs: 'pgs', subtitle: idx };

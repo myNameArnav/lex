@@ -127,7 +127,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
 
 ## Libraries
 
-- Movies, TV Shows or Mixed libraries.
+- Movies, TV shows or Mixed libraries.
 - Parses release-style names, `.plexmatch`/`.nfo` ids, local artwork and local
   trailers/extras; labels editions when a title has several versions.
 - Sonarr/Radarr imports and watched folders usually rescan just the affected
@@ -138,7 +138,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   the periodic scan.
 - Admins get a list of unmatched titles and unreadable files.
 - A file ffprobe can't read (damaged or still downloading) says so on its page
-  instead of offering Play, and stays out of Recently Added until it reads.
+  instead of offering Play, and stays out of Recently added until it reads.
 
 ## Metadata
 
@@ -177,7 +177,7 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   resets synced settings everywhere and local settings in this browser.
 
 - Resume, Up next, chapters, seek-bar thumbnails, speed, PiP.
-- Skip Intro / Skip Credits, detected with audio fingerprints. A title counts
+- Skip intro / Skip credits, detected with audio fingerprints. A title counts
   as watched once the credits start. With autoplay on, the web player
   prepares the next episode’s details shortly before credits. It waits
   until the transition to request a playback plan.

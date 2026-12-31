@@ -422,14 +422,14 @@ export async function liveTvSection() {
   draw();
   drawSources();
   drawAvailable();
-  const [srcTitle, srcHelp] = heading('Playlists', 'IPTV playlists (M3U) to pick live channels from, with their guides (XMLTV). Live channels play through the server, which converts video the browser can’t play.');
+  const [srcTitle, srcHelp] = heading('Playlists', 'IPTV playlists (M3U) to add live channels from, and their guides (XMLTV). Live channels play through the server, which converts video the browser can’t play.');
 
-  const [channelsTitle, channelsHelp] = heading('Channels', 'Channel numbers follow this order: type a number to move a channel there. Turning a channel off takes it off the guide; it keeps its number, and it’s listed under the channels that are on. Filter by name to turn many on or off at once. Add a channel for everything, a library or a common genre, or your own to pick titles or filter by library, genre and type. Nothing is on Live TV until you add it.');
+  const [channelsTitle, channelsHelp] = heading('Channels', 'Channels are numbered in this order. Type a number to move a channel there. A channel you turn off leaves the guide but keeps its number, and is listed below the ones that are on. Filter by name to turn many on or off at once. Add an automatic channel for everything, one library or a common genre, or make your own from titles you pick or by library, genre and type. Live TV is empty until you add a channel.');
   // Playlists come before the channels: with a playlist the channel list
   // can run to hundreds of rows.
   return h('div', { class: 'form' },
     h('div', { class: 'form-section' },
-      heading('Live TV', 'Channels that play the library at random, like broadcast TV. Everyone tuned to a channel sees the same program, and each day’s schedule is fixed at midnight. Live TV saves no resume points or watched marks.'),
+      heading('Live TV', 'Channels that play your library at random, like broadcast TV. Everyone on a channel sees the same program, and each day’s schedule is set at midnight. Watching Live TV doesn’t save your place or mark anything watched.'),
       enable),
     h('div', { class: 'form-section' }, srcTitle, srcHelp,
       noSources, guideNote, sources, h('div', null, addSource)),

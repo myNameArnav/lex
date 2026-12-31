@@ -438,7 +438,7 @@ export class Player {
       this.segments = d.segments || [];
       this.files = orderFiles(d.files || []);
       this.file = chosenFile(this.item.id, this.files);
-      if (!this.file) throw new Error('No playable file for this item');
+      if (!this.file) throw new Error('This title has no playable file');
       // Tracks chosen earlier for this show (or movie), else the preferences.
       this.trackKey = trackKey(this.item, !!this.live);
       const tp = this.tracks = trackPrefs(this.trackKey, (k) => prefs.get(k));
@@ -513,7 +513,7 @@ export class Player {
     if (forceHls) {
       mode = 'auto';
       if (!this.nativeHls()) {
-        toast('This browser can’t play HLS natively (Safari and iOS can). Using the normal stream');
+        toast('This browser can’t play HLS (Safari and iOS can). Using the normal stream');
         this.mode = 'auto';
         prefs.set('mode', 'auto');
       }
@@ -813,7 +813,7 @@ export class Player {
     const { codec } = this.plan.clientAudio;
     this.slowAudio.add(codec);
     this.logEvent('fallback', `${this.plan.method} (browser audio) at ${clock(this.video.currentTime)}: this device converts ${codec} at ${this.engine.stats().convert.speed.toFixed(2)}x`);
-    toast('This device converts the audio too slowly. The server will convert it');
+    toast('This device converts the audio too slowly, so the server will do it');
     return this.replan({ mode: this.mode, resume: true });
   }
 
@@ -841,7 +841,7 @@ export class Player {
       this.logEvent('rebuild', `${msg} — restarting the pipeline once`);
       this.failedPlan = this.plan;
       this.bufferRebuilds = 1;
-      toast('Video buffer stalled. Restarting playback');
+      toast('Playback got stuck. Restarting it');
       return this.replan({ mode: this.plan.method });
     }
     if (decode) return this.fallback(msg);
@@ -872,7 +872,7 @@ export class Player {
     // decode); the next method still converts the audio here.
     const serverAudio = () => {
       this.noClientAudio = true;
-      toast('Couldn’t convert the audio in this browser. The server will convert it');
+      toast('This browser couldn’t convert the audio, so the server will do it');
       return this.replan({ mode: this.mode, resume: true });
     };
     const clientAudio = this.plan.clientAudio && !this.noClientAudio;
@@ -885,14 +885,14 @@ export class Player {
     // method. A video the browser can't decode still goes to transcode.
     if (this.plan.clientRemux && !this.noClientRemux && remuxFault(reason, this.video.error)) {
       this.noClientRemux = true;
-      toast('Couldn’t remux this file in the browser. The server will remux it');
+      toast('This browser couldn’t repackage the file, so the server will do it');
       return this.replan({ mode: this.mode, resume: true });
     }
     // A hardware-encoded transcode the browser can't parse: retry once with
     // the server's software encoder before giving up.
     if (idx === 2 && /hardware/.test(this.plan.videoOut || '') && !this.swEncode) {
       this.swEncode = true;
-      toast('Hardware transcode failed in this browser. Retrying with the software encoder');
+      toast('This browser couldn’t play the hardware-encoded video. Trying the software encoder');
       await this.replan({ mode: 'transcode', resume: true });
       return;
     }
@@ -1156,7 +1156,7 @@ export class Player {
       this.pipBtn.setAttribute('aria-pressed', String(on));
     }
     this.pipMsg?.remove();
-    this.pipMsg = on ? h('div', { class: 'p-pipmsg' }, 'Playing in picture-in-picture') : null;
+    this.pipMsg = on ? h('div', { class: 'p-pipmsg' }, 'Playing in picture in picture') : null;
     if (on) this.center.appendChild(this.pipMsg);
   }
 
@@ -1282,7 +1282,7 @@ export class Player {
   // UI tick refreshes it too.
   renderEnds() {
     const d = this.duration(), left = d - (this.dragT ?? this.curTime());
-    const txt = isFinite(d) && d && left > 0 && !this.video.ended ? `Ends at: ${END_FMT.format(Date.now() + (left / (this.video.playbackRate || 1)) * 1000)}` : '';
+    const txt = isFinite(d) && d && left > 0 && !this.video.ended ? `Ends at ${END_FMT.format(Date.now() + (left / (this.video.playbackRate || 1)) * 1000)}` : '';
     if (this.endsEl.textContent !== txt) this.endsEl.textContent = txt;
   }
 

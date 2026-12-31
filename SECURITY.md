@@ -11,7 +11,7 @@ every library; an admin can limit a regular user to some libraries.
   default, including libraries added later) or only those ticked. Admins always
   see every library.
 - The server enforces it: library lists, home rows, browsing, genres, search,
-  Continue Watching/Next Up, item details, images, watched/favorite marks, play
+  Continue watching/Next up, item details, images, watched/favorite marks, play
   plans, direct/remuxed/HLS streams, subtitles, fonts, trickplay and subtitle
   search all leave out, or answer 404 for, items and files in other libraries,
   the same as for ids that don't exist.

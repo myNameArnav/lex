@@ -57,7 +57,7 @@ will play in your browser, and why:
 ## Features
 
 - Movies and TV libraries, with metadata from TMDB, TVmaze or Radarr
-- Skip Intro / Skip Credits, chapters, seek thumbnails, stats for nerds
+- Skip intro / Skip credits, chapters, seek thumbnails, stats for nerds
 - Find a line: search the subtitles and jump to that moment
 - Phone view: hand a title to mpv or VLC
 - Styled ASS/SSA and PGS subtitles, plus OpenSubtitles downloads

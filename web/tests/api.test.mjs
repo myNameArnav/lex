@@ -16,7 +16,7 @@ async function loadAPI(respond, storage = {}) {
   const module = new vm.SourceTextModule(source, { context });
   await module.link(() => { throw new Error('api.js has no imports'); });
   await module.evaluate();
-  return { api: module.namespace.api, clearPreviousLibrary: module.namespace.clearPreviousLibrary, events };
+  return { api: module.namespace.api, errorText: module.namespace.errorText, clearPreviousLibrary: module.namespace.clearPreviousLibrary, events };
 }
 
 const reply = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
@@ -29,8 +29,16 @@ test('an expired session is reported once, in plain words', async () => {
 
 test('a failed sign-in is not a session expiry', async () => {
   const { api, events } = await loadAPI(() => reply(401, { error: 'invalid username or password' }));
-  await assert.rejects(api('/api/auth/login', { method: 'POST', body: {} }), (e) => e.message === 'invalid username or password');
+  await assert.rejects(api('/api/auth/login', { method: 'POST', body: {} }), (e) => e.message === 'Wrong username or password');
   assert.deepEqual(events, []);
+});
+
+test('server errors read as sentences, and names keep their case', async () => {
+  const { errorText } = await loadAPI(() => reply(200, {}));
+  assert.equal(errorText('bad id'), 'Lex couldn’t read that request. Reload the page and try again');
+  assert.equal(errorText("you can't delete yourself"), "You can't delete yourself");
+  for (const same of ['fileId required', 'ffmpeg could not start; see admin logs', '"/media" is listed twice', 'Playback stopped', '']) assert.equal(errorText(same), same);
+  assert.equal(errorText(undefined), '');
 });
 
 test('network failures have status 0', async () => {

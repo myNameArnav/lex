@@ -25,7 +25,7 @@ const userAgent = "Lex v1.0"
 // ErrQuota means the account's daily download allowance is used up.
 var ErrQuota = errors.New("today's OpenSubtitles download allowance has run out; it renews within 24 hours")
 
-var ErrNoKey = errors.New("add an OpenSubtitles API key in Settings → Metadata to search for subtitles")
+var ErrNoKey = errors.New("add an OpenSubtitles API key in Settings › Metadata to search for subtitles")
 
 // Client talks to the OpenSubtitles API. It's safe for concurrent use as
 // long as Key, User and Pass aren't changed after the first request: make a

@@ -86,7 +86,7 @@ const commonTiles = (cs, { dropPct, dropLvl }) => [
   { k: 'Stalls', v: String(cs.bufferEvents), sub: `${cs.bufferSeconds.toFixed(1)}s total`, lvl: stallsLvl(cs) },
   { k: 'Dropped', v: `${dropPct.toFixed(dropPct && dropPct < 1 ? 2 : 0)}%`, sub: plural(cs.droppedFrames, 'frame'), lvl: dropLvl },
 ];
-const dropIssue = ({ dropPct, dropLvl }) => ({ lvl: dropLvl, text: `This device drops ${dropPct.toFixed(1)}% of frames: it is struggling to decode or draw the video.` });
+const dropIssue = ({ dropPct, dropLvl }) => ({ lvl: dropLvl, text: `This device drops ${dropPct.toFixed(1)}% of frames because it can’t decode or draw the video fast enough.` });
 
 export const stats = {
   toggleStats() {
@@ -493,7 +493,7 @@ export const stats = {
 
   async copyStats() {
     const m = this.statsModel(this.clientStats());
-    const lines = [`lex playback stats · ${[...this.titleEl.children].map((c) => c.textContent).join(' · ')} · ${new Date().toISOString()}`, m.summary];
+    const lines = [`Lex playback stats · ${[...this.titleEl.children].map((c) => c.textContent).join(' · ')} · ${new Date().toISOString()}`, m.summary];
     for (const s of m.sections) {
       lines.push('', `[${s.title}]`);
       if (s.title === 'Startup') lines.push(s.sum);
