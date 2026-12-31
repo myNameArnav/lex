@@ -41,6 +41,10 @@ every library; an admin can limit a regular user to some libraries.
   keeps only a SHA-256 hash of each session token, so a copy of it or of a
   backup can't be used to take over a session (tokens saved by older versions
   are hashed on the first start after upgrading, without signing anyone out).
+- `lex setup`, `library`, `config`, `scan` and `api` act as the first
+  administrator without a password. They need write access to the database, which
+  already means full control, add a session to it directly, and sign that session
+  out when they finish. The server offers no extra way in.
 - The scan webhook accepts POST with its separate `token` query parameter.
   Treat its URL as a secret and redact query strings in reverse-proxy logs.
 - Only use trusted media and metadata sidecars. Keep the OS and FFmpeg patched.

@@ -30,7 +30,7 @@ func TestInstallPort(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var output bytes.Buffer
 			calls := 0
-			port, err := installPort(tc.input, &output, func(network, addr string) (net.Listener, error) {
+			port, err := installPort(tc.input, &output, defaultInstallPort, func(network, addr string) (net.Listener, error) {
 				calls++
 				if calls <= tc.busy {
 					return nil, &net.OpError{Op: "listen", Err: unix.EADDRINUSE}
@@ -45,7 +45,7 @@ func TestInstallPort(t *testing.T) {
 			}
 		})
 	}
-	_, err := installPort(nil, io.Discard, func(string, string) (net.Listener, error) { return nil, os.ErrPermission })
+	_, err := installPort(nil, io.Discard, defaultInstallPort, func(string, string) (net.Listener, error) { return nil, os.ErrPermission })
 	if !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("unexpected error: %v", err)
 	}

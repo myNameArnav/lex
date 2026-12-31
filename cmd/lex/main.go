@@ -65,12 +65,20 @@ func main() {
 
 Run lex without arguments to start the server on localhost:8420.
 
+Commands for a running Lex, safe to repeat and with --json for scripts:
+  setup       Create the administrator, add media folders, allow LAN access
+  status      Show addresses, libraries, scans and what's left to do
+  library     List, add or remove libraries
+  config      Show or change settings
+  scan        Look for new and changed files
+  api         Call any route of the HTTP API
+
 Commands for Linux release bundles:
   install     Set up and start a systemd service
   lan         Set up access from a trusted home network
   update      Install a newer release or use --check to check without installing
   uninstall   Remove the service and programs, keeping your data
-  start, stop, restart, status, logs   Manage the installed service
+  start, stop, restart, logs   Manage the installed service
   doctor      Check media tools, data and library access
   version     Print the version and build commit
   help        Show this help or use "lex help <command>" for details
@@ -94,8 +102,7 @@ Server and maintenance flags:`)
 			os.Exit(2)
 		}
 		if err := runCommand(flag.Args()); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			os.Exit(exitCode(err, os.Stderr))
 		}
 		return
 	}
@@ -470,15 +477,12 @@ func health(addr string) int {
 
 // probe checks that a Lex server answers on addr.
 func probe(addr string) error {
-	host, port, err := net.SplitHostPort(addr)
+	base, err := localBase(addr)
 	if err != nil {
 		return err
 	}
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		host = "127.0.0.1"
-	}
 	c := http.Client{Timeout: 5 * time.Second}
-	resp, err := c.Get("http://" + net.JoinHostPort(host, port) + "/api/public/info")
+	resp, err := c.Get(base + "/api/public/info")
 	if err != nil {
 		return err
 	}

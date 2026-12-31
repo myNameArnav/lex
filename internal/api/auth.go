@@ -353,6 +353,8 @@ func clientName(ua string) string {
 		browser = "Chrome"
 	case strings.Contains(ua, "Safari/"):
 		browser = "Safari"
+	case strings.HasPrefix(ua, "lex-cli/"):
+		browser = "Lex command line"
 	case strings.Contains(ua, "curl/"):
 		browser = "curl"
 	case strings.Contains(ua, "mpv"):

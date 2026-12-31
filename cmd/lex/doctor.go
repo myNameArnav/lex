@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -13,14 +14,54 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"lex/internal/pathaccess"
 	"lex/internal/stream"
 )
 
+// checkup collects what lex doctor finds. People get the good news as it
+// comes and the problems at the end; --json gets a list of both.
+type checkup struct {
+	out     io.Writer // nil with --json
+	managed bool
+	Checks  []check `json:"checks"`
+}
+
+type check struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+	Fix    string `json:"fix,omitempty"`
+}
+
+func (c *checkup) good(name, format string, a ...any) {
+	line := fmt.Sprintf(format, a...)
+	c.Checks = append(c.Checks, check{Name: name, OK: true, Detail: line})
+	if c.out != nil {
+		fmt.Fprintln(c.out, line)
+	}
+}
+
+func (c *checkup) bad(name, fix, format string, a ...any) {
+	c.Checks = append(c.Checks, check{Name: name, Detail: fmt.Sprintf(format, a...), Fix: fix})
+}
+
+// err joins the problems, or is nil without any.
+func (c *checkup) err() error {
+	var issues []error
+	for _, ch := range c.Checks {
+		if !ch.OK {
+			issues = append(issues, &cliError{msg: ch.Detail, fix: ch.Fix})
+		}
+	}
+	return errors.Join(issues...)
+}
+
 // Use the same access rights as playback. A root check would mask permissions.
-func doctor() error {
+func doctor(asJSON bool) error {
 	dir := env("LEX_DATA", "./data")
-	if managedInstall() {
-		dir = "/var/lib/lex"
+	managed := managedInstall()
+	if managed {
+		dir = managedData
 		account, err := user.Lookup("lex")
 		if err != nil {
 			return err
@@ -29,106 +70,119 @@ func doctor() error {
 			return errors.New("unexpected root service account")
 		}
 		if os.Geteuid() == 0 {
-			cmd := exec.Command("/usr/sbin/runuser", "-u", "lex", "--", "/opt/lex/current/lex", "doctor")
+			args := []string{"-u", "lex", "--", "/opt/lex/current/lex", "doctor"}
+			if asJSON {
+				args = append(args, "--json")
+			}
+			cmd := exec.Command("/usr/sbin/runuser", args...)
 			cmd.Dir = "/"
 			cmd.Env = []string{"PATH=/usr/bin:/bin"}
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-			return cmd.Run()
+			err := cmd.Run()
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				return &cliError{msg: err.Error(), printed: true} // it said why
+			}
+			return err
 		}
 		if account.Uid != fmt.Sprint(os.Geteuid()) {
 			return errors.New("run sudo lex doctor to check access as the lex service user")
 		}
 	}
-	fmt.Printf("Lex %s (uid %d)\n", version, os.Geteuid())
+	c := &checkup{managed: managed, Checks: []check{}}
+	if !asJSON {
+		c.out = os.Stdout
+	}
+	c.good("version", "Lex %s (uid %d)", version, os.Geteuid())
 	ffmpeg := env("LEX_FFMPEG", mediaTool("ffmpeg"))
 	ffprobe := env("LEX_FFPROBE", mediaTool("ffprobe"))
 	info := stream.DetectFFmpeg(ffmpeg, ffprobe)
-	var issues []error
 	if info.Version == "" {
-		issues = append(issues, fmt.Errorf("cannot run FFmpeg at %q", ffmpeg))
+		c.bad("ffmpeg", "", "cannot run FFmpeg at %q", ffmpeg)
 	} else {
-		fmt.Printf("FFmpeg %s (%s), H.264 encoders %v\n", info.Version, ffmpeg, info.Encoders)
-		fmt.Printf("Pi HEVC decoding available %t, V4L2 encoding available %t\n", info.HEVCHWDecode, info.V4L2Device)
+		c.good("ffmpeg", "FFmpeg %s (%s), H.264 encoders %v", info.Version, ffmpeg, info.Encoders)
+		c.good("hardware", "Pi HEVC decoding available %t, V4L2 encoding available %t", info.HEVCHWDecode, info.V4L2Device)
 		if info.HEVCHWDecodeIssue != "" {
-			fmt.Println(info.HEVCHWDecodeIssue)
+			c.good("hardware", "%s", info.HEVCHWDecodeIssue)
 		}
 	}
 	if err := exec.Command(ffprobe, "-version").Run(); err != nil {
-		issues = append(issues, fmt.Errorf("FFprobe: %w", err))
+		c.bad("ffprobe", "", "FFprobe: %v", err)
 	} else {
-		fmt.Println("FFprobe OK", ffprobe)
+		c.good("ffprobe", "FFprobe OK %s", ffprobe)
 	}
-	if err := checkData(dir); err != nil {
-		issues = append(issues, err)
+	c.data(dir)
+	err := c.err()
+	if asJSON {
+		printJSON(os.Stdout, map[string]any{"ok": err == nil, "checks": c.Checks})
+		if err != nil {
+			return &cliError{msg: err.Error(), printed: true}
+		}
 	}
-	return errors.Join(issues...)
+	return err
 }
 
-func checkData(dir string) error {
+func (c *checkup) data(dir string) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return err
+		c.bad("data", "", "%v", err)
+		return
 	}
 	var fs unix.Statfs_t
 	if err := unix.Statfs(abs, &fs); err != nil {
-		return fmt.Errorf("data directory %q: %w", abs, err)
+		c.bad("data", "", "data directory %q: %v", abs, err)
+		return
 	}
-	fmt.Printf("Data %q, %.2f GiB available\n", abs, float64(fs.Bavail)*float64(fs.Bsize)/(1<<30))
-	var issues []error
+	c.good("data", "Data %q, %.2f GiB available", abs, float64(fs.Bavail)*float64(fs.Bsize)/(1<<30))
 	if fs.Bavail == 0 {
-		issues = append(issues, errors.New("data disk full"))
+		c.bad("data", "", "data disk full")
 	}
 	if err := unix.Access(abs, unix.R_OK|unix.W_OK|unix.X_OK); err != nil {
-		issues = append(issues, fmt.Errorf("data directory access: %w", err))
+		c.bad("data", "", "data directory access: %v", err)
 	}
 	path := filepath.Join(abs, "lex.db")
 	if err := unix.Access(path, unix.R_OK|unix.W_OK); err != nil {
-		issues = append(issues, fmt.Errorf("database access %q: %w", path, err))
+		c.bad("database", "", "database access %q: %v", path, err)
 	}
 	// Never call store.Open here. It creates files and performs migrations.
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
 	if err != nil {
-		return errors.Join(append(issues, err)...)
+		c.bad("database", "", "%v", err)
+		return
 	}
 	defer db.Close()
 	rows, err := db.Query("SELECT paths FROM libraries")
 	if err != nil {
-		return errors.Join(append(issues, fmt.Errorf("read library database: %w", err))...)
+		c.bad("database", "", "read library database: %v", err)
+		return
 	}
 	defer rows.Close()
-	fmt.Println("Database readable")
+	c.good("database", "Database readable")
 	count := 0
 	for rows.Next() {
 		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
 		var paths []string
+		if err := rows.Scan(&raw); err != nil {
+			c.bad("database", "", "%v", err)
+			return
+		}
 		if err := json.Unmarshal([]byte(raw), &paths); err != nil {
-			return fmt.Errorf("invalid library paths: %w", err)
+			c.bad("database", "", "invalid library paths: %v", err)
+			return
 		}
 		for _, path := range paths {
 			count++
-			if err := checkLibrary(path); err != nil {
-				issues = append(issues, fmt.Errorf("library %q: %w", path, err))
+			if r := pathaccess.Check(path); r.Problem != "" {
+				c.bad("library", accessFix(r, c.managed), "library %q: %s", path, r.Message)
 			} else {
-				fmt.Printf("Library accessible %q\n", path)
+				c.good("library", "Library accessible %q", path)
 			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		c.bad("database", "", "%v", err)
+	}
 	if count == 0 {
-		fmt.Println("No library folders configured")
+		c.good("library", "No library folders configured")
 	}
-	return errors.Join(append(issues, rows.Err())...)
-}
-
-func checkLibrary(path string) error {
-	st, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !st.IsDir() {
-		return errors.New("expected a directory")
-	}
-	return unix.Access(path, unix.R_OK|unix.X_OK)
 }

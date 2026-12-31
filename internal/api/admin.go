@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"lex/internal/pathaccess"
 	"lex/internal/quiet"
 	"lex/internal/store"
 	"lex/internal/stream"
@@ -542,6 +543,13 @@ func (s *Server) browseFS(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(dirs)
 	parent := filepath.Dir(p)
 	writeJSON(w, map[string]any{"path": p, "parent": parent, "dirs": dirs})
+}
+
+// checkFS says whether Lex can read a folder and, if not, what stops it. The
+// answer comes from the server because only it sees what playback will: its
+// user, its mounts and its systemd sandbox.
+func (s *Server) checkFS(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, pathaccess.Check(r.URL.Query().Get("path")))
 }
 
 // fsErr words a folder-browser failure for people rather than as a Go error.

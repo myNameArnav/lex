@@ -16,25 +16,39 @@ bundle_target() {
 
 check_existing_install() {
     if [[ -f $1/managed && -x $1/current/lex ]]; then
-        echo "Lex is already installed. Run 'lex update --check' to check for updates." >&2
+        echo "Lex is already installed. Run 'lex update --check' to check for updates or 'sudo lex setup' to configure it." >&2
         return 1
     fi
 }
 
 install_lex() (
     local requested="" channel=latest/download tool
-    case "${1-}" in
-        --help|-h) echo "Usage: bash install.sh [--version X.Y.Z]"; exit 0 ;;
-        --version)
-            if (( $# != 2 )) || [[ ! $2 =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                echo "Give a version number, like --version 1.2.3" >&2
-                exit 1
-            fi
-            requested=v${2#v}
-            channel=download/$requested
-            ;;
-        *) if (( $# )); then echo "Usage: bash install.sh [--version X.Y.Z]" >&2; exit 1; fi ;;
-    esac
+    local usage="Usage: bash install.sh [--version X.Y.Z] [--port PORT] [--yes]"
+    # Passed on to lex install.
+    local -a options=()
+    while (( $# )); do
+        case "$1" in
+            --help|-h) echo "$usage"; exit 0 ;;
+            --version)
+                if [[ ! ${2-} =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                    echo "Give a version number, like --version 1.2.3" >&2
+                    exit 1
+                fi
+                requested=v${2#v}
+                channel=download/$requested
+                shift ;;
+            --port)
+                if [[ ! ${2-} =~ ^[1-9][0-9]{3,4}$ ]] || (( $2 < 1024 || $2 > 65535 )); then
+                    echo "Give a port from 1024 to 65535, like --port 8240" >&2
+                    exit 1
+                fi
+                options+=(--port "$2")
+                shift ;;
+            --yes) options+=(--yes) ;;
+            *) echo "$usage" >&2; exit 1 ;;
+        esac
+        shift
+    done
     check_existing_install /opt/lex
     if (( EUID != 0 )) && ! command -v sudo >/dev/null; then
         echo "Lex needs sudo to install. Install sudo first, then run this again." >&2
@@ -83,7 +97,7 @@ KEY
     echo "Installing Lex…"
     # With curl | bash, stdin belongs to the script. Give only the verified
     # installer the terminal, and never consume script bytes as answers.
-    local -a installer=(./lex/lex install)
+    local -a installer=(./lex/lex install ${options[@]+"${options[@]}"})
     if (( EUID != 0 )); then installer=(sudo "${installer[@]}"); fi
     if [[ -t 1 ]] && { exec 3</dev/tty; } 2>/dev/null; then
         "${installer[@]}" <&3 3<&-

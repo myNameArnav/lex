@@ -93,6 +93,11 @@ func TestDownloadUpdate(t *testing.T) {
 }
 
 func TestDoctorData(t *testing.T) {
+	checkData := func(dir string) error {
+		c := &checkup{}
+		c.data(dir)
+		return c.err()
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lex.db")
 	if checkData(dir) == nil {
@@ -118,7 +123,7 @@ func TestDoctorData(t *testing.T) {
 	if _, err = db.Exec("UPDATE libraries SET paths=?", fmt.Sprintf("[%q]", path)); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkData(dir); err == nil || !strings.Contains(err.Error(), "expected a directory") {
+	if err := checkData(dir); err == nil || !strings.Contains(err.Error(), "is a file, not a folder") {
 		t.Fatalf("file accepted as library: %v", err)
 	}
 }

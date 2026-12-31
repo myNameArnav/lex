@@ -41,7 +41,7 @@ for target in "$@"; do
         if /opt/lex/lex start; then exit 1; fi
         /opt/lex/lex help | grep -q uninstall
         /opt/lex/lex --help 2>&1 | grep -q -- -healthcheck
-        for command in install update uninstall start stop restart status doctor logs version; do
+        for command in setup library config scan api lan install update uninstall start stop restart status doctor logs version; do
             /opt/lex/lex help "$command" > topic
             /opt/lex/lex "$command" --help > direct
             test "$(cat topic)" = "$(cat direct)"
