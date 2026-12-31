@@ -137,7 +137,7 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     override fun setWatchlist(item: Item, on: Boolean) = change(if (on) "Added to your watchlist" else "Removed from your watchlist", { setWatchlist(item, on) }, { setWatchlist(item, !on) })
     override fun setFavorite(item: Item, on: Boolean) = change(if (on) "Added to your favorites" else "Removed from your favorites", { setFavorite(item, on) }, { setFavorite(item, !on) })
     // The place in it is gone for good, so there is no Undo.
-    override fun forgetProgress(item: Item) = change("Removed from Continue Watching", { forgetProgress(item) }, null)
+    override fun forgetProgress(item: Item) = change("Removed from Continue watching", { forgetProgress(item) }, null)
 
     private fun change(done: String, act: suspend io.github.mynamearnav.lex.data.LexRepository.() -> Unit, undo: (suspend io.github.mynamearnav.lex.data.LexRepository.() -> Unit)?) {
         // Outlives the page, and even the app's window.

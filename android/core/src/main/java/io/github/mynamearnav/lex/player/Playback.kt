@@ -149,7 +149,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         }
         // Its name can be on screen while Lex works out how to send it, which can take a while.
         item = detail.item
-        val file = detail.pick(fileId) ?: return fail("Nothing to play", "Lex has no video for this title that it can read.", false)
+        val file = detail.pick(fileId) ?: return fail("Nothing to play", "Lex has no readable video for this title.", false)
         val length = file.duration.takeIf { it > 0 } ?: detail.item.duration
         val start = (from ?: if (extra == null) detail.item.position else 0.0).let { if (length > 0 && it > length - 3) 0.0 else it }
         wishes = host.choices.wishes(detail.item)
@@ -391,7 +391,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
                 val wanted = wantedAudio
                 n.plan = planner.plan(n, here, wanted, wantedSub, quality)
                 load(here)
-                if (wantedAudio != wanted) notice = "Lex can’t play that sound here."
+                if (wantedAudio != wanted) notice = "Lex can’t play that audio track here."
                 lost = null
             }
             changing = false
@@ -474,7 +474,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         ticking?.cancel()
         exo.stop()
         exo.clearMediaItems()
-        fail("Playback was stopped", "Someone stopped it from the Lex dashboard.", false)
+        fail("Playback was stopped", "An admin stopped it from the Lex dashboard.", false)
     }
 
     private fun fail(title: String, text: String, again: Boolean = true) {
@@ -549,8 +549,8 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
             Trouble.Busy -> { stage = Stage.Starting; replan() }
             Trouble.Expired, Trouble.Forbidden, Trouble.Missing ->
                 if (renewable()) replan(fresh = true)
-                else if (trouble == Trouble.Forbidden) fail("Lex won’t send this", "It allows only so much to be sent outside its own network. Try a lower quality.")
-                else if (trouble == Trouble.Missing) fail("Can’t find the film", "Its file is gone, or the drive it is on isn’t connected.")
+                else if (trouble == Trouble.Forbidden) fail("Too large to stream away from home", "This file is over the server’s limit. Try a lower quality.")
+                else if (trouble == Trouble.Missing) fail("Can’t find the video", "Its file is gone, or the drive it’s on isn’t connected.")
                 else another(false)
             Trouble.Away -> if (stuck()) another(false) else reconnect()
             Trouble.Unplayable -> another(error.errorCode in 3000..4999)
@@ -560,7 +560,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
     private fun another(format: Boolean) {
         val n = now ?: return
         if (planner.another(n.plan)) replan()
-        else fail("Can’t play this", if (format) "This ${host.device} can’t play the file, and Lex couldn’t convert it." else "Something went wrong on the way.")
+        else fail("Can’t play this", if (format) "This ${host.device} can’t play the file, and Lex couldn’t convert it." else "Something went wrong while loading the video.")
     }
 
     // From the player

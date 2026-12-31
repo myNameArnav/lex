@@ -137,9 +137,9 @@ fun Interruptions(playback: Playback, item: Item?, prefs: Preferences, onClose: 
             if (stage.again) MainButton("Try again", playback::again)
             SecondButton("Close", onClose)
         }
-        playback.offline -> Notice("Can’t reach your Lex server", "This goes on by itself once it’s back.", modifier, R.drawable.ic_wifi_off) { SecondButton("Close", onClose) }
+        playback.offline -> Notice("Can’t reach your Lex server", "Playback continues once it’s back.", modifier, R.drawable.ic_wifi_off) { SecondButton("Close", onClose) }
         stage is Stage.Queued -> Notice(
-            "Waiting for Lex", "It has to convert this for your phone, and is busy with ${if (stage.limit == 1) "another video" else "${stage.limit} others"}. This starts by itself.", modifier, R.drawable.ic_clock,
+            "Waiting for Lex", "Lex needs to convert this for your phone, but it’s busy with ${if (stage.limit == 1) "another video" else "${stage.limit} others"}. Yours starts as soon as there’s room.", modifier, R.drawable.ic_clock,
         ) { SecondButton("Close", onClose) }
         stage == Stage.Ended -> {
             val next = playback.now?.next

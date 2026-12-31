@@ -303,7 +303,7 @@ class MainActivity : Activity() {
         }
         if (!i.isShow) {
             add(if (i.watched) "Mark as not watched" else "Mark as watched", Icons.drawable.ic_circle_check) { change(if (i.watched) "Marked as not watched" else "Marked as watched") { setPlayed(i, !i.watched) } }
-            if (i.position > 0) add("Remove from Continue Watching", Icons.drawable.ic_x) { change { forgetProgress(i) } }
+            if (i.position > 0) add("Remove from Continue watching", Icons.drawable.ic_x) { change { forgetProgress(i) } }
         }
         col.setPadding(dp(12), dp(12), dp(12), dp(12))
         over(400, col, (0 until col.childCount).map(col::getChildAt).first { it.isFocusable })
@@ -403,7 +403,7 @@ class MainActivity : Activity() {
             fun next() {
                 if (looking?.isActive == true) return
                 val typed = at.text.trim().toString()
-                if (typed.isEmpty() || typed.endsWith(".")) return no("The rest of the address is missing.")
+                if (typed.isEmpty() || typed.endsWith(".")) return no("The address isn’t complete.")
                 wrong.visibility = View.GONE
                 go.text = "Connecting…"
                 looking = scope.launch {
@@ -508,7 +508,7 @@ class MainActivity : Activity() {
                 shelves.list.addView(column(title(row.title, 20f).apply { setPadding(dp(SIDE), dp(12), dp(SIDE), 0) }, grid), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             }
             if (!top(s)) return
-            if (Lex.first("tip")) Toast.makeText(this, "Tip: hold OK on a poster for more choices.", Toast.LENGTH_LONG).show()
+            if (Lex.first("tip")) Toast.makeText(this, "Tip: hold OK on a poster for more options.", Toast.LENGTH_LONG).show()
             if (shelf >= 0) {
                 val grid = rows[shelfId] ?: rows.values.elementAt(minOf(shelf, rows.size - 1))
                 grid.selectedPosition = maxOf(0, (grid.adapter as Cards).items.indexOfFirst { it.id == card })
@@ -531,7 +531,7 @@ class MainActivity : Activity() {
         val at = ServerAddress.short(Lex.base)
         val words = body("Connected to $at")
         say("Account", words, button("Close") { onBackPressed() }, button("Sign out", Icons.drawable.ic_log_out) { leave(false) })
-        Lex.ask({ me() }, {}) { words.text = "Signed in as ${it.user.name}\n${it.serverName.ifEmpty { "Lex" }} ${it.version.substringBefore(" (")} at $at\n\nTip: hold OK on a poster for more choices." }
+        Lex.ask({ me() }, {}) { words.text = "Signed in as ${it.user.name}\n${it.serverName.ifEmpty { "Lex" }} ${it.version.substringBefore(" (")} at $at\n\nTip: hold OK on a poster for more options." }
     }
 
     // A library
@@ -654,9 +654,9 @@ class MainActivity : Activity() {
             fun tell(text: String) { clear(); shelves.list.addView(body(text).apply { setPadding(dp(SIDE), dp(32), dp(SIDE), 0) }) }
             if (q.isEmpty()) {
                 tell(if (speak != null) "Press OK and say what you want to watch, or go right to type." else "Type part of a title. Results appear as you type.")
-                if (Lex.searches.isNotEmpty()) shelves.list.addView(title("Searched before", 20f).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), 0) })
+                if (Lex.searches.isNotEmpty()) shelves.list.addView(title("Recent searches", 20f).apply { setPadding(dp(SIDE), dp(24), dp(SIDE), 0) })
                 for (old in Lex.searches) shelves.list.addView(button(old) { box.setText(old); box.setSelection(old.length); found() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(12), dp(SIDE), 0) })
-                if (Lex.searches.isNotEmpty()) shelves.list.addView(button("Clear these") { Lex.graph.settings.forgetSearches(); look(false) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(24), dp(SIDE), 0) })
+                if (Lex.searches.isNotEmpty()) shelves.list.addView(button("Clear all") { Lex.graph.settings.forgetSearches(); look(false) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(SIDE), dp(24), dp(SIDE), 0) })
                 return
             }
             Lex.ask({ search(q) }, { if (t == turn && !(again && rows.isNotEmpty())) tell(it) }) { r ->
@@ -820,7 +820,7 @@ class MainActivity : Activity() {
             add("seen", button(if (seen) "Watched" else "Mark as watched", if (seen) Icons.drawable.ic_check else Icons.drawable.ic_circle_check) {
                 val mark = { change { setPlayed(item, !seen) } }
                 if (children.isEmpty()) mark()
-                else ask(if (seen) "Mark all of it as not watched?" else "Mark all of it as watched?", "This changes every episode of ${item.title}${if (seen) "" else ", ${children.sumOf { c -> c.unplayedCount }} in all"}.", if (seen) "Mark as not watched" else "Mark as watched") { mark() }
+                else ask(if (seen) "Mark the whole show as not watched?" else "Mark the whole show as watched?", "This changes every episode of ${item.title}${if (seen) "" else ", ${children.sumOf { c -> c.unplayedCount }} in all"}.", if (seen) "Mark as not watched" else "Mark as watched") { mark() }
             })
             if (!item.isEpisode) {
                 val listed = item.userData?.watchlist == true

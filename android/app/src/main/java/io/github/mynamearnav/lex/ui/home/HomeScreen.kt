@@ -94,7 +94,7 @@ fun HomeScreen() {
 
 @Composable
 private fun NothingYet(home: Home) = when {
-    home.libraries.isEmpty() -> Message(Icons.drawable.ic_library, "No libraries yet", "Whoever runs this Lex server can add one, or let you see one, in Lex on the web.")
+    home.libraries.isEmpty() -> Message(Icons.drawable.ic_library, "No libraries yet", "An admin of this server can add a library, or give you access to one, in Lex on the web.")
     home.libraries.any { it.lastScan == 0L } -> Message(Icons.drawable.ic_library, "Looking through your library", "Titles show up here as Lex finds them.")
     else -> Message(Icons.drawable.ic_library, "Nothing to watch yet", "Movies and shows show up here once they’re in your library’s folders.")
 }

@@ -129,7 +129,7 @@ fun WelcomeStep(onServer: (Server) -> Unit, onAddress: () -> Unit) {
 
 @Composable
 private fun Allow(onAllow: () -> Unit) = Column(Modifier.padding(horizontal = StepSide)) {
-    Text("To find it by itself, Lex needs access to your home network.", Modifier.padding(top = 8.dp, bottom = 16.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("To find your server, Lex needs access to your home network.", Modifier.padding(top = 8.dp, bottom = 16.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SecondButton("Look for servers", onAllow)
 }
 
@@ -140,8 +140,8 @@ private fun LookingLine(nearby: Nearby, onAgain: () -> Unit) = Row(Modifier.fill
         when {
             nearby.looking && !nearby.offline -> "Looking on your network"
             nearby.offline && nearby.servers.isNotEmpty() -> "Where you signed in last"
-            nearby.offline -> "No Wi-Fi to look on. Away from home, enter your server’s address."
-            nearby.servers.isEmpty() -> "None found on your network"
+            nearby.offline -> "You’re not on Wi-Fi. If you’re away from home, enter your server’s address."
+            nearby.servers.isEmpty() -> "No servers found on your network"
             else -> "On your network"
         },
         Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,

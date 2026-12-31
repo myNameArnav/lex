@@ -138,7 +138,7 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
             ValueRow("Subtitle appearance", opens = true) { open(SubtitleRoute) }
         }
         Section("Browsing") {
-            SwitchRow("Hide spoilers", prefs.hideSpoilers, "Covers names, stills and descriptions of episodes you haven’t watched") { set("hideSpoilers", JsonPrimitive(it)) }
+            SwitchRow("Hide spoilers", prefs.hideSpoilers, "Hides names, pictures and descriptions of episodes you haven’t watched") { set("hideSpoilers", JsonPrimitive(it)) }
         }
         Section("This phone") {
             ValueRow("Theme", Themes.first { it.value == theme }.label) { ask = Ask.Theme }
@@ -173,8 +173,8 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
         Ask.Subtitles -> ChoiceSheet("Subtitles", SubtitleModes, prefs.subMode, close) { set("subMode", JsonPrimitive(it)) }
         Ask.SubtitleLanguage -> ChoiceSheet("Subtitle language", remember { listOf(Choice<String?>(null, samePhone())) + languageChoices(prefs.subLang) }, prefs.subLang, close) { set("subLang", it?.let(::JsonPrimitive)) }
         Ask.Theme -> ChoiceSheet("Theme", Themes, theme, close) { graph.settings.setTheme(it) }
-        Ask.Pictures -> Confirm("Clear saved pictures?", "Lex loads them again when you need them.", "Clear", close) { model.clearPictures { actions.say("Pictures cleared") } }
-        Ask.SignOut -> Confirm("Sign out?", "To sign in again you need the password for ${who.userName}.", "Sign out", close) { model.signOut() }
+        Ask.Pictures -> Confirm("Clear saved pictures?", "Lex downloads them again as you browse.", "Clear", close) { model.clearPictures { actions.say("Pictures cleared") } }
+        Ask.SignOut -> Confirm("Sign out?", "You’ll need the password for ${who.userName} to sign in again.", "Sign out", close) { model.signOut() }
     }
 }
 
