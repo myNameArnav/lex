@@ -112,7 +112,7 @@ func (c *Client) do(ctx context.Context, method, base, path string, q url.Values
 	}
 	resp, err := http_.Do(req)
 	if err != nil {
-		return fmt.Errorf("opensubtitles: %v", err)
+		return fmt.Errorf("OpenSubtitles: %v", err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -133,7 +133,7 @@ func (c *Client) do(ctx context.Context, method, base, path string, q url.Values
 		if resp.StatusCode == http.StatusNotAcceptable && path == "/download" {
 			return fmt.Errorf("%w (%s)", ErrQuota, msg)
 		}
-		return fmt.Errorf("opensubtitles: %s (HTTP %d)", msg, resp.StatusCode)
+		return fmt.Errorf("OpenSubtitles: %s (HTTP %d)", msg, resp.StatusCode)
 	}
 	return json.Unmarshal(data, v)
 }
@@ -277,7 +277,7 @@ func (c *Client) Download(ctx context.Context, fileID int64) (data []byte, name 
 		if r.Remaining <= 0 && strings.Contains(strings.ToLower(r.Message), "quota") {
 			return nil, "", 0, fmt.Errorf("%w (%s)", ErrQuota, r.Message)
 		}
-		return nil, "", 0, fmt.Errorf("opensubtitles: %s", r.Message)
+		return nil, "", 0, fmt.Errorf("OpenSubtitles: %s", r.Message)
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", r.Link, nil)
 	if err != nil {
@@ -290,7 +290,7 @@ func (c *Client) Download(ctx context.Context, fileID int64) (data []byte, name 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, "", 0, fmt.Errorf("opensubtitles download: HTTP %d", resp.StatusCode)
+		return nil, "", 0, fmt.Errorf("OpenSubtitles couldn't send the file (HTTP %d)", resp.StatusCode)
 	}
 	data, err = io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	return data, r.FileName, r.Remaining, err

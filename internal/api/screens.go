@@ -513,7 +513,7 @@ func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) er
 	p.mu.Unlock()
 	i := slices.IndexFunc(tracks, func(t store.Stream) bool { return t.Index == idx })
 	if idx >= 0 && i < 0 {
-		return errors.New("no such subtitles")
+		return errors.New("those subtitles are no longer there")
 	}
 	image := i >= 0 && !tracks[i].TextSub
 	burn := cur.plan.BurnSubs || (image && (cur.plan.Method != "direct" || !p.showsInside(tracks[i], conn.Formats())))

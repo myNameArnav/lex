@@ -357,7 +357,7 @@ func (s *Server) itemDetail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		writeErr(w, 404, "no such extra")
+		writeErr(w, 404, "this extra is no longer in the library")
 		return
 	}
 	out := map[string]any{"item": it, "segments": s.segments(it.ID)}
@@ -440,7 +440,7 @@ func (s *Server) clearProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.St.ClearProgress(userOf(r).ID, it.ID); err != nil {
-		writeErr(w, 500, "could not clear progress")
+		writeErr(w, 500, "couldn't clear your progress")
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})

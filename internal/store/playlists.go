@@ -16,7 +16,7 @@ const (
 )
 
 var (
-	ErrPlaylistLimit = errors.New("playlist limit reached")
+	ErrPlaylistLimit = errors.New("you have as many playlists as Lex allows; delete one first")
 	ErrPlaylistFull  = errors.New("a playlist holds at most 5000 titles")
 	ErrNotPlayable   = errors.New("only movies, shows, seasons and episodes can go in a playlist")
 )

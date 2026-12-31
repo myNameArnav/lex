@@ -140,7 +140,7 @@ func (s *Server) tvChannel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !ok {
-		writeErr(w, 404, "no such channel")
+		writeErr(w, 404, "this channel no longer exists")
 		return
 	}
 	now := time.Now()
@@ -161,7 +161,7 @@ func (s *Server) tvChannel(w http.ResponseWriter, r *http.Request) {
 		progs, err = s.programViews(sched, u, 2)
 	}
 	if errors.Is(err, errHiddenChannel) {
-		writeErr(w, 404, "no such channel")
+		writeErr(w, 404, "this channel no longer exists")
 		return
 	}
 	if err != nil {
@@ -169,7 +169,7 @@ func (s *Server) tvChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(progs) == 0 {
-		writeErr(w, 404, "nothing to air on this channel")
+		writeErr(w, 404, "this channel has nothing to play")
 		return
 	}
 	out := map[string]any{"channel": ch, "now": progs[0], "serverTime": now.UnixMilli()}

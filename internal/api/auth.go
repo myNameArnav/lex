@@ -87,7 +87,7 @@ func castProfileViews() []castProfileView {
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	n, err := s.St.UserCount()
 	if err != nil {
-		writeErr(w, 503, "setup is temporarily unavailable")
+		writeErr(w, 503, "setup isn't available right now; try again in a moment")
 		return
 	}
 	if n > 0 {

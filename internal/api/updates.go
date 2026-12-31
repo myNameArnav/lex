@@ -34,7 +34,7 @@ func (s *Server) updateStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	u := &s.Updates
 	if u.Latest == nil {
-		writeErr(w, 503, "Update checks unavailable")
+		writeErr(w, 503, "This server can’t check for updates")
 		return
 	}
 	tag, err := u.Latest()
@@ -64,7 +64,7 @@ func (s *Server) installUpdate(w http.ResponseWriter, r *http.Request) {
 	defer u.mu.Unlock()
 	select {
 	case <-s.Restart:
-		writeErr(w, 409, "Server is restarting.")
+		writeErr(w, 409, "The server is restarting.")
 		return
 	default:
 	}
@@ -73,7 +73,7 @@ func (s *Server) installUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.Mode == nil || u.Mode() != "enabled" || u.Install == nil {
-		writeErr(w, 409, "Web updates are not enabled on this host.")
+		writeErr(w, 409, "This server can’t be updated from the browser.")
 		return
 	}
 	u.running = true
