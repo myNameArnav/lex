@@ -132,6 +132,9 @@ type screenPlayView struct {
 	// the one shown, or -1. Empty when they can only be chosen on the TV.
 	Tracks []store.Stream `json:"tracks"`
 	Track  int            `json:"track"`
+	// Unavailable are the indexes of the Tracks that can't be shown, because
+	// that takes converting the video and transcoding is off.
+	Unavailable []int `json:"unavailable"`
 	screenExtras
 }
 
@@ -444,9 +447,10 @@ func (p *screenPlay) setLocked(state string, pos float64) {
 }
 
 func (p *screenPlay) view() screenPlayView {
+	unavailable := p.unavailable()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	v := screenPlayView{Screen: p.dev, ItemID: p.req.ItemID, State: p.state, Error: p.err, Position: p.positionLocked(), Tracks: nonNil(p.tracks), Track: p.req.Subtitle}
+	v := screenPlayView{Screen: p.dev, ItemID: p.req.ItemID, State: p.state, Error: p.err, Position: p.positionLocked(), Tracks: nonNil(p.tracks), Track: p.req.Subtitle, Unavailable: unavailable}
 	if p.cur != nil {
 		v.Title, v.Subtitle, v.Duration = p.cur.title, p.cur.subtitle, p.cur.plan.Duration
 	}
@@ -516,7 +520,12 @@ func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) er
 		return errors.New("those subtitles are no longer there")
 	}
 	image := i >= 0 && !tracks[i].TextSub
-	burn := cur.plan.BurnSubs || (image && (cur.plan.Method != "direct" || !p.showsInside(tracks[i], conn.Formats())))
+	convert := i >= 0 && p.converts(tracks[i], cur, conn.Formats())
+	possible := p.s.St.Config().EnableTranscode
+	if convert && !possible {
+		return errImageSubs
+	}
+	burn := cur.plan.BurnSubs || convert
 	apart := false
 	if !burn {
 		err := conn.SetTrack(max(idx, -1) + 1)
@@ -524,6 +533,9 @@ func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) er
 			return err
 		}
 		apart = err != nil
+		if apart && !possible {
+			return errImageSubs
+		}
 		burn = apart
 	}
 	p.mu.Lock()
@@ -666,7 +678,11 @@ func (p *screenPlay) playTitle() screens.Status {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
 		}
-		direct := !refused && p.takesWhole(f, formats) && !p.burns(f, p.connection())
+		whole := !refused && p.takesWhole(f, formats)
+		direct := whole && !p.burns(f, p.connection())
+		if !direct && p.dropImageSubs(f) {
+			direct = whole
+		}
 		var prof *stream.CastProfile
 		if p.dev.Kind == screens.FCast {
 			without := ""
