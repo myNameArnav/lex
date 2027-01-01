@@ -55,6 +55,8 @@ final class Look {
   private final SharedPreferences saved;
   private final CaptioningManager tv;
   private float covered;
+  /** How much of the screen's width subtitles have. */
+  private float width = 1;
 
   Look(Context c) {
     context = c;
@@ -120,6 +122,9 @@ final class Look {
     return true;
   }
 
+  /** @param part how much of the screen's width is left for subtitles, from its start */
+  void narrow(float part) { width = part; }
+
   void apply(SubtitleView v) {
     v.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * size());
     v.setBottomPaddingFraction(Math.max(height(), covered));
@@ -163,12 +168,15 @@ final class Look {
         && c.line >= 0 && c.position >= 0 && c.size > 0 && c.bitmapHeight > 0;
     if (!placed) return c;
     float chosen = height() - Part.HEIGHT.normal * 0.04f, raise = covered > 0 ? Math.max(chosen, covered) : chosen;
-    Box b = resize(new Box(c.position, c.line, c.size, c.bitmapHeight), percent() / 100f, raise);
+    Box b = resize(widen(new Box(c.position, c.line, c.size, c.bitmapHeight), width), percent() / 100f, raise);
     return c.buildUpon().setPosition(b.x).setLine(b.y, Cue.LINE_TYPE_FRACTION).setSize(b.width).setBitmapHeight(b.height).build();
   }
 
   /** A place on the screen, in parts of it. */
   record Box(float x, float y, float width, float height) { }
+
+  /** The same size on the screen in a view that has only a part of its width. It is left to {@link #resize} to make it fit. */
+  static Box widen(Box b, float width) { return new Box(b.x + (b.width - b.width / width) / 2, b.y, b.width / width, b.height); }
 
   /** Grows from the middle, and away from the nearest edge. Only what is at the bottom is raised. */
   static Box resize(Box b, float scale, float raise) {
