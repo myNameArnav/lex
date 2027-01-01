@@ -17,6 +17,10 @@ for future releases. Run `lex help` for command details. `sudo lex uninstall`
 removes the service and keeps your data. Matching `-sources.tar.gz` files
 contain the media tools’ sources and build instructions.
 
+For Android phones, tablets and TVs, download `lex-android.apk`. It connects to
+your own Lex server. Its version can be older than this release's: it only
+changes when the app does.
+
 This release is published as a `linux/arm64` container image (64-bit Raspberry Pi OS and other 64-bit ARM Linux):
 
 ```sh

@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-// The app is released with the server and has its version.
+// The app has the version of the server release it was built for.
 val version = rootDir.resolve("../internal/version/VERSION").readText().trim()
 val (major, minor, patch) = version.split('.').map(String::toInt)
 
@@ -26,8 +26,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // There is no release key yet, so it is signed with this computer's own.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signed with this computer's own key, so that it installs. Releases are built
+            // with -Punsigned, and container.yml signs them with Lex's key afterwards.
+            if (!providers.gradleProperty("unsigned").isPresent) signingConfig = signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true; buildConfig = true }

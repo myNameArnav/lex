@@ -35,6 +35,8 @@ Or have an AI agent do it. On the machine that will run Lex, tell it:
 
 Run `lex help` for all commands, `lex update --check` to check for a release
 and `sudo lex doctor` to diagnose playback or file access problems.
+The [Android app](https://github.com/myNameArnav/lex/releases/latest/download/lex-android.apk)
+for phones, tablets and TVs connects to your server.
 [Manual downloads](docs/install.md#linux-downloads) and [Docker](docs/install.md#docker)
 are also available.
 

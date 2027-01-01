@@ -138,3 +138,8 @@ The private key is the environment secret `LEX_RELEASE_KEY`. Never add it
 to the repository. Key changes require a transition release trusted by
 existing clients. If the key is lost, clients will need to reinstall from
 a trusted source before they can accept updates signed with a replacement.
+
+The Android app has a key of its own in the same environment,
+`ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` (alias `lex`).
+Android only installs an update signed with the same key, so if it is lost,
+everyone has to uninstall the app first.
