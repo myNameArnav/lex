@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeQueue, queueNext, nextLabel } from '../static/js/player/queue.js';
+import { makeQueue, queueNext, loadNext, nextLabel } from '../static/js/player/queue.js';
 
 test('makeQueue: a playlist starts where asked, a shuffle from the top', () => {
   const items = [{ id: 1 }, { id: 2 }, { id: 3 }];
@@ -17,6 +17,28 @@ test('queueNext walks the order and ends', () => {
   q.pos++;
   assert.equal(queueNext(q), null);
   assert.equal(queueNext(null), null);
+});
+
+test('loadNext gets titles known by id only, and passes over those that are gone', async () => {
+  const asked = [];
+  const load = async (id) => {
+    asked.push(id);
+    if (id === 2) throw Object.assign(new Error('gone'), { status: 404 });
+    if (id === 4) throw Object.assign(new Error('offline'), { status: 503 });
+    return { id, kind: 'movie' };
+  };
+  const q = makeQueue({ queue: { items: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }] } });
+  assert.deepEqual(await loadNext(q, load), { id: 3, kind: 'movie' });
+  assert.deepEqual(q.items.map((it) => it.id), [1, 3, 4, 5]);
+  // Once known, it isn't asked for again.
+  assert.equal((await loadNext(q, load)).id, 3);
+  assert.deepEqual(asked, [2, 3]);
+  // The server being away doesn't shorten the queue.
+  q.pos++;
+  assert.equal(await loadNext(q, load), null);
+  assert.equal(q.items.length, 4);
+  q.pos = 3;
+  assert.equal(await loadNext(q, load), null);
 });
 
 test('nextLabel: movies by title, episodes of another show with the show', () => {

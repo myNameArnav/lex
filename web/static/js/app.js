@@ -776,8 +776,10 @@ function saveFocusKey(target) {
   try { history.replaceState({ ...history.state, focus: { key, n } }, ''); } catch {}
 }
 
-export function play(itemId, start = null) {
-  openPlayer({ itemId, start, onClose: () => { if (!isPlayerOpen()) refreshSoft(); } });
+// order: the ids to play from itemId on, instead of a show's next episodes.
+/** @param {number} itemId @param {number | null} [start] @param {number[] | null} [order] */
+export function play(itemId, start = null, order = null) {
+  openPlayer({ itemId, start, queue: order && { items: order.map((id) => ({ id })) }, onClose: () => { if (!isPlayerOpen()) refreshSoft(); } });
 }
 
 // refreshSoft re-renders the current view in place (after playback or an

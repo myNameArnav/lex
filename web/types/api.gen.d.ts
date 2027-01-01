@@ -1134,6 +1134,7 @@ export interface screenPlayView {
   audioTrack: number;
   skips: Segment[];
   next: string;
+  queue: number[];
   volume: Volume | null;
 }
 
