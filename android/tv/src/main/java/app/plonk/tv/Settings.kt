@@ -33,8 +33,11 @@ class Settings(c: Context, private val lex: () -> Preferences) : Choices {
         set(on) = saved.edit { putBoolean("voices", on) }
     /** Whether intros are skipped without asking. */
     var skips
-        get() = saved.getBoolean("skip", false)
+        get() = if (saved.contains("skip")) saved.getBoolean("skip", false) else lex().autoSkipIntro
         set(on) = saved.edit { putBoolean("skip", on) }
+
+    /** The same for credits with more of the film after them. */
+    val skipsCredits get() = if (saved.contains("skip")) skips else lex().autoSkipCredits
 
     override fun wishes(item: Item) = wishes(lex().wishes(), saved.getString(AUDIO, null), saved.getString(SUBTITLES, null), saved.getBoolean(PARTIAL, false))
 

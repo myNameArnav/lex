@@ -24,10 +24,13 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.Languages
+import io.github.mynamearnav.lex.data.Preferences
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.graph
+import io.github.mynamearnav.lex.player.Countdown
 import io.github.mynamearnav.lex.player.DeviceCaps
 import io.github.mynamearnav.lex.player.Host
+import io.github.mynamearnav.lex.player.Moments
 import io.github.mynamearnav.lex.player.Now
 import io.github.mynamearnav.lex.player.Pilot
 import io.github.mynamearnav.lex.player.Playback
@@ -38,6 +41,7 @@ import io.github.mynamearnav.lex.player.partial
 import io.github.mynamearnav.lex.player.text.ShiftedText
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -132,13 +136,15 @@ object TvPlayer {
     val playback: Playback? get() = on?.playback
     val exo: ExoPlayer? get() = on?.exo
     val stats: Stats? get() = on?.stats
+    /** What someone chose for Lex. */
+    val prefs: Preferences get() = graph.preferences.current.value
 
     /** Every screen calls this first: Android may open any of them in a new process. */
     fun load(c: Context) {
         if (::app.isInitialized) return
         app = c.applicationContext
         graph = c.graph
-        settings = Settings(app) { graph.preferences.current.value }
+        settings = Settings(app) { prefs }
         graph.ending = {
             stop()
             reports.sent()
@@ -167,11 +173,16 @@ object TvPlayer {
             .build()
         override val device = "TV"
         override val choices = settings
+        /** Runs while the screen says what comes next. */
+        var countdown: Countdown? = null
+        // The remote's screen offers to skip parts, and shows what comes next.
         override val pilot = object : Pilot {
-            // The remote's screen offers to skip parts, and shows what comes next.
-            override val goesOn = true
+            override val goesOn get() = prefs.autoplayNext
+            override fun pass(t: Double, passed: Double, moments: Moments, next: Item?, stay: Boolean): Pilot.Move? =
+                if (next != null && !stay && countdown?.pass(passed) == true) Pilot.Move.Next else null
             override fun touched() = this@TvPlayer.attention.touched(SystemClock.elapsedRealtime())
             override fun startOver(onItsOwn: Boolean) {
+                countdown = null
                 main.removeCallbacks(stillThere)
                 if (onItsOwn && attention.movedOn(SystemClock.elapsedRealtime())) main.postDelayed(stillThere, ASK_MS)
             }
@@ -242,6 +253,8 @@ object TvPlayer {
         dozed = null
         touched()
         answered()
+        // They may have changed since on a phone, and the TV's app can stay open for weeks.
+        graph.scope.launch { graph.me() }
         val o = on ?: On().also { on = it }
         o.playback.open(item, from, file, play = !paused)
         if (screen != null || entering) return
@@ -335,6 +348,15 @@ object TvPlayer {
 
     /** What follows by itself, or null. */
     fun next(): Item? = playback?.takeIf { !it.sleep.atEnd }?.now?.let { n -> n.next.takeIf { n.detail.partAfter(n.file) == null } }
+
+    /** Counts down to what comes next, or stops counting. @param seconds 0 to go on at once */
+    fun countDown(count: Boolean, seconds: Int = prefs.countdown) {
+        val o = on ?: return
+        if (!count || !prefs.autoplayNext) o.countdown = null else if (o.countdown == null) o.countdown = Countdown(seconds)
+    }
+
+    /** How many seconds are left of that, or -1 when the next one doesn't start by itself. */
+    fun counted(): Double = on?.countdown?.left ?: -1.0
 
     /** For the remote's next and previous keys: to the next episode, or else through chapters. */
     fun skip(by: Int, chapters: List<Chapter>) {

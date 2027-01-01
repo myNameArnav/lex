@@ -30,9 +30,11 @@ import io.github.mynamearnav.lex.core.R as Icons
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.data.left
 import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.data.number
+import io.github.mynamearnav.lex.data.shownTitle
 
 // Distances are in steps of 4, see docs/design.md. These three have names, as every screen has them.
 const val SIDE = 48 // dp kept free at the edges, for TVs that cut them off
@@ -245,19 +247,22 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
 
     /** @param inShow whether the show's name goes without saying */
     fun fill(i: Item, inShow: Boolean) {
+        val prefs = Lex.prefs
+        val hidden = i.isSpoiler(prefs)
+        val title = if (hidden) i.shownTitle(prefs) else i.title
         name.text = when {
-            !i.isEpisode -> i.title
-            inShow -> "${i.episode}. ${i.title}"
-            else -> i.showTitle.ifEmpty { i.title }
+            !i.isEpisode || inShow && hidden -> title
+            inShow -> "${i.episode}. $title"
+            else -> i.showTitle.ifEmpty { title }
         }
         about.text = when {
-            i.isEpisode && !inShow -> facts(i.number(), i.title)
+            i.isEpisode && !inShow -> facts(i.number(), if (hidden) null else i.title)
             i.progress != null -> i.left()
             i.isEpisode -> if (i.duration > 0) length(i.duration) else ""
             i.year > 0 -> i.year.toString()
             else -> ""
         }
-        stand.text = i.title
+        stand.text = title
         seen.visibility = if (i.watched) View.VISIBLE else View.GONE
         badge.visibility = if (!i.watched && i.unplayedCount > 0) View.VISIBLE else View.GONE
         badge.text = i.unplayedCount.toString()
@@ -266,7 +271,7 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
         bar.visibility = track.visibility
         bar.scaleX = progress
         contentDescription = listOf(name.text, about.text, if (i.watched) "Watched" else "").filter { it.isNotEmpty() }.joinToString(", ")
-        Art.show(picture, if (wide) Images.wide(i, 480) else Images.poster(i, 240))
+        Art.show(picture, if (wide && hidden) Images.safeWide(i, 480) else if (wide) Images.wide(i, 480) else Images.poster(i, 240))
     }
 
     fun clear() = Art.show(picture, null)
@@ -275,15 +280,20 @@ class Card(c: Context, val wide: Boolean) : LinearLayout(c) {
 class Cards(private val wide: Boolean, private val inShow: Boolean, private val play: (Item) -> Unit, private val hold: (Item) -> Unit, private val open: (Item) -> Unit) : RecyclerView.Adapter<Cards.Holder>() {
     class Holder(val card: Card) : RecyclerView.ViewHolder(card)
     var items: List<Item> = emptyList(); private set
+    /** Whether spoilers were hidden when they were last drawn. */
+    private var hiding = false
 
     init { setHasStableIds(true) }
 
     @SuppressLint("NotifyDataSetChanged")
     fun submit(new: List<Item>) {
         val old = items
+        val again = hiding != Lex.prefs.hideSpoilers
+        hiding = Lex.prefs.hideSpoilers
         // Lex may list a title twice, and a list may not.
         items = new.distinctBy { it.id }
-        if (old.isNotEmpty() && items.size > old.size && old.indices.all { items[it] == old[it] }) notifyItemRangeInserted(old.size, items.size - old.size)
+        if (again) notifyDataSetChanged()
+        else if (old.isNotEmpty() && items.size > old.size && old.indices.all { items[it] == old[it] }) notifyItemRangeInserted(old.size, items.size - old.size)
         else if (old != items) notifyDataSetChanged()
     }
 

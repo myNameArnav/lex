@@ -95,6 +95,8 @@ public record Chapter(long start, long end, String title, Kind kind) {
   /** Whether this is something nobody has to be asked about, once they want such parts skipped. */
   boolean routine() { return kind == Kind.INTRO || kind == Kind.RECAP || kind == Kind.CREDITS; }
 
+  boolean credits() { return kind == Kind.CREDITS; }
+
   /** Where to go for the next chapter (1) or the one before (-1), or -1 if there is none. Going back first returns to the start of this one. */
   static long beside(List<Chapter> all, long position, int by) {
     long before = -1;
