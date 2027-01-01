@@ -12,14 +12,23 @@ One app for phones, tablets and Android TV. Android opens the right screens by i
 `Playback` in `core` runs the player on both. The phone's `PlaybackService` and the TV's `TvPlayer` own the ExoPlayer and
 decide what only one of them needs: the notification and background playback there, the remote and night mode here.
 
-The version comes from `internal/version/VERSION`, so the app is released with the server.
+## Releases
+
+Every Lex release has the app as `lex-android.apk`. It is only built again when something in the app changed since the
+last release; otherwise the release gets the same file as the one before. So the app's version, from
+`internal/version/VERSION`, is that of the release it last changed in. The `android-build` and `android` jobs in
+`container.yml` do this.
+
+Releases are signed with Lex's own key, whose certificate has the SHA-256 in `signing-cert.sha256`. To check a download:
+
+    apksigner verify --print-certs lex-android.apk
 
 ## Build
 
 You need JDK 21 and the Android SDK.
 
     ./gradlew assembleDebug             # app/build/outputs/apk/debug/app-debug.apk
-    ./gradlew assembleRelease           # small and fast; signed with your own debug key for now
+    ./gradlew assembleRelease           # small and fast; signed with your own debug key
     ./gradlew testDebugUnitTest lintDebug
 
 `-PidSuffix=.mine` gives a build its own id, so that it can sit beside the installed one.

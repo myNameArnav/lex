@@ -19,6 +19,10 @@ arm64 image and creates a GitHub Release with Linux downloads, corresponding
 sources and signed checksums. Both the image and downloads use the same
 [bundled UI](../CONTRIBUTING.md#release-ui).
 
+The release also has the Android app. If nothing in the app changed since the
+last release, its file is copied over instead of built again. See
+[its README](../android/README.md#releases).
+
 ## CI
 
 CI runs on pull requests only (merging doesn't run it again; PRs that only
@@ -26,7 +30,8 @@ change docs or the version number skip it). It checks formatting, module
 consistency, race tests, `go vet`, JavaScript/shell syntax, Compose
 configuration, publication privacy, secrets and vulnerabilities, as parallel
 jobs. PRs that change the Dockerfile or its packaging inputs also build the
-arm64 image and test the Linux downloads.
+arm64 image and test the Linux downloads. PRs that change `android/` also
+test, lint and build the app.
 To run the extra scans locally:
 
 ```sh
