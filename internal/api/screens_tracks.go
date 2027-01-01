@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"regexp"
 	"slices"
 
@@ -65,6 +66,53 @@ func (p *screenPlay) burns(f *store.File, conn screens.Conn) bool {
 	subs := p.s.subtitleStreams(f)
 	i := slices.IndexFunc(subs, func(t store.Stream) bool { return t.Index == idx })
 	return i >= 0 && !subs[i].TextSub && !p.showsInside(subs[i], conn.Formats())
+}
+
+var errImageSubs = errors.New("these subtitles are images, which Lex can only show on this TV by converting the video, and transcoding is turned off")
+
+// converts reports whether subtitle track t would have to become part of the
+// video to be seen on the TV with cur.
+func (p *screenPlay) converts(t store.Stream, cur *openedPlan, formats screens.Formats) bool {
+	return !t.TextSub && (cur.plan.Method != "direct" || !p.showsInside(t, formats))
+}
+
+// unavailable are the indexes of the subtitles that can't be shown, as the
+// video would have to be converted and the server doesn't do that.
+func (p *screenPlay) unavailable() []int {
+	out := []int{}
+	p.mu.Lock()
+	cur, tracks, conn := p.cur, p.tracks, p.conn
+	p.mu.Unlock()
+	if cur == nil || conn == nil || p.s.St.Config().EnableTranscode {
+		return out
+	}
+	for _, t := range tracks {
+		if p.converts(t, cur, conn.Formats()) {
+			out = append(out, t.Index)
+		}
+	}
+	return out
+}
+
+// dropImageSubs plays f without the image subtitles chosen for it when they
+// would need a conversion that is turned off, rather than not at all.
+// It reports whether it did.
+func (p *screenPlay) dropImageSubs(f *store.File) bool {
+	p.mu.Lock()
+	idx := p.req.Subtitle
+	p.mu.Unlock()
+	if f == nil || idx < 0 || p.s.St.Config().EnableTranscode {
+		return false
+	}
+	subs := p.s.subtitleStreams(f)
+	i := slices.IndexFunc(subs, func(t store.Stream) bool { return t.Index == idx })
+	if i < 0 || subs[i].TextSub {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.req.Subtitle = -1
+	return true
 }
 
 // showsInside reports whether the TV can show this track of the file itself.

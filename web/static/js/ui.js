@@ -599,8 +599,10 @@ export function closePopupMenu(within) {
 // native menu; it closes on outside clicks, navigation, resize and when the
 // page scroll moves the anchor. onClick may be async: a rejection toasts.
 // checked (true or false) makes it a choice with a check mark on the current one.
+// disabled says why an item can't be chosen: in its tooltip, and when it is
+// chosen anyway, as a touch screen has no tooltips.
 /**
- * @typedef {{ label?: string, icon?: string, checked?: boolean, onClick?: () => any, note?: string } | '-'} PopupItem
+ * @typedef {{ label?: string, icon?: string, checked?: boolean, onClick?: () => any, note?: string, disabled?: string } | '-'} PopupItem
  * @param {HTMLElement} anchor
  * @param {(PopupItem | SwitchItem)[]} items
  */
@@ -616,8 +618,9 @@ export function popupMenu(anchor, items) {
     if ('onToggle' in it) { buttons.push(switchItem(it)); return buttons.at(-1); }
     if (it.note) return h('div', { class: 'menu-note', role: 'none' }, it.note);
     const choice = it.checked != null, icon = choice ? (it.checked ? 'check' : 'blank') : it.icon;
-    const b = h('button', { type: 'button', role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(it.checked) : null, tabindex: '-1', onclick: () => {
+    const b = h('button', { type: 'button', role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(it.checked) : null, 'aria-disabled': it.disabled ? 'true' : null, title: it.disabled || null, tabindex: '-1', onclick: () => {
       close(true);
+      if (it.disabled) { toast(it.disabled); return; }
       Promise.resolve().then(it.onClick).catch((e) => { if (e?.name !== 'AbortError') toast(e?.message || String(e), 'error'); });
     } }, icon ? h('span', { html: icons[icon] }) : null, it.label);
     buttons.push(b);

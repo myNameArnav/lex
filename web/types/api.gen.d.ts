@@ -1128,6 +1128,7 @@ export interface screenPlayView {
   duration: number;
   tracks: Stream[];
   track: number;
+  unavailable: number[];
   showId?: number;
   audio: Stream[];
   audioTrack: number;

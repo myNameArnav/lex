@@ -248,7 +248,8 @@ function bar(first, owner) {
     if (p.tracks.length) {
       if (items.length) items.push('-');
       items.push({ note: 'Subtitles' }, { label: 'Off', checked: p.track < 0, onClick: () => control('subtitle', -1) },
-        ...p.tracks.map((t) => ({ label: streamLabel(t), checked: p.track === t.index, onClick: () => control('subtitle', t.index) })));
+        ...p.tracks.map((t) => ({ label: streamLabel(t), checked: p.track === t.index, onClick: () => control('subtitle', t.index),
+          disabled: p.unavailable.includes(t.index) ? 'These subtitles are images. Lex can only show them on this TV by converting the video, and transcoding is turned off.' : '' })));
     }
     return items;
   };

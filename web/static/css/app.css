@@ -395,6 +395,7 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 .menu button, .menu a { display: flex; width: 100%; gap: 10px; align-items: center; padding: 9px 12px; border: none; background: none; border-radius: 6px; cursor: pointer; text-align: left; }
 .menu button:hover, .menu a:hover { background: var(--hover); }
 .menu button:focus-visible { background: var(--hover); outline-offset: -2px; }
+.menu button[aria-disabled=true] { opacity: .5; cursor: default; }
 .menu button > .switch { display: inline-block; margin-left: auto; }
 .menu hr { border: none; border-top: 1px solid var(--line); margin: 6px 0; }
 .menu svg { width: 16px; height: 16px; color: var(--text2); }
