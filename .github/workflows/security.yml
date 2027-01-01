@@ -1,0 +1,49 @@
+name: Security
+# Looks for secrets and personal data in what a pull request would publish,
+# the Android app included. It reads the cache that ci.yml fills on main.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '**.md'
+      - internal/version/VERSION
+      - LICENSE
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GITLEAKS: github.com/zricethezav/gitleaks/v8@v8.30.1 # as in ci.yml
+jobs:
+  security:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    env:
+      # A pull request's history scans cover only its own commits: the base
+      # branch's were scanned by the pull requests that brought them in.
+      # A manual run scans the whole history.
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-tools-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/ci.yml') }}
+          restore-keys: go-tools-
+      - name: Publication privacy checks
+        run: python3 scripts/check-publication.py ${BASE_REF:+--since "origin/$BASE_REF"}
+      - name: Secret scanning
+        run: |
+          go run $GITLEAKS git --redact --no-banner --log-opts="${BASE_REF:+origin/$BASE_REF..}HEAD" .
+          go run $GITLEAKS dir --redact --no-banner .

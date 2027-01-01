@@ -29,9 +29,11 @@ CI runs on pull requests only (merging doesn't run it again; PRs that only
 change docs or the version number skip it). It checks formatting, module
 consistency, race tests, `go vet`, JavaScript/shell syntax, Compose
 configuration, publication privacy, secrets and vulnerabilities, as parallel
-jobs. PRs that change the Dockerfile or its packaging inputs also build the
+jobs. `scripts/test-go.py` spreads each package's Go tests over several
+processes, because most of them wait. PRs that change the Dockerfile or its packaging inputs also build the
 arm64 image and test the Linux downloads. PRs that change `android/` also
-test, lint and build the app.
+test, lint and build the app; its release build is only tried when a library,
+build file or shrinking rule changed.
 To run the extra scans locally:
 
 ```sh
