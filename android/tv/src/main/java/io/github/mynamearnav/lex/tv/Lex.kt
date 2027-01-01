@@ -32,6 +32,8 @@ object Lex {
     private val account get() = graph.account.current.value
     val base get() = account?.url.orEmpty()
     val signedIn get() = account != null
+    /** What someone chose for Lex, here or elsewhere. */
+    val prefs get() = graph.preferences.current.value
 
     fun load(c: Context) {
         app = c.applicationContext
