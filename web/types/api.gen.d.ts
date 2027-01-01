@@ -1188,6 +1188,7 @@ export interface serverCaps {
   transcode: boolean;
   castProfiles: castProfileView[];
   playOnTv: boolean;
+  offline: boolean;
 }
 
 // api.slotHolder
@@ -1321,6 +1322,7 @@ export type ApiRoutes = [
   ["GET", `/api/items/${string}/lines`, linesResult, any],
   ["POST", `/api/items/${string}/match`, { ok: boolean; }, { Provider: string; ID: string; }],
   ["GET", `/api/items/${string}/missing`, MissingEpisodes, any],
+  ["POST", `/api/items/${string}/offline`, { applied: boolean; }, { fileId: number; position: number; watched: number; ago: number; }],
   ["POST", `/api/items/${string}/played`, { ok: boolean; }, { played: boolean; position?: number; }],
   ["DELETE", `/api/items/${string}/progress`, { ok: boolean; }, any],
   ["POST", `/api/items/${string}/refresh`, { ok: boolean; }, any],
@@ -1390,7 +1392,7 @@ export type ApiRoutes = [
   ["GET", `/api/items`, { items: (Item | null)[]; total: number; }, any],
   ["GET", `/api/letters`, Record<string, number>, any],
   ["GET", `/api/libraries`, Library[], any],
-  ["GET", `/api/me`, { user: User | null; prefs: any; serverName: string; version: string; caps: serverCaps; }, any],
+  ["GET", `/api/me`, { user: User | null; prefs: any; serverName: string; version: string; serverId: string; caps: serverCaps; }, any],
   ["GET", `/api/person`, { name: string; image: personImage | null; roles: Record<string, string>; items: (Item | null)[]; }, any],
   ["GET", `/api/playlists`, { playlists: (Playlist | null)[]; }, any],
   ["POST", `/api/playlists`, { playlist: Playlist | null; added: number; }, { name: string; itemId?: number; }],

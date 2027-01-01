@@ -246,6 +246,7 @@ func TestRestrictedUserCannotReachOtherLibrariesByID(t *testing.T) {
 		itemEP("cast image", "GET", "/cast/0/image", ""),
 		itemEP("mark played", "POST", "/played", `{"played":true}`),
 		with(itemEP("mark a show played", "POST", "/played", `{"played":true}`), privateShow, familyShow),
+		itemEP("offline progress", "POST", "/offline", `{"position":100}`),
 		itemEP("favorite", "POST", "/favorite", `{"favorite":true}`),
 		itemEP("watchlist", "POST", "/watchlist", `{"watchlist":true}`),
 		with(itemEP("watchlist a show", "POST", "/watchlist", `{"watchlist":true}`), privateShow, familyShow),

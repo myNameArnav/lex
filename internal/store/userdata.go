@@ -33,10 +33,34 @@ func (s *Store) SaveProgress(uid, itemID int64, position float64) error {
 	return err
 }
 
+// offlineSlack is how much newer something watched offline must be to count,
+// in seconds. A phone sends how long ago it was, so the same report sent
+// twice can differ by a second or so, and mustn't count as another play.
+const offlineSlack = 5
+
+// SaveOffline records what someone watched at the time at (unix seconds)
+// without a connection: how far they got, or with finished that they saw it
+// to the end. It reports whether that counted: not when they have watched
+// the title, or set it back by hand, since.
+func (s *Store) SaveOffline(uid, itemID int64, position float64, finished bool, at int64) (bool, error) {
+	set, plays := `position=excluded.position`, 0
+	if finished {
+		set, position, plays = `played=1,play_count=play_count+1,position=0`, 0, 1
+	}
+	res, err := s.db.Exec(`INSERT INTO user_data(user_id,item_id,position,played,play_count,last_played) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(user_id,item_id) DO UPDATE SET `+set+`,last_played=excluded.last_played
+		WHERE excluded.last_played > MAX(last_played,reset_at)+?`, uid, itemID, position, finished, plays, at, offlineSlack)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // ClearProgress drops a title's resume point (Remove from Continue
 // Watching), leaving whether it was watched alone.
 func (s *Store) ClearProgress(uid, itemID int64) error {
-	_, err := s.db.Exec(`UPDATE user_data SET position=0 WHERE user_id=? AND item_id=?`, uid, itemID)
+	_, err := s.db.Exec(`UPDATE user_data SET position=0,reset_at=? WHERE user_id=? AND item_id=?`, now(), uid, itemID)
 	return err
 }
 
@@ -46,7 +70,7 @@ func (s *Store) MarkPlayed(uid, itemID int64, played bool) error {
 			ON CONFLICT(user_id,item_id) DO UPDATE SET played=1,play_count=play_count+1,position=0,last_played=excluded.last_played`, uid, itemID, now())
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE user_data SET played=0,position=0 WHERE user_id=? AND item_id=?`, uid, itemID)
+	_, err := s.db.Exec(`UPDATE user_data SET played=0,position=0,reset_at=? WHERE user_id=? AND item_id=?`, now(), uid, itemID)
 	return err
 }
 
@@ -85,7 +109,7 @@ func (s *Store) MarkTreePlayed(uid, itemID int64, played bool, resume float64) e
 	args := []any{sql.Named("uid", uid), sql.Named("id", itemID), sql.Named("now", now())}
 	if !played {
 		args = append(args, sql.Named("resume", resume))
-		_, err = s.db.Exec(`UPDATE user_data SET played=0,position=:resume WHERE user_id=:uid AND item_id IN (SELECT e.id FROM items e WHERE `+cond+`)`, args...)
+		_, err = s.db.Exec(`UPDATE user_data SET played=0,position=:resume,reset_at=:now WHERE user_id=:uid AND item_id IN (SELECT e.id FROM items e WHERE `+cond+`)`, args...)
 		return err
 	}
 	// "WHERE true": an upsert's SELECT needs a WHERE clause to parse.
