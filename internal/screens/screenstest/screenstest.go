@@ -246,7 +246,10 @@ func (tv *TV) fcast(c net.Conn) {
 		defer wmu.Unlock()
 		c.Write(append(append(binary.LittleEndian.AppendUint32(nil, uint32(len(j)+1)), op), j...))
 	}
+	var smu sync.Mutex // or an older state could be sent after a newer one
 	update := func(string) {
+		smu.Lock()
+		defer smu.Unlock()
 		state, pos, _ := tv.Now()
 		send(6, msg{"state": map[string]int{"": 0, "playing": 1, "paused": 2}[state], "time": pos})
 	}
@@ -368,7 +371,10 @@ func (tv *TV) cast(c net.Conn) {
 		defer wmu.Unlock()
 		c.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...))
 	}
+	var smu sync.Mutex // or an older state could be sent after a newer one
 	receiver := func(id any) {
+		smu.Lock()
+		defer smu.Unlock()
 		tv.mu.Lock()
 		apps := []msg{}
 		if tv.ours {
@@ -384,6 +390,8 @@ func (tv *TV) cast(c net.Conn) {
 		send(nsReceiver, msg{"type": "RECEIVER_STATUS", "requestId": id, "status": msg{"applications": apps, "volume": vol}})
 	}
 	media := func(id any, idle string) {
+		smu.Lock()
+		defer smu.Unlock()
 		tv.mu.Lock()
 		st := msg{"mediaSessionId": tv.media, "playerState": map[string]string{"": "IDLE", "playing": "PLAYING", "paused": "PAUSED", "buffering": "BUFFERING"}[tv.state], "currentTime": tv.pos}
 		if idle != "" {

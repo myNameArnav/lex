@@ -57,7 +57,10 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 	}
 	send := func(typ uint8, body flat.Table) { put(packet(20, flat.Encode(flat.Table{typ, body}))) }
 	seconds := func(s float64) uint64 { return uint64(s * 1e6) }
+	var smu sync.Mutex // or an older state could be sent after a newer one
 	state := func(op string) {
+		smu.Lock()
+		defer smu.Unlock()
 		st, pos, _ := tv.Now()
 		send(2, flat.Table{seconds(pos), seconds(100)})
 		n := map[string]uint8{"": 0, "buffering": 1, "playing": 2, "paused": 3}[st]

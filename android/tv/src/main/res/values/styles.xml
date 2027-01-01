@@ -1,0 +1,84 @@
+<resources>
+  <!-- The same colours as the phone's dark theme (app/.../ui/theme/Theme.kt). -->
+  <color name="brand">#F2B33D</color>
+  <color name="on_brand">#1A1305</color>
+  <color name="tv_ground">#0C0D10</color>
+  <color name="card">#F514161B</color>
+  <color name="placeholder">#1A1D24</color>
+  <color name="field">#1C1F26</color>
+  <color name="text">#E9EBF0</color>
+  <color name="quiet">#A3A9B7</color>
+  <color name="problem">#FF8A8A</color>
+  <!-- See-through, as these also lie on pictures. -->
+  <color name="control">#29E9EBF0</color>
+  <color name="shade">#CC0C0D10</color>
+  <color name="veil">#B30C0D10</color>
+  <color name="track">#8C000000</color>
+
+  <!-- Free at the edges, for TVs that cut them off. The same on every screen. -->
+  <dimen name="side">48dp</dimen>
+  <dimen name="top">24dp</dimen>
+  <!-- Between things that lie side by side. -->
+  <dimen name="gap">12dp</dimen>
+  <!-- Anything to look at or choose, and the cards that hold those: with 12 of padding the corners run along with each other. -->
+  <dimen name="corner">12dp</dimen>
+  <dimen name="card_corner">24dp</dimen>
+  <dimen name="card_space">12dp</dimen>
+
+  <style name="Screen" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">@color/tv_ground</item>
+    <item name="android:textColorPrimary">@color/text</item>
+    <item name="android:colorAccent">@color/brand</item>
+    <item name="android:defaultFocusHighlightEnabled">false</item>
+    <item name="android:fontFamily">@font/ui</item>
+  </style>
+  <style name="Title">
+    <item name="android:textColor">@color/text</item>
+    <item name="android:textSize">28sp</item>
+    <item name="android:fontFamily">@font/ui</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:letterSpacing">-0.01</item>
+  </style>
+  <style name="Body">
+    <item name="android:textColor">@color/quiet</item>
+    <item name="android:textSize">16sp</item>
+    <item name="android:fontFamily">@font/ui</item>
+    <item name="android:lineSpacingMultiplier">1.15</item>
+  </style>
+  <style name="Button">
+    <item name="android:textColor">@color/button_text</item>
+    <item name="android:background">@drawable/button</item>
+    <item name="android:stateListAnimator">@animator/focus</item>
+    <item name="android:textSize">16sp</item>
+    <item name="android:fontFamily">@font/ui</item>
+    <item name="android:gravity">center_vertical</item>
+    <item name="android:minHeight">48dp</item>
+    <item name="android:paddingStart">20dp</item>
+    <item name="android:paddingEnd">20dp</item>
+    <item name="android:drawableTint">@color/button_text</item>
+    <item name="android:drawablePadding">8dp</item>
+    <item name="android:focusable">true</item>
+    <item name="android:clickable">true</item>
+    <item name="android:singleLine">true</item>
+    <item name="android:ellipsize">end</item>
+  </style>
+  <!-- The one thing to do on a page. -->
+  <style name="MainButton" parent="Button">
+    <item name="android:textColor">@color/main_button_text</item>
+    <item name="android:drawableTint">@color/main_button_text</item>
+    <item name="android:background">@drawable/main_button</item>
+  </style>
+  <!-- One of several, such as seasons. Only the chosen one is filled. -->
+  <style name="Pick" parent="Button">
+    <item name="android:textColor">@color/pick_text</item>
+    <item name="android:background">@drawable/pick</item>
+  </style>
+  <!-- A line in a card: transparent until it has focus. -->
+  <style name="Row" parent="Button">
+    <item name="android:background">@drawable/row</item>
+    <item name="android:stateListAnimator">@null</item>
+    <item name="android:paddingStart">16dp</item>
+    <item name="android:paddingEnd">16dp</item>
+    <item name="android:drawablePadding">16dp</item>
+  </style>
+</resources>

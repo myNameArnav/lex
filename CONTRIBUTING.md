@@ -114,6 +114,7 @@ internal/flat      reads and writes FlatBuffers, for FCast v4
 web/static/vendor  prebuilt third-party browser code (JASSUB subtitle renderer, FFmpeg audio converter)
 wasm/audio         source of the browser's AC-3/E-AC-3/DTS/TrueHD → AAC converter (scripts/build-audio-wasm.sh)
 wasm/remux         source of the browser's MKV/WebM → fragmented MP4 remuxer (scripts/build-remux-wasm.sh)
+android            the app for phones, tablets and Android TV (its own README)
 deploy             Linux deployment examples
 docker             Raspberry Pi archive keys for the container build
 scripts            release, WebAssembly builds and publication privacy checks

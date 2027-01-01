@@ -4,6 +4,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -66,6 +68,25 @@ func TestStreamAddressStaysPrivate_FFmpeg(t *testing.T) {
 	defer rs.leave(v)
 	<-rs.ready
 	check("fetch", 502, rs.err.Error())
+}
+
+// ffmpeg's output can end before it has written why it failed.
+func TestStreamErrorAfterOutputEnds(t *testing.T) {
+	s, _ := securityServer(t)
+	s.FF.Path = filepath.Join(t.TempDir(), "ffmpeg")
+	script := "#!/bin/sh\nexec 1>&-\nsleep 0.2\necho 'Server returned 403 Forbidden (access denied)' >&2\nexit 1\n"
+	if err := os.WriteFile(s.FF.Path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rs, v, _, err := s.joinRestream("stream-a", store.TVStream{ID: "a", Name: "News", URL: "http://tv.example/1"}, streamProbe{Program: -1, Video: "h264"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.leave(v)
+	<-rs.ready
+	if rs.err == nil || !strings.Contains(rs.err.Error(), "403") {
+		t.Errorf("got %v, want the reason", rs.err)
+	}
 }
 
 func TestParallelLoginsAreLimited(t *testing.T) {
