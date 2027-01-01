@@ -242,6 +242,59 @@ func TestConvertRestartAndExpiry(t *testing.T) {
 	}
 }
 
+// Dropping a copy ends the work on that one only, also while it waits for
+// the disk.
+func TestConvertDropEndsOnlyItsOwnRun(t *testing.T) {
+	f := plainFile()
+	c, _ := newConverter(t, f)
+	release, err := proc.AcquireDisk(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := want(t, c, f, 1000)
+	a.ready = true
+	b, _ := want(t, c, f, 2000)
+	done := make(chan error, 1)
+	go func() { done <- c.make(b, f) }()
+	for working := false; !working; time.Sleep(time.Millisecond) {
+		c.mu.Lock()
+		working = c.job == b
+		c.mu.Unlock()
+	}
+	c.Done(f, 1000, 1, 7)
+	select {
+	case err := <-done:
+		t.Fatalf("dropping another copy ended it: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	c.Done(f, 2000, 1, 7)
+	select {
+	case err := <-done:
+		if !errors.Is(err, proc.ErrYielded) {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("it goes on with a copy nobody wants")
+	}
+	release()
+}
+
+// A failed copy is tried again once someone has dropped it.
+func TestConvertTriesAgain(t *testing.T) {
+	f := plainFile()
+	c, _ := newConverter(t, f)
+	j, _ := want(t, c, f, 1000)
+	c.Want(f, 1000, 1, 8)
+	j.failed = true
+	if _, st := want(t, c, f, 1000); st.State != "failed" {
+		t.Fatalf("status = %+v", st)
+	}
+	c.Done(f, 1000, 1, 7)
+	if again, st := want(t, c, f, 1000); again == j || st.State != "waiting" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
 func TestConvertForget(t *testing.T) {
 	f := plainFile()
 	c, _ := newConverter(t, f)

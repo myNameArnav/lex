@@ -47,7 +47,8 @@ type Converter struct {
 	mu    sync.Mutex
 	jobs  map[string]*copyJob
 	wake  chan struct{}
-	now   *copyJob           // being made
+	job   *copyJob           // worked on, or waiting for the disk
+	runs  bool               // ... and no longer waiting
 	pause context.CancelFunc // ends that
 	ended sync.WaitGroup     // ... has
 	stop  bool
@@ -193,7 +194,7 @@ func (c *Converter) status(j *copyJob, f *store.File) CopyStatus {
 		}
 	case j.failed:
 		st.State = "failed"
-	case c.now == j:
+	case c.job == j && c.runs:
 		st.State = "converting"
 	default:
 		held, from := c.held(f)
@@ -249,7 +250,8 @@ func (c *Converter) Done(f *store.File, kbps, audio int, uid int64) {
 		return
 	}
 	delete(j.Users, uid)
-	if len(j.Users) == 0 {
+	// A failed one goes for everybody: whoever asks next tries it again.
+	if len(j.Users) == 0 || j.failed {
 		c.drop(j)
 	} else {
 		c.save(j)
@@ -268,11 +270,12 @@ func (c *Converter) Forget(fileID int64) {
 	}
 }
 
-// drop deletes a copy (c.mu held). A run that is still going ends by itself.
+// drop deletes a copy (c.mu held), and ends the work on it. Work on another
+// one goes on.
 func (c *Converter) drop(j *copyJob) {
 	j.dropped = true
 	delete(c.jobs, j.name())
-	if c.pause != nil {
+	if c.job == j {
 		c.pause()
 	}
 	if err := fsx.Remove(c.Dir, j.name()); err != nil {
@@ -408,6 +411,8 @@ func (c *Converter) loop() {
 			c.Log.Infof("offline copy of %s is ready (this run took %s)", filepath.Base(f.Path), time.Since(start).Round(time.Second))
 		case errors.Is(err, proc.ErrYielded):
 			c.Log.Debugf("offline copy of %s paused at %.0f%%", filepath.Base(f.Path), j.percent)
+		case !c.fits(j, f):
+			c.Log.Warnf("offline copy of %s waits for space: %v", filepath.Base(f.Path), err)
 		default:
 			j.failed = true
 			c.Log.Warnf("offline copy of %s: %v", filepath.Base(f.Path), err)
@@ -458,12 +463,12 @@ func (c *Converter) make(j *copyJob, f *store.File) error {
 		c.mu.Unlock()
 		return proc.ErrYielded
 	}
-	c.pause = cancel
+	c.job, c.pause = j, cancel
 	c.ended.Add(1)
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
-		c.now, c.pause = nil, nil
+		c.job, c.runs, c.pause = nil, false, nil
 		c.ended.Done()
 		c.mu.Unlock()
 	}()
@@ -477,7 +482,7 @@ func (c *Converter) make(j *copyJob, f *store.File) error {
 		return proc.ErrYielded
 	}
 	c.mu.Lock()
-	c.now = j
+	c.runs = true
 	c.mu.Unlock()
 	for {
 		err := c.attempt(ctx, j, f)
