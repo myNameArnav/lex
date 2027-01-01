@@ -35,6 +35,9 @@ func (s *Server) offlineProgress(w http.ResponseWriter, r *http.Request) {
 		}
 		credits = s.creditsAt(f)
 	}
+	if dur > 0 {
+		req.Position = min(req.Position, dur)
+	}
 	finished := stream.Finished(req.Position, dur, credits, req.Watched)
 	applied := false
 	if finished || req.Position >= stream.MinResume {

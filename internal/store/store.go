@@ -389,7 +389,9 @@ func (s *Store) getKV(key string) (string, error) {
 }
 
 // ServerID tells this server from any other, whatever its address or name.
-// It is made once and stays with the database.
+// It is made once and stays with the database. Apps file what they downloaded
+// under it. It proves nothing, as anyone can copy it: don't decide by it
+// whether an address may be sent a sign-in.
 func (s *Store) ServerID() string {
 	id, err := s.getKV("server_id")
 	if !errors.Is(err, ErrNotFound) {

@@ -65,6 +65,11 @@ func TestOfflineProgress(t *testing.T) {
 		t.Error("newer progress refused")
 	}
 	is(700, false, 0)
+	// Past the end, but hardly watched: no further than the end.
+	if !send(9000, 5, 50) {
+		t.Error("a position past the end refused")
+	}
+	is(1800, false, 0)
 	// To the end. The same report again is no second play.
 	if !send(1790, 1000, 30) {
 		t.Error("the end refused")
