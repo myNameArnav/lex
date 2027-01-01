@@ -3,8 +3,9 @@
 set -euo pipefail
 cd web/static
 mkdir packed
-while IFS= read -r -d '' file; do
-  out="packed/$file"
+pack() {
+  set -euo pipefail
+  file=$1 out="packed/$1"
   mkdir -p "$(dirname "$out")"
   brotli -q 11 -c "$file" > "$out.br"
   if [[ ${BENCHMARK_ZSTD:-0} == 1 ]]; then
@@ -14,6 +15,9 @@ while IFS= read -r -d '' file; do
   gzip -9nc "$file" > "$out.gzip"
   brotli -dc "$out.br" | cmp - "$file"
   gzip -dc "$out.gzip" | cmp - "$file"
-done < <(find . -path ./packed -prune -o -type f ! -path ./sw.js \
+}
+export -f pack
+find . -path ./packed -prune -o -type f ! -path ./sw.js \
   \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.svg' -o -name '*.json' \) \
-  -size +512c -print0)
+  -size +512c -print0 |
+  xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN)" bash -c 'pack "$1"' _
