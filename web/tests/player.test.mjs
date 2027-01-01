@@ -1057,6 +1057,10 @@ test('credits come from detection, then a credits chapter late in the file, else
   // A chapter named Ending early on is not the credits.
   f.player.file = { id: 2, info: { chapters: [{ start: 0, end: 300, title: 'Ending' }, { start: 300, end: 1300, title: 'Part B' }, { start: 1300, end: 0, title: 'Credits' }] } };
   assert.deepEqual({ ...f.player.credits() }, { kind: 'credits', start: 1300, end: 1400, source: 'chapter' });
+  // Words that only contain "ed" or "ending" aren't credits; the short names are.
+  const late = (title) => { f.player.file.info.chapters[2].title = title; return f.player.credits()?.start ?? null; };
+  for (const t of ['United', 'Betrayed', 'Bending the rules']) assert.equal(late(t), null, t);
+  for (const t of ['ED', 'Ending', 'Outro', 'End credits']) assert.equal(late(t), 1300, t);
   f.player.segments = [{ kind: 'intro', start: 10, end: 90 }, { kind: 'credits', start: 1290, end: 1380, source: 'fingerprint' }];
   assert.equal(f.player.credits().start, 1290);
 });

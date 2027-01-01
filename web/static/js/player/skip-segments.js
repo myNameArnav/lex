@@ -18,7 +18,7 @@ export const skipSegments = {
     const seg = (this.segments || []).find((s) => s.kind === 'credits');
     if (seg) return seg;
     const d = this.duration(), chaps = this.file?.info?.chapters || [];
-    const i = chaps.findIndex((c) => /credit|outro|ending|ed\b/i.test(c.title || '') && d && c.start > d * 0.7);
+    const i = chaps.findIndex((c) => /credit|outro|\bending|\bed\b/i.test(c.title || '') && d && c.start > d * 0.7);
     if (i < 0) return null;
     const c = chaps[i];
     return { kind: 'credits', start: c.start, end: c.end > c.start ? c.end : chaps[i + 1]?.start || d, source: 'chapter' };
