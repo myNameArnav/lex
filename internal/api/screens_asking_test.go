@@ -84,7 +84,7 @@ func TestScreenStillWatchingElsewhere(t *testing.T) {
 	r.reachLimit()
 	r.until("the question", func(v screenPlayView) bool { return v.State == "asking" })
 	eventually(t, "the TV stopped", func() bool { st, _, _ := r.tv.Now(); return st == "" })
-	r.tv.App = "YouTube"
+	r.tv.Open("YouTube")
 	if w := adminRequest(t, r.h, r.token, "POST", "/api/screens/tv1/play", playBody(r.eps[0], "")); w.Code != 409 {
 		t.Errorf("another title: %d %s", w.Code, w.Body)
 	}
