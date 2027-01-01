@@ -47,6 +47,8 @@ type TV struct {
 	AudioTracks, SubTracks int
 	// CanVideo, CanAudio and CanSubs are the formats an FCast v4 TV says it plays.
 	CanVideo, CanAudio, CanSubs []string
+	// Player and Version are the app an FCast v4 TV says it is.
+	Player, Version string
 	// Blocks makes an FCast v4 TV turn every sender away.
 	Blocks bool
 	// NoQueues makes it take one title at a time.

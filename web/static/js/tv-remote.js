@@ -267,7 +267,7 @@ function bar(first, owner) {
   // Skip intro, Skip credits, or on to the next title, while it applies.
   const skipLabel = h('span');
   const skip = h('button', { type: 'button', class: 'btn tvr-skip', hidden: true, onclick: () => {
-    const s = skipNow(p, now());
+    const s = offered();
     if (s?.next) control('next');
     else if (s) seek(s.to);
   } }, skipLabel, h('span', { html: icons.next }));
@@ -290,7 +290,7 @@ function bar(first, owner) {
     range.setAttribute('aria-valuetext', `${fmtTime(t)} of ${fmtTime(p.duration)}`);
     cur.textContent = fmtTime(t);
     left.textContent = fmtTime(p.duration);
-    const s = ready() ? skipNow(p, now()) : null;
+    const s = offered();
     if (s) skipLabel.textContent = s.label;
     if (skip.hidden === !s) return;
     // It goes away once used: the keyboard stays on the remote.
@@ -315,7 +315,10 @@ function bar(first, owner) {
     control('seek', t);
   };
 
-  const ready = () => !['failed', 'starting', 'waiting'].includes(p.state);
+  const ready = () => !['failed', 'starting', 'waiting', 'asking'].includes(p.state);
+  // What the button beside the title does now. After several titles in a row
+  // the TV waits for someone to press it.
+  const offered = () => (p.state === 'asking' ? { label: `Play ${p.next}`, to: 0, next: true } : ready() ? skipNow(p, now()) : null);
 
   const control = async (action, value = 0) => {
     // Shown at once; the answer corrects it.
@@ -347,7 +350,7 @@ function bar(first, owner) {
     title.textContent = [p.title, p.subtitle].filter(Boolean).join(' · ') || 'Starting…';
     title.href = `#${location.hash.startsWith('#/pocket') ? '/pocket' : ''}/item/${p.itemId}`;
     const tv = p.screen.name;
-    const say = failed ? p.error : { starting: `Starting on ${tv}…`, waiting: `Waiting for ${tv}. If it asks, allow Lex.`, buffering: `Buffering on ${tv}`, paused: `Paused on ${tv}` }[p.state] || `Playing on ${tv}`;
+    const say = failed ? p.error : { starting: `Starting on ${tv}…`, waiting: `Waiting for ${tv}. If it asks, allow Lex.`, buffering: `Buffering on ${tv}`, asking: 'Still watching?', paused: `Paused on ${tv}` }[p.state] || `Playing on ${tv}`;
     if (status.textContent !== say) status.textContent = say;
     el.classList.toggle('failed', failed);
     if (!on && el.contains(document.activeElement)) held = /** @type {HTMLElement} */ (document.activeElement);

@@ -147,6 +147,9 @@ type Conn interface {
 	// SetVolume sets the level, 0 to 1, and whether the TV is muted. A muted
 	// TV keeps its level.
 	SetVolume(level float64, muted bool) error
+	// Asks reports whether the player asks by itself if someone is still
+	// watching, when it has gone from title to title for long.
+	Asks() bool
 	// Stop ends playback and gives the screen back.
 	Stop() error
 	// Rejoin takes over what old, a lost connection to the same TV, was

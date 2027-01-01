@@ -105,6 +105,9 @@ func (p *screenPlay) advancedAt(pos, duration float64) float64 {
 	defer p.mu.Unlock()
 	p.advance = true
 	if duration > 0 && pos >= duration-screenNearEnd {
+		if p.conn.Asks() {
+			p.alone = 0 // it finds out itself whether anyone is there
+		}
 		return duration
 	}
 	p.alone = 0 // someone chose to
