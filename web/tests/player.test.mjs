@@ -892,7 +892,7 @@ test('Live TV channel switching wraps around and Next means next channel', async
 test('shuffle plays its own order: Next is the next shuffled episode, then nothing', async () => {
   const { player } = await fixture();
   Object.assign(player, {
-    queue: { items: [{ id: 1 }, { id: 7 }], pos: 0, label: 'Shuffle' },
+    queue: { items: [{ id: 1, kind: 'episode' }, { id: 7, kind: 'episode' }], pos: 0, label: 'Shuffle' },
     titleEl: { append() {} }, nextBtn: { classList: classes() },
     loadPlan: async () => {}, setupMediaSession() {},
   });
@@ -901,6 +901,19 @@ test('shuffle plays its own order: Next is the next shuffled episode, then nothi
   player.queue.pos = 1;
   await player.start(7, 0);
   assert.equal(player.detail.next, null);
+});
+
+test('a queue handed back by a TV, with ids only, goes on in its order', async () => {
+  const { player } = await fixture();
+  Object.assign(player, {
+    queue: { items: [{ id: 1 }, { id: 7 }, { id: 8 }], pos: 0, label: '' },
+    titleEl: { append() {} }, nextBtn: { classList: classes() },
+    loadPlan: async () => {}, setupMediaSession() {},
+  });
+  await player.start(1, 0);
+  // The title itself, as the server describes it, and not just its id.
+  assert.equal(player.detail.next.userData.position, 45);
+  assert.equal(player.queue.items.length, 3);
 });
 
 test('PgUp / PgDn move between chapters, and PgDn near a chapter start goes to the one before', async () => {

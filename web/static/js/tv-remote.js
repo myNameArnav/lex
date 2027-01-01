@@ -274,8 +274,9 @@ function bar(first, owner) {
   // Back to this page, from where the TV is. Pocket hands titles to other
   // apps, so there is no player to move it to.
   const here = btn('screenPlay', 'Watch here', async () => {
-    const t = now(), { itemId } = p;
-    if (await control('stop')) play(itemId, t);
+    const t = now(), { itemId, queue } = p;
+    // A shuffle or playlist goes on here in the order it had.
+    if (await control('stop')) play(itemId, t, queue && [itemId, ...queue]);
   });
   here.classList.add('tvr-here');
   const el = h('section', { class: 'tvr-remote' },

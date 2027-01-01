@@ -52,6 +52,23 @@ function chronological(items) {
 export const queueNext = (q) => q?.items[q.pos + 1] || null;
 
 /**
+ * loadNext is queueNext for a queue that may only have ids, as one handed
+ * back by a TV has: load gets the title. One that is gone is passed over.
+ * @param {{ items: any[], pos: number }} q @param {(id: number) => Promise<any>} load
+ */
+export async function loadNext(q, load) {
+  for (let next; (next = queueNext(q)) && !next.kind;) {
+    try {
+      return q.items[q.pos + 1] = await load(next.id);
+    } catch (e) {
+      if (e.status !== 404) return null;
+      q.items.splice(q.pos + 1, 1);
+    }
+  }
+  return queueNext(q);
+}
+
+/**
  * nextLabel names what plays next on the Up next card. An episode of
  * another show (in a playlist) says which show.
  * @param {any} next @param {any} current @param {(it: any) => string} fmtEpisode

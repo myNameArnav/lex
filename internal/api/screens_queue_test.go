@@ -215,3 +215,23 @@ func TestScreenOwnOrderEnds(t *testing.T) {
 	r.tv.Finish()
 	eventually(t, "the end", func() bool { _, on := playingNow(t, r.h, r.token); return !on })
 }
+
+// The remote knows what is left of a shuffle or playlist, to hand it back to
+// the browser. Without one it says so, which isn't the same as an empty one.
+func TestScreenQueueHandedBack(t *testing.T) {
+	r := queueTest(t)
+	if v := r.play(r.eps[0], ""); v.Queue != nil {
+		t.Errorf("without a queue: %v", v.Queue)
+	}
+	if v := r.play(r.eps[2], `,"queue":[`+itoa(r.eps[0])+`,`+itoa(r.movie)+`]`); !slices.Equal(v.Queue, []int64{r.eps[0], r.movie}) {
+		t.Errorf("queue = %v", v.Queue)
+	}
+	r.control(`{"action":"next"}`, 200)
+	if v := r.onEpisode(0); !slices.Equal(v.Queue, []int64{r.movie}) {
+		t.Errorf("after the next: %v", v.Queue)
+	}
+	r.control(`{"action":"next"}`, 200)
+	if v := r.until("the last", func(v screenPlayView) bool { return v.ItemID == r.movie && v.State == "playing" }); v.Queue == nil || len(v.Queue) != 0 {
+		t.Errorf("at the end: %v", v.Queue)
+	}
+}
