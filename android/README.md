@@ -31,6 +31,8 @@ You need JDK 21 and the Android SDK.
     ./gradlew assembleRelease           # small and fast; signed with your own debug key
     ./gradlew testDebugUnitTest lintDebug
 
+Release builds run on Arm only, 32-bit and 64-bit. On an x86 emulator or Chromebook, use a debug build.
+
 `-PidSuffix=.mine` gives a build its own id, so that it can sit beside the installed one.
 
 Debug builds can sign in over adb. On a phone:
