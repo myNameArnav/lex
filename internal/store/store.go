@@ -389,6 +389,22 @@ func (s *Store) setKV(key, value string) error {
 	return err
 }
 
+// KVOrAdd is the value saved under key. Without one it saves what create
+// returns, unless someone else was faster, whose value then counts.
+func (s *Store) KVOrAdd(key string, create func() (string, error)) (string, error) {
+	v, err := s.getKV(key)
+	if !errors.Is(err, ErrNotFound) {
+		return v, err
+	}
+	if v, err = create(); err != nil {
+		return "", err
+	}
+	if _, err := s.db.Exec(`INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING`, key, v); err != nil {
+		return "", err
+	}
+	return s.getKV(key)
+}
+
 // ---- JSON helpers ----
 
 func jsonString(v any) string {
