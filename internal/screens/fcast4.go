@@ -182,8 +182,16 @@ func connect4(addr string, key []byte, on func(Status)) (*fcast4Conn, error) {
 		_, err = k.message(m4ProgressPeriod, flat.Table{uint64(time.Second / time.Microsecond)})
 	}
 	if err != nil {
-		k.Close()
-		return nil, err
+		// A TV that turns Lex away may hang up before all of this is sent.
+		// Then Load says so, which is more than that the connection failed.
+		k.wait(nil, time.Second) // for read to get to the end
+		k.mu.Lock()
+		barred := k.barred
+		k.mu.Unlock()
+		if !barred {
+			k.Close()
+			return nil, err
+		}
 	}
 	return k, nil
 }
