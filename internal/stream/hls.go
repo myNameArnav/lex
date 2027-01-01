@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"lex/internal/logx"
@@ -66,9 +67,10 @@ type HLS struct {
 	// SSD copy when there is one, so planning doesn't wake the hard drive.
 	Resolve func(*store.File) string
 
+	// mu comes before a job's own lock: don't take it while holding one.
 	mu   sync.Mutex
 	jobs map[string]*hlsJob
-	runs int // numbers ffmpeg runs, for slot owners
+	runs atomic.Int64 // numbers ffmpeg runs, for slot owners
 
 	kfMu sync.Mutex
 	kf   map[string][]float64 // recent keyframe indexes, per file version
@@ -552,10 +554,7 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		}
 	}
 	j.cmd, j.cancel, j.done, j.paused = nil, nil, nil, false
-	h.mu.Lock()
-	h.runs++
-	slot := fmt.Sprintf("hls:%s:%d", j.sid, h.runs)
-	h.mu.Unlock()
+	slot := fmt.Sprintf("hls:%s:%d", j.sid, h.runs.Add(1))
 	release := func() { h.Remuxes.Release(slot) }
 	if !j.copy {
 		release = func() { h.Slots.Release(slot) }

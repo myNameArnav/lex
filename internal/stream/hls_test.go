@@ -301,6 +301,32 @@ func TestHLSTranscodeLimitIsShared_FFmpeg(t *testing.T) {
 	}
 }
 
+// Stopping takes the server's lock and then the job's, so starting, which
+// has the job's, must never wait for the server's.
+func TestHLSStartNeedsNoServerLock_FFmpeg(t *testing.T) {
+	f := hlsTestFile(t)
+	h := newTestHLS(t)
+	p := Params{FileID: 1, SessionID: "order", VideoCopy: true, AudioCopy: true, Audio: 1, Burn: -1}
+	j := h.job(f, p)
+	h.mu.Lock()
+	started := make(chan error, 1)
+	go func() {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		started <- h.startLocked(j, store.DefaultConfig(), FFInfo{}, f, p, 0, 0)
+	}()
+	var err error
+	select {
+	case err = <-started:
+	case <-time.After(5 * time.Second):
+		err = errors.New("starting waits for the server's lock")
+	}
+	h.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHLSConcurrentRequestsAndStop_FFmpeg(t *testing.T) {
 	f := hlsTestFile(t)
 	cfg := store.DefaultConfig()
