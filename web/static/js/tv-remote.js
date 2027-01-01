@@ -371,10 +371,12 @@ function bar(first, owner) {
       toggle.title = label;
       toggle.setAttribute('aria-label', label);
     }
-    if (failed && stop.title !== 'Dismiss') {
-      stop.innerHTML = icons.close;
-      stop.title = 'Dismiss';
-      stop.setAttribute('aria-label', 'Dismiss');
+    // The bar stays for the next title on this TV, so it has to change back.
+    const end = failed ? 'Dismiss' : 'Stop';
+    if (stop.title !== end) {
+      stop.innerHTML = icons[failed ? 'close' : 'stop'];
+      stop.title = end;
+      stop.setAttribute('aria-label', end);
     }
     // Kept for the last episode, so nothing moves on arriving there.
     next.hidden = !p.showId && !p.next;
