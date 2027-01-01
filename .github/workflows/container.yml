@@ -54,10 +54,22 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      # Pull requests share the runner's time: this build only differs from the
+      # Pi's in FFmpeg, so it waits for a release unless the PR can change that.
+      - name: See if this build is needed
+        id: needed
+        if: github.event_name == 'pull_request' && matrix.target == 'arm64'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+          grep -qE '^(Dockerfile|docker/.*|scripts/linux-releases\.sh)$' <<< "$files" || echo "skip=true" >> "$GITHUB_OUTPUT"
       - name: Check signed installer with offline fixtures
         if: matrix.target == 'arm64-rpi'
         run: bash scripts/test-installer.sh
@@ -83,10 +95,11 @@ jobs:
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
           echo "$tags" | tr , '\n'
       - name: Set up ARM64 emulation
-        if: matrix.target != 'amd64'
+        if: matrix.target != 'amd64' && steps.needed.outputs.skip != 'true'
         run: |
           docker run --privileged --rm tonistiigi/binfmt:qemu-v9.2.2@sha256:1b804311fe87047a4c96d38b4b3ef6f62fca8cd125265917a9e3dc3c996c39e6 --install arm64
-      - run: docker buildx create --use --name lex-builder
+      - if: steps.needed.outputs.skip != 'true'
+        run: docker buildx create --use --name lex-builder
       - name: Log in to ghcr.io
         if: github.event_name != 'pull_request'
         env:
@@ -112,7 +125,7 @@ jobs:
             --label org.opencontainers.image.version="$(cat internal/version/VERSION)" \
             "${args[@]}" .
       - name: Build and smoke-test Linux downloads
-        if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
+        if: steps.needed.outputs.skip != 'true' && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v'))
         env:
           COMMIT: ${{ steps.meta.outputs.commit }}
           BUNDLE_CACHE: ${{ steps.meta.outputs.bundle_cache }}

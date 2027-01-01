@@ -31,7 +31,8 @@ consistency, race tests, `go vet`, JavaScript/shell syntax, Compose
 configuration, publication privacy, secrets and vulnerabilities, as parallel
 jobs. `scripts/test-go.py` spreads each package's Go tests over several
 processes, because most of them wait. PRs that change the Dockerfile or its packaging inputs also build the
-arm64 image and test the Linux downloads. PRs that change `android/` also
+arm64 image and test the Linux downloads. The plain ARM64 download is only built
+when the Docker build itself changed. PRs that change `android/` also
 test, lint and build the app; its release build is only tried when a library,
 build file or shrinking rule changed.
 To run the extra scans locally:
