@@ -420,12 +420,21 @@ func (s *Server) setPlayed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := it.ID
-	var req struct{ Played bool }
+	var req struct {
+		Played bool `json:"played"`
+		// Position is for taking back a "Mark watched": the resume point, in
+		// seconds, that it cleared. Only for one title, not a show or season.
+		Position float64 `json:"position,omitempty"`
+	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, 400, "bad request")
 		return
 	}
-	if err := s.St.MarkTreePlayed(userOf(r).ID, id, req.Played); err != nil {
+	if req.Position < 0 || (req.Position > 0 && (req.Played || it.Kind == "show" || it.Kind == "season")) {
+		writeErr(w, 400, "a position only goes with marking one title unwatched")
+		return
+	}
+	if err := s.St.MarkTreePlayed(userOf(r).ID, id, req.Played, req.Position); err != nil {
 		notFoundOr500(w, err)
 		return
 	}

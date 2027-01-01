@@ -8,6 +8,7 @@ import { seasonMenuItems, seasonConfirm } from '../season.js';
 import { replaceHash, play, refreshSoft } from '../app.js';
 import { progressBar, scroller } from './cards.js';
 import { linesButton } from './lines.js';
+import { setWatched } from '../watched.js';
 import { ink, settle } from '../motion.js';
 import { prefs } from '../prefs.js';
 import { localDay, aired, missingLabel, mergeSeason, absentSeasons, missingSummary, seasonNote } from '../missing.js';
@@ -298,9 +299,8 @@ function episodeRow(e, onChange, backdrop = '', revealed = false) {
     if (busy) return;
     busy = true;
     try {
-      await api(`/api/items/${e.id}/played`, { method: 'POST', body: { played: !ud.played } });
+      ud.position = await setWatched({ id: e.id, userData: ud }, !ud.played);
       ud.played = !ud.played;
-      ud.position = 0;
       e.userData = ud;
       replace(false);
       onChange?.(ud.played);
