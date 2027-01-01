@@ -58,6 +58,11 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		if msg := checkQuiet(c); msg != "" {
 			return userErr(msg)
 		}
+		addresses, err := store.ServerAddresses(c.Addresses)
+		if err != nil {
+			return userErr(err.Error())
+		}
+		c.Addresses = strings.Join(addresses, ", ")
 		return nil
 	})
 	if err != nil {

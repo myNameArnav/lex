@@ -21,6 +21,7 @@ func TestReportHidesPersonalDetails(t *testing.T) {
 	item, _ := s.St.InsertItem(&store.Item{LibraryID: lib.ID, Kind: "movie", Title: "Private Holiday Video", Path: "/srv/films/Private Holiday Video"})
 	s.St.InsertFile(&store.File{ItemID: item, LibraryID: lib.ID, Path: "/srv/films/Private Holiday Video/holiday.2024.mkv", Size: 1, Mtime: 1})
 	cfg := s.St.Config()
+	cfg.Addresses = "https://lex.home.example.org"
 	cfg.RadarrKey, cfg.RadarrURL = "radarr-secret-key", "http://192.168.0.49:7878"
 	cfg.TVSources = []store.TVSource{{ID: "src1", Name: "Provider", URL: "https://playlists.example.net/list.m3u?key=playlist-secret",
 		Headers: []store.TVHeader{{Name: "X-App-Data", Value: `{"authToken":"provider-auth-token"}`}}}}
@@ -38,7 +39,7 @@ func TestReportHidesPersonalDetails(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Disposition"), "lex-report-") {
 		t.Fatalf("report: %d %q", w.Code, w.Header())
 	}
-	for _, leak := range []string{"alexandra", "Private Holiday", "holiday.2024", "/srv/films", "100.101.102.103", "192.168.0", "radarr-secret-key", "provider-auth-token", "stream-cookie-value", "playlist-secret", "cdn.example.net", s.DataDir} {
+	for _, leak := range []string{"alexandra", "Private Holiday", "holiday.2024", "/srv/films", "100.101.102.103", "192.168.0", "home.example.org", "radarr-secret-key", "provider-auth-token", "stream-cookie-value", "playlist-secret", "cdn.example.net", s.DataDir} {
 		if strings.Contains(body, leak) {
 			t.Errorf("report contains %q:\n%s", leak, body)
 		}
