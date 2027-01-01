@@ -88,7 +88,8 @@ func parseRate(r string) float64 {
 func Probe(ctx context.Context, ffprobe, path string) (*store.MediaInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters", "-i", path)
+	args := append([]string{"-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters"}, proc.LocalInput(path)...)
+	cmd := exec.CommandContext(ctx, ffprobe, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {

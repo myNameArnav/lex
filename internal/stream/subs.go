@@ -141,7 +141,8 @@ func (s *Subs) Fonts(ctx context.Context, f *store.File) (string, []string, erro
 			for _, a := range fonts {
 				args = append(args, fmt.Sprintf("-dump_attachment:%d", a.index), a.name)
 			}
-			args = append(args, "-t", "0", "-i", src, "-f", "null", "-")
+			args = append(append(args, "-t", "0"), proc.LocalInput(src)...)
+			args = append(args, "-f", "null", "-")
 			cmd := exec.CommandContext(cctx, s.ffmpeg, args...)
 			cmd.Dir = dir
 			cmd.Run() // ffmpeg exits non-zero when there's no output stream; the dump still happened
@@ -170,8 +171,9 @@ type fontAttachment struct {
 // dump them as. The filename tags come from the media file, so they can't be
 // trusted: ffmpeg would write "../../x" or "/abs/path" wherever it points.
 func (s *Subs) fontAttachments(ctx context.Context, src string) ([]fontAttachment, error) {
-	out, err := exec.CommandContext(ctx, s.ffprobe, "-v", "error", "-select_streams", "t",
-		"-show_entries", "stream=index:stream_tags=filename,mimetype", "-of", "json", "-i", src).Output()
+	args := append([]string{"-v", "error", "-select_streams", "t",
+		"-show_entries", "stream=index:stream_tags=filename,mimetype", "-of", "json"}, proc.LocalInput(src)...)
+	out, err := exec.CommandContext(ctx, s.ffprobe, args...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("list attachments: %w", err)
 	}
@@ -556,7 +558,7 @@ func cutAt(b []byte, sep string) []byte {
 // yield reports that playback needs the disk. Cancelling ctx stops it too.
 func (s *Subs) extractAll(ctx context.Context, f *store.File, yield func() bool) error {
 	src := s.Path(f)
-	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-i", src}
+	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, proc.LocalInput(src)...)
 	type out struct{ tmp, dst string }
 	var outs []out
 	for _, st := range f.Info.Streams {
@@ -645,7 +647,8 @@ func (s *Subs) convertExternal(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	args = append(args, "-i", src, "-c:s", "webvtt", "-f", "webvtt", "-y", tmp)
+	args = append(args, proc.LocalInput(src)...)
+	args = append(args, "-c:s", "webvtt", "-f", "webvtt", "-y", tmp)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, s.ffmpeg, args...).CombinedOutput(); err != nil {

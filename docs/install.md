@@ -316,8 +316,12 @@ A `linux/arm64` image is published to GitHub Container Registry
 
 ```sh
 docker run -d --name lex -p 127.0.0.1:8420:8420 --user 1000:1000 \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   -v lex-data:/data -v /path/to/media:/media:ro ghcr.io/mynamearnav/lex:latest
 ```
+
+The third line is optional. Lex needs no privileges and writes only to `/data`,
+so it leaves less to reach if a crafted media file exploits a bug in FFmpeg.
 
 The container builds FFmpeg and FFprobe 9.1 from source. The default arm64
 build applies the Raspberry Pi 9.0.3 hardware codec patches to 9.1.
@@ -336,6 +340,19 @@ says why.
 `:latest` with `podman auto-update`, `lex-hwcodec.service` for Raspberry Pi
 codec modules, and `deploy.sh` to install either over SSH. Review paths, users
 and device group IDs for your host first.
+
+Both units limit what Lex and FFmpeg can reach on the host. With
+`lex.service`, Lex can write only to `/var/lib/lex`, `/mnt`, `/media` and
+`/srv`. If the backup or SSD cache folder in Settings is somewhere else, add it
+with `sudo systemctl edit lex`:
+
+```ini
+[Service]
+ReadWritePaths=/path/to/folder
+```
+
+Updating Lex leaves an existing unit as it is. To get these limits on an older
+installation, copy the lines below `NoNewPrivileges=true` from `deploy/`.
 
 For remote access, put Lex behind an HTTPS reverse proxy or a VPN. If you
 enable **Trust reverse-proxy headers**, list every proxy in **Trusted proxy

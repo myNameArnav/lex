@@ -741,8 +741,9 @@ func (s *Server) extractFrame(f *store.File, dst string, failKey int64) error {
 	tctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	tmp := dst + ".tmp.jpg"
-	cmd := exec.CommandContext(tctx, s.FF.Path, "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", strconv.FormatFloat(at, 'f', 1, 64),
-		"-skip_frame", "nokey", "-i", f.Path, "-frames:v", "1", "-vf", "scale=640:-2,format=yuvj420p", "-q:v", "5", "-y", tmp)
+	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error", "-ss", strconv.FormatFloat(at, 'f', 1, 64),
+		"-skip_frame", "nokey"}, proc.LocalInput(f.Path)...)
+	cmd := exec.CommandContext(tctx, s.FF.Path, append(args, "-frames:v", "1", "-vf", "scale=640:-2,format=yuvj420p", "-q:v", "5", "-y", tmp)...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

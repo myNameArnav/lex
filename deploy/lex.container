@@ -49,6 +49,13 @@ Volume=/var/lib/lex:/data
 # Optional: updates from Settings. Set up lex-container-update.socket first
 # (docs/install.md), then uncomment.
 # Volume=/var/lib/lex-update:/run/lex-update:ro
+# Lex needs no privileges, and FFmpeg reads files it didn't make: if one of
+# them exploits a bug, there is less to reach. Lex writes only to its data
+# folder. The runtime's default seccomp profile stays on.
+NoNewPrivileges=true
+DropCapability=all
+ReadOnly=true
+Tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m
 Environment=LEX_DATA=/data
 Environment=LEX_ADDR=127.0.0.1:8420
 Environment=TZ=Etc/UTC

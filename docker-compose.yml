@@ -17,6 +17,15 @@ services:
     volumes:
       - lex-data:/data
       - /path/to/media:/media:ro
+    # Lex needs no privileges, and FFmpeg reads files it didn't make: if one
+    # of them exploits a bug, there is less to reach. Lex writes only to /data.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m
     restart: unless-stopped
 
 volumes:
