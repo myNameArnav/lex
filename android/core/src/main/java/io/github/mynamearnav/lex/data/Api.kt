@@ -73,7 +73,8 @@ class LexApi(private val client: OkHttpClient, private val account: AccountStore
 
     // Changing. For titles, go through LexRepository, which shows the change everywhere at once.
 
-    suspend fun setPlayed(id: Long, on: Boolean) = act("POST", "/api/items/$id/played", buildJsonObject { put("played", on) })
+    /** @param position seconds, to bring back where someone was in a title that isn't watched after all */
+    suspend fun setPlayed(id: Long, on: Boolean, position: Double = 0.0) = act("POST", "/api/items/$id/played", buildJsonObject { put("played", on); if (position > 0) put("position", position) })
     suspend fun setWatchlist(id: Long, on: Boolean) = act("POST", "/api/items/$id/watchlist", buildJsonObject { put("watchlist", on) })
     suspend fun setFavorite(id: Long, on: Boolean) = act("POST", "/api/items/$id/favorite", buildJsonObject { put("favorite", on) })
     suspend fun forgetProgress(id: Long) = act("DELETE", "/api/items/$id/progress")

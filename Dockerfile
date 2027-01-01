@@ -24,8 +24,13 @@ FROM --platform=$BUILDPLATFORM golang:1.26.12-trixie AS build
 # COMMIT labels the build (the .git directory isn't part of the build context);
 # the version number itself comes from internal/version/VERSION.
 WORKDIR /src
+ARG TARGETOS TARGETARCH
 COPY go.mod go.sum ./
 RUN go mod download
+# Compiles the standard library and the big dependencies, so that a change to
+# Lex only compiles Lex. Any that are missing here are compiled below.
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath std modernc.org/sqlite github.com/deepteams/webp golang.org/x/image/draw golang.org/x/image/webp
 RUN apt-get update && apt-get install -y --no-install-recommends brotli
 COPY scripts/precompress.sh scripts/precompress.sh
 COPY web/embed.go ./web/embed.go
@@ -33,7 +38,7 @@ COPY --from=ui /out/static ./web/static
 RUN bash scripts/precompress.sh
 COPY cmd ./cmd
 COPY internal ./internal
-ARG TARGETOS TARGETARCH COMMIT=
+ARG COMMIT=
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X lex/internal/version.Commit=$COMMIT" -o /out/lex ./cmd/lex
 

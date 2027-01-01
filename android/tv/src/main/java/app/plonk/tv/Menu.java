@@ -2,6 +2,7 @@ package app.plonk.tv;
 
 import android.app.Activity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -12,16 +13,18 @@ final class Menu {
   private final Activity activity;
   private final View card;
   private final LinearLayout pinned, options;
-  private final Runnable closed;
+  private final Runnable closed, moved;
   private Runnable back;
   private View chosen, first;
 
-  Menu(Activity a, Runnable closed) {
+  /** @param closed someone is done with it. @param moved it came or went */
+  Menu(Activity a, Runnable closed, Runnable moved) {
     activity = a;
     card = a.findViewById(R.id.menu);
     pinned = a.findViewById(R.id.pinned);
     options = a.findViewById(R.id.options);
     this.closed = closed;
+    this.moved = moved;
   }
 
   /** Whether there is nothing more of the menu that way. */
@@ -32,6 +35,9 @@ final class Menu {
   }
 
   boolean isOpen() { return card.getVisibility() == View.VISIBLE; }
+
+  /** How much of the screen’s width it takes, with some room beside it, or 0 while it is closed. Known before it is drawn. */
+  int width() { return isOpen() && card.getLayoutParams() instanceof ViewGroup.MarginLayoutParams p ? p.width + p.getMarginEnd() + activity.getResources().getDimensionPixelSize(R.dimen.gap) : 0; }
 
   /** Begins a new list. The Back key runs {@code back}, or closes the menu if that is null. */
   void start(String title, Runnable back) {
@@ -130,6 +136,7 @@ final class Menu {
       card.setTranslationX(28 * activity.getResources().getDisplayMetrics().density);
       card.setVisibility(View.VISIBLE);
       card.animate().alpha(1).translationX(0).setDuration(180);
+      moved.run();
     }
     View focus = chosen != null ? chosen : first;
     if (focus != null) focus.requestFocus();
@@ -146,5 +153,9 @@ final class Menu {
   }
 
   /** Closes it without going back to the controls. */
-  void hide() { card.setVisibility(View.GONE); }
+  void hide() {
+    if (!isOpen()) return;
+    card.setVisibility(View.GONE);
+    moved.run();
+  }
 }

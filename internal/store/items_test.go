@@ -218,7 +218,7 @@ func TestMarkTreePlayedDoesNotRecountWatched(t *testing.T) {
 		INSERT INTO user_data(user_id,item_id,position,played,play_count,last_played) VALUES(?,3,0,1,2,100),(?,4,50,0,0,200)`, u.ID, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.MarkTreePlayed(u.ID, 1, true); err != nil {
+	if err := st.MarkTreePlayed(u.ID, 1, true, 0); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[int64]UserData{3: {Played: true, PlayCount: 2, LastPlayed: 100}, 4: {Played: true, PlayCount: 1}, 5: {Played: true, PlayCount: 1}} {
@@ -230,7 +230,7 @@ func TestMarkTreePlayedDoesNotRecountWatched(t *testing.T) {
 			t.Errorf("episode %d after marking the show = %+v, want %+v", id, ud, want)
 		}
 	}
-	if err := st.MarkTreePlayed(u.ID, 2, false); err != nil {
+	if err := st.MarkTreePlayed(u.ID, 2, false, 50); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{3, 4, 5} {
@@ -238,7 +238,17 @@ func TestMarkTreePlayedDoesNotRecountWatched(t *testing.T) {
 			t.Errorf("episode %d after unmarking the season = %+v", id, ud)
 		}
 	}
-	if err := st.MarkTreePlayed(u.ID, 9999, true); err != ErrNotFound {
+	// Taking it back for one episode restores where it was.
+	if err := st.MarkTreePlayed(u.ID, 4, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkTreePlayed(u.ID, 4, false, 50); err != nil {
+		t.Fatal(err)
+	}
+	if ud, _ := st.GetUserData(u.ID, 4); ud.Played || ud.Position != 50 {
+		t.Errorf("episode 4 after taking it back = %+v", ud)
+	}
+	if err := st.MarkTreePlayed(u.ID, 9999, true, 0); err != ErrNotFound {
 		t.Fatalf("MarkTreePlayed(missing) = %v, want ErrNotFound", err)
 	}
 }

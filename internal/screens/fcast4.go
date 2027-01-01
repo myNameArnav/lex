@@ -112,6 +112,8 @@ type fcast4Conn struct {
 	tracks4                // which tracks there are and which play (fcast4_tracks.go)
 	formats  Formats
 	name     string
+	app      string // the player, and its version
+	version  string
 	barred   bool // it doesn't want to hear from this server
 	vol      Volume
 	// How loud and fast it played. A player may go back to its defaults
@@ -182,8 +184,16 @@ func connect4(addr string, key []byte, on func(Status)) (*fcast4Conn, error) {
 		_, err = k.message(m4ProgressPeriod, flat.Table{uint64(time.Second / time.Microsecond)})
 	}
 	if err != nil {
-		k.Close()
-		return nil, err
+		// A TV that turns Lex away may hang up before all of this is sent.
+		// Then Load says so, which is more than that the connection failed.
+		k.wait(nil, time.Second) // for read to get to the end
+		k.mu.Lock()
+		barred := k.barred
+		k.mu.Unlock()
+		if !barred {
+			k.Close()
+			return nil, err
+		}
 	}
 	return k, nil
 }

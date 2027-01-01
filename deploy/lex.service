@@ -15,10 +15,31 @@ Environment=GOMEMLIMIT=96MiB GOGC=50
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
-ProtectSystem=full
+# FFmpeg reads files Lex didn't make: if one of them exploits a bug, there
+# is less to reach. No PrivateDevices or ProtectClock: both limit devices, and
+# would hide the hardware codecs.
+CapabilityBoundingSet=
+ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
 ReadWritePaths=/var/lib/lex
+# The backup and SSD cache folders in Settings can be on another drive. Add
+# yours here if it's mounted somewhere else.
+ReadWritePaths=-/mnt -/media -/srv
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# Netlink: Go lists the network interfaces with it, to find TVs.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 UMask=0077
 
 [Install]

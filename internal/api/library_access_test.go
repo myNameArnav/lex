@@ -461,6 +461,12 @@ func TestRestrictedUserListsHideOtherLibraries(t *testing.T) {
 	if code, b := f.do(t, f.kid, "POST", "/api/items/4/played", `{"played":true}`); code != 200 {
 		t.Fatalf("played: %d %s", code, b)
 	}
+	// Taking a mark back can restore where one title was, and nothing else.
+	for _, bad := range []struct{ id, body string }{{"4", `{"played":false,"position":-1}`}, {"4", `{"played":true,"position":60}`}, {itoa(familyShow), `{"played":false,"position":60}`}} {
+		if code, _ := f.do(t, f.kid, "POST", "/api/items/"+bad.id+"/played", bad.body); code != 400 {
+			t.Errorf("item %s, %s: %d, want 400", bad.id, bad.body, code)
+		}
+	}
 	f.getJSON(t, f.kid, "/api/home", &home)
 	var nextUp []int64
 	for _, row := range home.Rows {

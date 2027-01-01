@@ -54,6 +54,9 @@
   <string name="chapter_number">Chapter %1$d</string>
   <string name="speed">Speed</string>
   <string name="normal">Normal</string>
+  <string name="quality">Quality</string>
+  <string name="quality_original">As the file is</string>
+  <string name="quality_limit">Up to %1$s</string>
   <string name="picture">Picture size</string>
   <string name="fit">Fit</string>
   <string name="fit_help">Shows the whole picture</string>

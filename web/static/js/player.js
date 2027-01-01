@@ -23,7 +23,7 @@ import { liveTv } from './player/live-tv.js';
 import { StartupClock } from './player/startup.js';
 import { preparation } from './player/prepare.js';
 import { upNext } from './player/up-next.js';
-import { makeQueue, queueNext } from './player/queue.js';
+import { makeQueue, queueNext, loadNext } from './player/queue.js';
 import { skipSegments } from './player/skip-segments.js';
 import { chapters } from './player/chapters.js';
 import { trickplay } from './player/trickplay.js';
@@ -424,10 +424,13 @@ export class Player {
     const gen = this.startGen = (this.startGen || 0) + 1;
     const stale = () => this.closed || gen !== this.startGen;
     try {
+      // Asked for along with this title, so it doesn't delay the start.
+      const bare = queueNext(this.queue), following = bare && !bare.kind && loadNext(this.queue, async (id) => (await retryApi(`/api/items/${id}`, undefined, { cancelled: stale })).item);
       const d = prepared?.detail || await retryApi(`/api/items/${itemId}${this.extra ? `?extra=${this.extra}` : ''}`, undefined, {
         cancelled: stale,
         onRetry: (n) => this.setStatus(`Reconnecting to the server… (attempt ${n + 1})`),
       });
+      if (following) await following;
       if (stale()) return;
       // The queue decides what plays next: its order, or (Live TV) the
       // schedule, which plays on by itself.

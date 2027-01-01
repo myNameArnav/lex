@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -211,5 +212,72 @@ func TestScreenAudioLabel(t *testing.T) {
 	eventually(t, "French on the TV", func() bool { return r.tv.Audio() == 1 })
 	r.tv.PickAudio(0) // with the TV's own remote
 	label("AC3 2ch eng", "AC3 stereo (copy)")
+	r.whole(1)
+}
+
+// With transcoding off, image subtitles that would have to become part of
+// the video are refused with a reason, and never stop what plays.
+func TestScreenImageSubsWithoutTranscoding(t *testing.T) {
+	for _, kind := range []string{screens.Cast, fcast4} {
+		t.Run(kind, func(t *testing.T) {
+			r := newRemoteTest(t, kind)
+			files, _ := r.s.St.ItemFiles(r.eps[0])
+			info := *files[0].Info
+			info.Streams = append(slices.Clone(info.Streams), store.Stream{Index: 3, Type: "subtitle", Codec: "hdmv_pgs_subtitle", Language: "eng"})
+			for _, id := range r.eps[:2] {
+				files, _ := r.s.St.ItemFiles(id)
+				if err := r.s.St.SaveProbe(files[0].ID, &info, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			transcoding := func(on bool) {
+				if _, err := r.s.St.UpdateConfig(func(c *store.Config) error { c.EnableTranscode = on; return nil }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if v := r.play(r.eps[0], ""); len(v.Unavailable) != 0 {
+				t.Errorf("unavailable with transcoding: %v", v.Unavailable)
+			}
+			transcoding(false)
+			if v := r.play(r.eps[0], ""); !slices.Equal(v.Unavailable, []int{3}) {
+				t.Errorf("unavailable = %v", v.Unavailable)
+			}
+			n := len(r.tv.Loads())
+			w := adminRequest(t, r.h, r.token, "POST", "/api/screens/tv1/control", `{"action":"subtitle","value":3}`)
+			if w.Code != 502 || !strings.Contains(w.Body.String(), "transcoding is turned off") {
+				t.Errorf("choosing them: %d %s", w.Code, w.Body)
+			}
+			r.never("it was sent again", func() bool { return len(r.tv.Loads()) != n })
+			if v, on := playingNow(t, r.h, r.token); !on || v.State != "playing" || v.Track != -1 {
+				t.Errorf("afterwards: %+v", v)
+			}
+			r.control(`{"action":"stop"}`, 200)
+
+			// Asked for from the start, or carried over from the title before.
+			if w := adminRequest(t, r.h, r.token, "POST", "/api/screens/tv1/play", `{"itemId":`+itoa(r.eps[0])+`,"subtitle":3}`); w.Code != 200 {
+				t.Fatalf("play: %d %s", w.Code, w.Body)
+			}
+			r.until("playing without them", func(v screenPlayView) bool { return v.State == "playing" && v.Track == -1 })
+			transcoding(true)
+			r.control(`{"action":"subtitle","value":3}`, 200)
+			r.until("burned in", func(v screenPlayView) bool { return v.State == "playing" && v.Track == 3 })
+			transcoding(false)
+			r.control(`{"action":"next"}`, 200)
+			r.until("the next without them", func(v screenPlayView) bool { return v.ItemID == r.eps[1] && v.State == "playing" && v.Track == -1 })
+		})
+	}
+}
+
+// A player that shows them from the file needs no conversion.
+func TestScreenShowsImageSubsWithoutTranscoding(t *testing.T) {
+	r := plonkTest(t, "h264", audio("aac", "eng"), store.Stream{Type: "subtitle", Codec: "hdmv_pgs_subtitle", Language: "eng"})
+	if _, err := r.s.St.UpdateConfig(func(c *store.Config) error { c.EnableTranscode = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if v := r.play(r.eps[0], ""); len(v.Unavailable) != 0 {
+		t.Errorf("unavailable = %v", v.Unavailable)
+	}
+	r.control(`{"action":"subtitle","value":2}`, 200)
+	r.until("the subtitles", func(v screenPlayView) bool { return v.Track == 2 && v.State == "playing" })
 	r.whole(1)
 }

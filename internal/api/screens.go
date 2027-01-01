@@ -30,7 +30,7 @@ const (
 	// A TV has managed what it plays after this many seconds of it.
 	screenProof = 5
 	// unattendedMax is how many episodes start by themselves in a row
-	// before someone has to pick up the remote.
+	// before someone has to pick up the remote (screens_asking.go).
 	unattendedMax = 4
 	// screenErrorKeep is how long a failed play stays to be read.
 	screenErrorKeep = 2 * time.Minute
@@ -123,7 +123,8 @@ type screenPlayView struct {
 	Title    string         `json:"title"`
 	Subtitle string         `json:"subtitle"`
 	// State is starting, waiting (the TV may be asking whether to allow
-	// this), playing, paused, buffering or failed (see Error).
+	// this), playing, paused, buffering, asking (the title is over, and only
+	// "next" goes on) or failed (see Error).
 	State    string  `json:"state"`
 	Error    string  `json:"error,omitempty"`
 	Position float64 `json:"position"`
@@ -132,6 +133,9 @@ type screenPlayView struct {
 	// the one shown, or -1. Empty when they can only be chosen on the TV.
 	Tracks []store.Stream `json:"tracks"`
 	Track  int            `json:"track"`
+	// Unavailable are the indexes of the Tracks that can't be shown, because
+	// that takes converting the video and transcoding is off.
+	Unavailable []int `json:"unavailable"`
 	screenExtras
 }
 
@@ -211,8 +215,8 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 	s.screens.mu.Lock()
 	old := s.screens.plays[id]
 	s.screens.mu.Unlock()
-	busy := ""
-	if old != nil && old.user != u.ID && !old.over() {
+	busy, idle := "", old == nil || old.over() || old.asking()
+	if !idle && old.user != u.ID {
 		busy = "something from Lex"
 	}
 	conn, err := screens.DialAwake(p.dev, p.push)
@@ -233,7 +237,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, "couldn't connect to "+p.dev.Name)
 		return
 	}
-	if old == nil || old.over() {
+	if idle {
 		busy = conn.Busy()
 	}
 	if busy != "" && !req.Replace {
@@ -444,9 +448,10 @@ func (p *screenPlay) setLocked(state string, pos float64) {
 }
 
 func (p *screenPlay) view() screenPlayView {
+	unavailable := p.unavailable()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	v := screenPlayView{Screen: p.dev, ItemID: p.req.ItemID, State: p.state, Error: p.err, Position: p.positionLocked(), Tracks: nonNil(p.tracks), Track: p.req.Subtitle}
+	v := screenPlayView{Screen: p.dev, ItemID: p.req.ItemID, State: p.state, Error: p.err, Position: p.positionLocked(), Tracks: nonNil(p.tracks), Track: p.req.Subtitle, Unavailable: unavailable}
 	if p.cur != nil {
 		v.Title, v.Subtitle, v.Duration = p.cur.title, p.cur.subtitle, p.cur.plan.Duration
 	}
@@ -458,10 +463,13 @@ func (p *screenPlay) control(action string, value float64) error {
 	conn := p.connection()
 	p.mu.Lock()
 	p.alone = 0
-	cur, pos := p.cur, p.positionLocked()
+	cur, pos, asking := p.cur, p.positionLocked(), p.state == stateAsking
 	p.mu.Unlock()
 	if cur == nil || p.over() {
 		return errStarting
+	}
+	if asking && action != "next" {
+		return errAsking
 	}
 	var err error
 	switch action {
@@ -516,7 +524,12 @@ func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) er
 		return errors.New("those subtitles are no longer there")
 	}
 	image := i >= 0 && !tracks[i].TextSub
-	burn := cur.plan.BurnSubs || (image && (cur.plan.Method != "direct" || !p.showsInside(tracks[i], conn.Formats())))
+	convert := i >= 0 && p.converts(tracks[i], cur, conn.Formats())
+	possible := p.s.St.Config().EnableTranscode
+	if convert && !possible {
+		return errImageSubs
+	}
+	burn := cur.plan.BurnSubs || convert
 	apart := false
 	if !burn {
 		err := conn.SetTrack(max(idx, -1) + 1)
@@ -524,6 +537,9 @@ func (p *screenPlay) setSubtitle(conn screens.Conn, cur *openedPlan, idx int) er
 			return err
 		}
 		apart = err != nil
+		if apart && !possible {
+			return errImageSubs
+		}
 		burn = apart
 	}
 	p.mu.Lock()
@@ -539,8 +555,14 @@ func (p *screenPlay) run() {
 	defer close(p.done)
 	for {
 		st := p.playTitle()
-		if st.State == screens.Ended && !st.Stay && !p.quitting() && p.next() {
-			continue
+		if st.State == screens.Ended && !st.Stay && !p.quitting() {
+			ok, failed := p.stillThere()
+			if ok && p.next() {
+				continue
+			}
+			if failed != nil {
+				st = *failed
+			}
 		}
 		p.mu.Lock()
 		conn := p.conn
@@ -666,7 +688,11 @@ func (p *screenPlay) playTitle() screens.Status {
 		if p.quitting() {
 			return screens.Status{State: screens.Closed}
 		}
-		direct := !refused && p.takesWhole(f, formats) && !p.burns(f, p.connection())
+		whole := !refused && p.takesWhole(f, formats)
+		direct := whole && !p.burns(f, p.connection())
+		if !direct && p.dropImageSubs(f) {
+			direct = whole
+		}
 		var prof *stream.CastProfile
 		if p.dev.Kind == screens.FCast {
 			without := ""

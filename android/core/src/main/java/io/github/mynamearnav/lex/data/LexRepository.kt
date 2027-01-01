@@ -46,7 +46,7 @@ class LexRepository(context: Context, private val api: LexApi, account: AccountS
         return home
     }
 
-    suspend fun setPlayed(item: Item, on: Boolean) = mark(item.id, Mark(played = on, position = 0.0)) { api.setPlayed(item.id, on) }
+    suspend fun setPlayed(item: Item, on: Boolean, position: Double = 0.0) = mark(item.id, Mark(played = on, position = position)) { api.setPlayed(item.id, on, position) }
     suspend fun setWatchlist(item: Item, on: Boolean) = mark(item.id, Mark(watchlist = on)) { api.setWatchlist(item.id, on) }
     suspend fun setFavorite(item: Item, on: Boolean) = mark(item.id, Mark(favorite = on)) { api.setFavorite(item.id, on) }
     suspend fun forgetProgress(item: Item) = mark(item.id, Mark(position = 0.0)) { api.forgetProgress(item.id) }

@@ -47,15 +47,19 @@ import io.github.mynamearnav.lex.data.NoServer
 import io.github.mynamearnav.lex.data.Server
 import io.github.mynamearnav.lex.data.ServerAddress
 import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.data.left
 import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.data.number
+import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.data.words
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -116,6 +120,12 @@ class MainActivity : Activity() {
                 if (resumed) refreshTop()
             }
         }
+        scope.launch {
+            Lex.graph.preferences.current.map { it.hideSpoilers }.distinctUntilChanged().drop(1).collect {
+                screens.forEach { s -> s.stale = true }
+                if (resumed) refreshTop()
+            }
+        }
         // For tests of debug builds over adb: --es url, name and password sign in, and --el item plays something.
         // Any app could send these, so a released one doesn't listen.
         val name = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("name") else null
@@ -135,6 +145,8 @@ class MainActivity : Activity() {
         behind = null
         resumed = true
         refreshTop()
+        // Someone may have changed their preferences on a phone since.
+        if (Lex.signedIn) scope.launch { Lex.graph.me() }
         // The screensaver came on over a paused film, and someone is back.
         if (Lex.signedIn) TvPlayer.dozed?.let { TvPlayer.open(it.item, it.at, it.file, paused = true) }
     }
@@ -162,7 +174,6 @@ class MainActivity : Activity() {
         inside = Lex.signedIn
         val last = Lex.graph.account.lastUrl
         if (!inside) return signIn(if (last.isEmpty() || elsewhere) null else Server(last, "", false))
-        scope.launch { Lex.graph.me() }
         home()
     }
 
@@ -288,7 +299,7 @@ class MainActivity : Activity() {
     /** What holding OK on a card offers. The same words and icons as on the phone. */
     private fun options(i: Item) {
         val col = column(title(if (i.isEpisode) i.showTitle.ifEmpty { i.title } else i.title, 20f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), dp(8), dp(16), 0) })
-        col.addView(body(if (i.isEpisode) facts(i.number(), i.title) else facts(i.year.takeIf { it > 0 }?.toString(), i.progress?.let { _ -> i.left() }), 14f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), 0, dp(16), dp(8)) })
+        col.addView(body(if (i.isEpisode) facts(i.number(), if (i.isSpoiler(Lex.prefs)) null else i.title) else facts(i.year.takeIf { it > 0 }?.toString(), i.progress?.let { _ -> i.left() }), 14f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), 0, dp(16), dp(8)) })
         fun add(text: String, icon: Int, act: () -> Unit) = col.addView(button(text, icon, R.style.Row) { onBackPressed(); act() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         if (i.isShow) add("Open show", Icons.drawable.ic_info) { detail(i.id) }
         else {
@@ -724,6 +735,9 @@ class MainActivity : Activity() {
         shelves.list.addView(head)
         note(head, "")
         var buttons: LinearLayout? = null
+        // Someone asked for the details of an episode they haven't watched.
+        var revealed = false
+        var wasHidden = false
         var seasons: Picks? = null
         var picked = season
 
@@ -770,6 +784,7 @@ class MainActivity : Activity() {
             val children = r.children
             val show = r.show
             val file = r.files.firstOrNull()
+            val hidden = !revealed && item.isSpoiler(Lex.prefs)
             // Keeps focus on the same button when the page is brought up to date.
             val held = buttons?.let { b -> (0 until b.childCount).firstOrNull { i -> b.getChildAt(i).isFocused }?.let { i -> b.getChildAt(i).tag } }
             val inHead = head.hasFocus()
@@ -783,17 +798,17 @@ class MainActivity : Activity() {
             head.removeAllViews()
             fun words(v: View, top: Int, width: Int = 560) = head.addView(v, LinearLayout.LayoutParams(dp(width), WRAP_CONTENT).apply { topMargin = dp(top) })
             if (item.isEpisode && show != null) words(body(show.title).apply { setTextColor(getColor(R.color.brand)) }, 0)
-            words(title(item.title, 36f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 4)
+            words(title(if (hidden) item.shownTitle(Lex.prefs) else item.title, 36f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 4)
             val length = file?.duration ?: 0.0
             words(body(facts(
                 if (item.isEpisode) "Season ${item.season}, episode ${item.episode}" else "",
                 item.year.takeIf { y -> y > 0 }?.toString().orEmpty(),
                 if (length > 0) length(length) else "",
                 item.contentRating,
-                item.rating.takeIf { n -> n > 0 }?.let { n -> "%.1f/10".format(n) }.orEmpty(),
+                item.rating.takeIf { n -> n > 0 && !hidden }?.let { n -> "%.1f/10".format(n) }.orEmpty(),
                 item.genres.take(3).joinToString(", "),
             ), 14f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, 8)
-            val about = item.overview.ifEmpty { item.tagline }
+            val about = if (hidden) "The name and story of this episode are hidden until you’ve watched it." else item.overview.ifEmpty { item.tagline }
             if (about.isNotEmpty()) words(body(about, 16f).apply { maxLines = if (children.isEmpty()) 6 else 3; ellipsize = TextUtils.TruncateAt.END; setTextColor(getColor(R.color.text)) }, 16)
             if (file != null) words(body(facts(file), 14f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 12)
 
@@ -804,6 +819,7 @@ class MainActivity : Activity() {
                 val at = item.position
                 add("play", button(if (at > 0) "Resume, ${length(length - at)} left" else "Play", Icons.drawable.ic_play_fill, R.style.MainButton) { play(item) })
                 if (at > 0) add("start", button("Start over", Icons.drawable.ic_rotate_ccw) { play(item, 0.0) })
+                if (hidden) add("reveal", button("Reveal details", Icons.drawable.ic_eye) { revealed = true; fill(r) })
                 r.next?.let { n -> add("next", button("Next episode", Icons.drawable.ic_skip_forward) { detail(n.id, instead = true) }) }
                 if (show != null) add("all", button("All episodes", Icons.drawable.ic_list_video) {
                     val page = screens.indexOfLast { p -> p.item == show.id }
@@ -832,7 +848,9 @@ class MainActivity : Activity() {
             head.addView(sideways(row), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = -dp(SIDE); topMargin = dp(16); bottomMargin = dp(12) })
             if (top(s) && (inHead || view.findFocus() == null)) ((0 until row.childCount).map(row::getChildAt).firstOrNull { b -> b.tag == held } ?: row.getChildAt(0)).requestFocus()
 
-            if (back.drawable == null) Art.show(back, if (item.isEpisode) Images.wide(item, 1280) else Images.backdrop(item))
+            val art = if (hidden) Images.safeWide(item, 1280) else if (item.isEpisode) Images.wide(item, 1280) else Images.backdrop(item)
+            if (back.drawable == null || hidden != wasHidden) Art.show(back, art)
+            wasHidden = hidden
             if (children.isEmpty()) return
             // A show: its seasons, and the episodes of one.
             val next = r.nextEpisode

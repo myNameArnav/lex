@@ -132,8 +132,9 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     override fun play(item: Item, from: Double?, file: Long) = context.startActivity(PlayerActivity.intent(context, item, from, file))
     override fun options(item: Item) = show(item)
 
-    // Lex forgets the place in it, and for a whole show or season which episodes were watched before. Undo couldn't bring that back.
-    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, if (item.isPlayable && item.position == 0.0) ({ setPlayed(item, !on) }) else null)
+    // Lex forgets the place in it, and Undo brings that back for a title that wasn't watched. It can't for a watched one
+    // that someone was seeing again, nor which episodes of a show or season were watched before.
+    override fun setPlayed(item: Item, on: Boolean) = change(if (on) "Marked as watched" else "Marked as not watched", { setPlayed(item, on) }, if (item.isPlayable && (on || item.position == 0.0)) ({ setPlayed(item, !on, item.position) }) else null)
     override fun setWatchlist(item: Item, on: Boolean) = change(if (on) "Added to your watchlist" else "Removed from your watchlist", { setWatchlist(item, on) }, { setWatchlist(item, !on) })
     override fun setFavorite(item: Item, on: Boolean) = change(if (on) "Added to your favorites" else "Removed from your favorites", { setFavorite(item, on) }, { setFavorite(item, !on) })
     // The place in it is gone for good, so there is no Undo.

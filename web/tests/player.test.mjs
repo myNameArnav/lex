@@ -892,7 +892,7 @@ test('Live TV channel switching wraps around and Next means next channel', async
 test('shuffle plays its own order: Next is the next shuffled episode, then nothing', async () => {
   const { player } = await fixture();
   Object.assign(player, {
-    queue: { items: [{ id: 1 }, { id: 7 }], pos: 0, label: 'Shuffle' },
+    queue: { items: [{ id: 1, kind: 'episode' }, { id: 7, kind: 'episode' }], pos: 0, label: 'Shuffle' },
     titleEl: { append() {} }, nextBtn: { classList: classes() },
     loadPlan: async () => {}, setupMediaSession() {},
   });
@@ -901,6 +901,19 @@ test('shuffle plays its own order: Next is the next shuffled episode, then nothi
   player.queue.pos = 1;
   await player.start(7, 0);
   assert.equal(player.detail.next, null);
+});
+
+test('a queue handed back by a TV, with ids only, goes on in its order', async () => {
+  const { player } = await fixture();
+  Object.assign(player, {
+    queue: { items: [{ id: 1 }, { id: 7 }, { id: 8 }], pos: 0, label: '' },
+    titleEl: { append() {} }, nextBtn: { classList: classes() },
+    loadPlan: async () => {}, setupMediaSession() {},
+  });
+  await player.start(1, 0);
+  // The title itself, as the server describes it, and not just its id.
+  assert.equal(player.detail.next.userData.position, 45);
+  assert.equal(player.queue.items.length, 3);
 });
 
 test('PgUp / PgDn move between chapters, and PgDn near a chapter start goes to the one before', async () => {
@@ -1057,6 +1070,10 @@ test('credits come from detection, then a credits chapter late in the file, else
   // A chapter named Ending early on is not the credits.
   f.player.file = { id: 2, info: { chapters: [{ start: 0, end: 300, title: 'Ending' }, { start: 300, end: 1300, title: 'Part B' }, { start: 1300, end: 0, title: 'Credits' }] } };
   assert.deepEqual({ ...f.player.credits() }, { kind: 'credits', start: 1300, end: 1400, source: 'chapter' });
+  // Words that only contain "ed" or "ending" aren't credits; the short names are.
+  const late = (title) => { f.player.file.info.chapters[2].title = title; return f.player.credits()?.start ?? null; };
+  for (const t of ['United', 'Betrayed', 'Bending the rules']) assert.equal(late(t), null, t);
+  for (const t of ['ED', 'Ending', 'Outro', 'End credits']) assert.equal(late(t), 1300, t);
   f.player.segments = [{ kind: 'intro', start: 10, end: 90 }, { kind: 'credits', start: 1290, end: 1380, source: 'fingerprint' }];
   assert.equal(f.player.credits().start, 1290);
 });

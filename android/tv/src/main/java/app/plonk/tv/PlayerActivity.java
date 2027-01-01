@@ -11,6 +11,7 @@ import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.annotation.OptIn;
@@ -109,7 +110,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     panel = findViewById(R.id.panel);
     // It has no height yet when it first shows, and grows with what it says.
     panel.addOnLayoutChangeListener((v, l, t, r, b, wasL, wasT, wasR, wasB) -> { if (b - t != wasB - wasT) main.post(this::aboveThePanel); });
-    menu = new Menu(this, this::menuClosed);
+    menu = new Menu(this, this::menuClosed, this::besideTheMenu);
     timing = findViewById(R.id.timing);
     next = findViewById(R.id.next);
     findViewById(R.id.next_art).setClipToOutline(true);
@@ -298,7 +299,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
   private void cover() {
     Item item = playback.getItem();
     if (item == null) return;
-    String picture = Images.INSTANCE.wide(item, 960).getPath();
+    String picture = picture(item, 960);
     if (item.getUpdatedAt() > 0 && !picture.equals(artFor)) {
       artFor = picture;
       ImageView backdrop = findViewById(R.id.backdrop);
@@ -388,8 +389,12 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
 
   private boolean hasNext() { return playback.getNow() != null && playback.getNow().getNext() != null; }
 
+  private boolean isSpoiler(Item i) { return i != null && TextKt.isSpoiler(i, tv.getPrefs()); }
+
   /** Show, number and title, or just the title. */
-  private static String name(Item i) { return i == null ? "" : i.isEpisode() ? TextKt.facts(i.getShowTitle(), TextKt.number(i), i.getTitle()) : i.getTitle(); }
+  private String name(Item i) { return i == null ? "" : i.isEpisode() ? TextKt.facts(i.getShowTitle(), TextKt.number(i), isSpoiler(i) ? null : i.getTitle()) : i.getTitle(); }
+
+  private String picture(Item i, int width) { return (isSpoiler(i) ? Images.INSTANCE.safeWide(i, width) : Images.INSTANCE.wide(i, width)).getPath(); }
 
   private void findChapters() {
     Now now = playback.getNow();
@@ -494,6 +499,23 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     if (look.cover(raise ? by / (float) most + 0.03f : 0)) restyle();
   }
 
+  /** Moves the subtitles to the space the menu leaves, where they can be seen while choosing. */
+  private void besideTheMenu() {
+    int taken = menu.width(), screen = ((View) subtitles.getParent()).getWidth();
+    float left = screen > 0 ? 1 - taken / (float) screen : 1;
+    look.narrow(left);
+    FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) subtitles.getLayoutParams();
+    p.setMarginEnd(taken);
+    subtitles.setLayoutParams(p);
+    // Styled ones have their places on the picture, so they only keep them by getting smaller as a whole.
+    View frame = (View) styled.getParent();
+    styled.setPivotX(getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? screen - frame.getLeft() : -frame.getLeft());
+    styled.setPivotY(styled.getHeight());
+    styled.setScaleX(left);
+    styled.setScaleY(left);
+    if (shown != null) draw();
+  }
+
   private void hideSoon() {
     main.removeCallbacks(hide);
     // They say why nothing plays for as long as that lasts.
@@ -527,7 +549,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     boolean known = duration > 0;
     long left = known ? Math.max(0, duration - position) : 0;
     text(R.id.remaining, known ? "\u2212" + time(left) : "");
-    timeline.set(known ? Math.min(1, position / (float) duration) : 0, known ? shown.getBufferedPosition() / (float) duration : 0, target >= 0 ? TrackNames.join(time(target), named(Chapter.at(chapters, target))) : null);
+    timeline.set(known ? Math.min(1, position / (float) duration) : 0, known ? shown.getBufferedPosition() / (float) duration : 0, target >= 0 ? TrackNames.join(time(target), chapterTitle(Chapter.at(chapters, target))) : null);
     timeline.setChapters(chapters, duration);
     // The time being sought takes the place of the title.
     float fade = target >= 0 ? 0 : 1;
@@ -538,7 +560,8 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     text(R.id.about, TrackNames.join(picture == null ? null : TrackNames.picture(this, picture), ends, sleep));
   }
 
-  private static String named(Chapter c) { return c != null && c.named() ? c.title().trim() : null; }
+  /** Null if it says nothing, or too much. */
+  private String chapterTitle(Chapter c) { return c != null && c.named() && (c.routine() || !isSpoiler(playback.getItem())) ? c.title().trim() : null; }
 
   // Skipping
 
@@ -588,7 +611,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
 
   /** Whether to skip this without asking: the first time the film gets there by itself. */
   private boolean skipsItself(Chapter c) {
-    return tv.getSettings().getSkips() && c.routine() && !done.contains(c) && !(wentTo >= c.start() && wentTo < c.end());
+    return c.routine() && (c.credits() ? tv.getSettings().getSkipsCredits() : tv.getSettings().getSkips()) && !done.contains(c) && !(wentTo >= c.start() && wentTo < c.end());
   }
 
   private void forgetSkips() {
@@ -613,14 +636,21 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
   private void next() {
     if (shown == null) return;
     Item m = tv.next(), current = playback.getItem();
-    boolean show = false;
+    boolean show = false, atOnce = false;
     if (m != null && current != nextClosed && tv.duration() >= NEXT_MIN_MS && target < 0 && playback.getStage() == Stage.On.INSTANCE && tv.getQuestion() == null && !panelShown() && !menu.isOpen() && !cardOpen()) {
       long credits = Chapter.closing(chapters);
-      show = tv.remaining() <= NEXT_MS || credits > tv.duration() / 2 && tv.position() >= credits;
+      boolean over = credits > tv.duration() / 2 && tv.position() >= credits;
+      show = over || tv.remaining() <= Math.max(NEXT_MS, (tv.getPrefs().getCountdown() + 5) * 1000L);
+      // Whoever went back to the credits wants to see them.
+      atOnce = over && tv.getPrefs().getAutoSkipCredits() && tv.getPrefs().getAutoplayNext() && wentTo < credits;
     }
+    if (atOnce) tv.countDown(true, 0);
+    else tv.countDown(show, tv.getPrefs().getCountdown());
+    show = show && !atOnce;
     if (show) {
-      long seconds = (long) Math.ceil(tv.remaining() / 1000.0);
-      text(R.id.next_time, getString(R.string.next_in, time(seconds * 1000)));
+      double left = tv.counted();
+      long seconds = (long) Math.ceil(Math.min(left, tv.remaining() / 1000.0));
+      text(R.id.next_time, left < 0 ? getString(R.string.next_episode) : getString(R.string.next_in, time(seconds * 1000)));
       if (m != nextUp) fillNext(m);
     }
     if (show == (next.getVisibility() == View.VISIBLE)) return;
@@ -633,7 +663,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     text(R.id.next_title, name(m));
     ImageView art = findViewById(R.id.next_art);
     art.setVisibility(View.GONE);
-    Artwork.find(Images.INSTANCE.wide(m, 480).getPath(), (sharp, soft) -> {
+    Artwork.find(picture(m, 480), (sharp, soft) -> {
       if (m != nextUp) return;
       art.setImageBitmap(sharp);
       art.setVisibility(View.VISIBLE);
@@ -765,6 +795,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     menu.start(getString(R.string.more), null);
     if (!chapters.isEmpty()) menu.addLink(getString(R.string.chapters), chapterName(Chapter.at(chapters, tv.position())), from == R.string.chapters, this::openChapters);
     menu.addLink(getString(R.string.speed), speedName(shown.getPlaybackParameters().speed), from == R.string.speed, this::openSpeeds);
+    if (tv.getConverts()) menu.addLink(getString(R.string.quality), Names.INSTANCE.quality(playback.getQuality()), from == R.string.quality, this::openQuality);
     if (!fitsScreen()) menu.addLink(getString(R.string.picture), getString(pictureName(tv.getPicture())), from == R.string.picture, this::openPicture);
     menu.addLink(getString(R.string.sound), soundName(), from == R.string.sound, this::openSound);
     menu.addLink(getString(R.string.sleep), sleepName(), from == R.string.sleep, this::openSleep);
@@ -835,7 +866,9 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
   }
 
   private String chapterName(Chapter c) {
-    return c == null ? "" : c.named() ? c.title().trim() : getString(R.string.chapter_number, chapters.indexOf(c) + 1);
+    if (c == null) return "";
+    String title = chapterTitle(c);
+    return title != null ? title : getString(R.string.chapter_number, chapters.indexOf(c) + 1);
   }
 
   private void openSpeeds() {
@@ -845,6 +878,17 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
   }
 
   private String speedName(float speed) { return speed == 1 ? getString(R.string.normal) : new DecimalFormat("0.##").format(speed) + "\u00d7"; }
+
+  /** Less than the file has, for a slow connection. */
+  private void openQuality() {
+    menu.start(getString(R.string.quality), () -> openMore(R.string.quality));
+    int now = playback.getQuality();
+    for (kotlin.Pair<Integer, String> q : Names.INSTANCE.getQualities()) {
+      int most = q.getFirst();
+      menu.add(q.getSecond(), most == 0 ? getString(R.string.quality_original) : getString(R.string.quality_limit, Names.INSTANCE.megabits(most)), most == now, () -> { if (most != now) playback.limit(most); });
+    }
+    menu.show();
+  }
 
   private void openSleep() {
     menu.start(getString(R.string.sleep), () -> openMore(R.string.sleep));

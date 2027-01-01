@@ -61,8 +61,10 @@ can reach too (not, for example, a Tailscale name the TV can't resolve).
 Play on TV, on a movie's or episode's page and in the phone view, plays the
 title on a TV without the browser taking part. The server finds the TVs on
 its own network, starts the title, saves the progress and goes on to the next
-episode (if Autoplay next episode is on, up to four in a row before someone
-has to use the remote). The page becomes a remote and can be closed. It works
+episode (if Autoplay next episode is on). After four in a row that nobody
+touched, it gives the TV its screen back and the remote asks "Still watching?"
+for ten minutes, with a button for the next one. [Plonk](https://github.com/myNameArnav/plonk)
+asks on the TV itself, so there Lex doesn't. The page becomes a remote and can be closed. It works
 from any browser, including Firefox and iPhones, and from outside the home.
 
 The TV button at the top right of the player, or `t`, moves what you are

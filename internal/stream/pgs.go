@@ -59,8 +59,9 @@ func (s *Subs) extractSup(f *store.File, idx int, dst string) error {
 	tmp := dst + ".tmp"
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-i", src,
-		"-map", fmt.Sprintf("0:%d", idx), "-c:s", "copy", "-f", "sup", "-flush_packets", "1", "-y", tmp)
+	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error"}, proc.LocalInput(src)...)
+	cmd := exec.CommandContext(ctx, s.ffmpeg, append(args,
+		"-map", fmt.Sprintf("0:%d", idx), "-c:s", "copy", "-f", "sup", "-flush_packets", "1", "-y", tmp)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	start := time.Now()

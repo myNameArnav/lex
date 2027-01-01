@@ -366,7 +366,7 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 		input = p.Input
 	}
 	// Keep source timestamps so the player's timeline equals the file's.
-	args = append(args, "-copyts", "-fflags", "+genpts", "-i", input)
+	args = append(append(args, "-copyts", "-fflags", "+genpts"), proc.LocalInput(input)...)
 	if !p.VideoCopy && p.Burn >= 0 {
 		// Subtitles to burn in come from a second demuxer on the same file:
 		// sharing one demuxer with the audio stream roughly halves overlay
@@ -374,7 +374,7 @@ func buildArgs(cfg store.Config, ff FFInfo, f *store.File, p Params) ([]string, 
 		if p.Start > 0 {
 			args = append(args, "-ss", strconv.FormatFloat(p.Start, 'f', 3, 64))
 		}
-		args = append(args, "-copyts", "-i", input)
+		args = append(append(args, "-copyts"), proc.LocalInput(input)...)
 	}
 
 	var audio *store.Stream

@@ -32,6 +32,9 @@ type screenExtras struct {
 	Skips []intro.Segment `json:"skips"`
 	// Next names the title that follows ("S01E02"), or is "".
 	Next string `json:"next"`
+	// Queue are the titles left of a shuffle or playlist, or null when the
+	// show's own order decides.
+	Queue []int64 `json:"queue"`
 	// Volume is null when it can only be changed on the TV.
 	Volume *screens.Volume `json:"volume"`
 }
@@ -60,6 +63,7 @@ func (p *screenPlay) extrasLocked() screenExtras {
 	if p.conn != nil {
 		v.Volume = p.conn.Volume()
 	}
+	v.Queue = p.req.Queue
 	cur := p.cur
 	if cur == nil {
 		return v

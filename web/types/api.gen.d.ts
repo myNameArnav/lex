@@ -1128,11 +1128,13 @@ export interface screenPlayView {
   duration: number;
   tracks: Stream[];
   track: number;
+  unavailable: number[];
   showId?: number;
   audio: Stream[];
   audioTrack: number;
   skips: Segment[];
   next: string;
+  queue: number[];
   volume: Volume | null;
 }
 
@@ -1319,7 +1321,7 @@ export type ApiRoutes = [
   ["GET", `/api/items/${string}/lines`, linesResult, any],
   ["POST", `/api/items/${string}/match`, { ok: boolean; }, { Provider: string; ID: string; }],
   ["GET", `/api/items/${string}/missing`, MissingEpisodes, any],
-  ["POST", `/api/items/${string}/played`, { ok: boolean; }, { Played: boolean; }],
+  ["POST", `/api/items/${string}/played`, { ok: boolean; }, { played: boolean; position?: number; }],
   ["DELETE", `/api/items/${string}/progress`, { ok: boolean; }, any],
   ["POST", `/api/items/${string}/refresh`, { ok: boolean; }, any],
   ["GET", `/api/items/${string}/shuffle`, (Item | null)[], any],
