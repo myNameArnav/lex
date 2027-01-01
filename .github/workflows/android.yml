@@ -1,17 +1,18 @@
 name: Android
 # Builds and checks the app when it changes. The server's own checks are in
-# ci.yml, and releases build the app in container.yml.
+# ci.yml, and releases build the app in container.yml. Every PR starts this, as
+# main's ruleset requires "app" to report; it is skipped, which counts as
+# passed, when the app didn't change.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: &paths
-      - 'android/**'
-      - '!android/**.md'
-      - .github/workflows/android.yml
   # Fills the cache that pull requests read (they can't read each other's).
   push:
     branches: [main]
-    paths: *paths
+    paths:
+      - 'android/**'
+      - '!android/**.md'
+      - .github/workflows/android.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,8 +21,25 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Whether the app changed. If this can't tell, it is checked.
+  changes:
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
+          grep -vE '^android/.*\.md$' <<< "$files" | grep -qE '^android/|^\.github/workflows/android\.yml$' && app=true || app=false
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
   app:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.app != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
