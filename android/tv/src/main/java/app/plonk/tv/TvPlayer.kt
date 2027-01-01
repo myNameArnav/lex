@@ -416,6 +416,8 @@ object TvPlayer {
 
     /** Those Lex or the TV can show, with the TV's own language first. */
     fun subtitles(): List<Stream> = ordered(playback?.readable().orEmpty())
+    /** Whether the server makes a smaller version for a slow connection. */
+    val converts get() = graph.preferences.caps.value.transcode
     fun sounds(): List<Stream> = ordered(playback?.now?.file?.audio.orEmpty())
 
     private fun ordered(all: List<Stream>): List<Stream> {

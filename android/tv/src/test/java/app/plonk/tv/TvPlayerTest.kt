@@ -53,6 +53,14 @@ class TvPlayerTest {
         assertEquals(listOf(0, 5, 10), listOf(59_000L, 60_000L, 600_000L).map(::rewind))
     }
 
+    @Test fun `subtitles that are pictures keep their size beside a menu, as long as they fit`() {
+        fun beside(b: Look.Box) = Look.resize(Look.widen(b, 0.5f), 1f, 0f)
+        // Half as wide on half the screen.
+        assertEquals(Look.Box(0.25f, 0.8f, 0.5f, 0.1f), beside(Look.Box(0.375f, 0.8f, 0.25f, 0.1f)))
+        // Too wide, so it gets smaller without changing its shape.
+        assertEquals(Look.Box(0f, 0.85f, 1f, 0.05f), beside(Look.Box(0f, 0.8f, 1f, 0.1f)))
+    }
+
     private fun chapter(start: Long, title: String, end: Long = 0) = Chapter(start, end, title, Chapter.kind(title))
 
     @Test fun `chapters get an order and an end`() {

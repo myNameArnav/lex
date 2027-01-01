@@ -11,6 +11,7 @@ import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.annotation.OptIn;
@@ -109,7 +110,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     panel = findViewById(R.id.panel);
     // It has no height yet when it first shows, and grows with what it says.
     panel.addOnLayoutChangeListener((v, l, t, r, b, wasL, wasT, wasR, wasB) -> { if (b - t != wasB - wasT) main.post(this::aboveThePanel); });
-    menu = new Menu(this, this::menuClosed);
+    menu = new Menu(this, this::menuClosed, this::besideTheMenu);
     timing = findViewById(R.id.timing);
     next = findViewById(R.id.next);
     findViewById(R.id.next_art).setClipToOutline(true);
@@ -498,6 +499,23 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     if (look.cover(raise ? by / (float) most + 0.03f : 0)) restyle();
   }
 
+  /** Moves the subtitles to the space the menu leaves, where they can be seen while choosing. */
+  private void besideTheMenu() {
+    int taken = menu.width(), screen = ((View) subtitles.getParent()).getWidth();
+    float left = screen > 0 ? 1 - taken / (float) screen : 1;
+    look.narrow(left);
+    FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) subtitles.getLayoutParams();
+    p.setMarginEnd(taken);
+    subtitles.setLayoutParams(p);
+    // Styled ones have their places on the picture, so they only keep them by getting smaller as a whole.
+    View frame = (View) styled.getParent();
+    styled.setPivotX(getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? screen - frame.getLeft() : -frame.getLeft());
+    styled.setPivotY(styled.getHeight());
+    styled.setScaleX(left);
+    styled.setScaleY(left);
+    if (shown != null) draw();
+  }
+
   private void hideSoon() {
     main.removeCallbacks(hide);
     // They say why nothing plays for as long as that lasts.
@@ -777,6 +795,7 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
     menu.start(getString(R.string.more), null);
     if (!chapters.isEmpty()) menu.addLink(getString(R.string.chapters), chapterName(Chapter.at(chapters, tv.position())), from == R.string.chapters, this::openChapters);
     menu.addLink(getString(R.string.speed), speedName(shown.getPlaybackParameters().speed), from == R.string.speed, this::openSpeeds);
+    if (tv.getConverts()) menu.addLink(getString(R.string.quality), Names.INSTANCE.quality(playback.getQuality()), from == R.string.quality, this::openQuality);
     if (!fitsScreen()) menu.addLink(getString(R.string.picture), getString(pictureName(tv.getPicture())), from == R.string.picture, this::openPicture);
     menu.addLink(getString(R.string.sound), soundName(), from == R.string.sound, this::openSound);
     menu.addLink(getString(R.string.sleep), sleepName(), from == R.string.sleep, this::openSleep);
@@ -859,6 +878,17 @@ public class PlayerActivity extends Activity implements TvPlayer.Screen, Player.
   }
 
   private String speedName(float speed) { return speed == 1 ? getString(R.string.normal) : new DecimalFormat("0.##").format(speed) + "\u00d7"; }
+
+  /** Less than the file has, for a slow connection. */
+  private void openQuality() {
+    menu.start(getString(R.string.quality), () -> openMore(R.string.quality));
+    int now = playback.getQuality();
+    for (kotlin.Pair<Integer, String> q : Names.INSTANCE.getQualities()) {
+      int most = q.getFirst();
+      menu.add(q.getSecond(), most == 0 ? getString(R.string.quality_original) : getString(R.string.quality_limit, Names.INSTANCE.megabits(most)), most == now, () -> { if (most != now) playback.limit(most); });
+    }
+    menu.show();
+  }
 
   private void openSleep() {
     menu.start(getString(R.string.sleep), () -> openMore(R.string.sleep));
