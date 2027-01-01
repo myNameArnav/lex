@@ -112,6 +112,8 @@ type fcast4Conn struct {
 	tracks4                // which tracks there are and which play (fcast4_tracks.go)
 	formats  Formats
 	name     string
+	app      string // the player, and its version
+	version  string
 	barred   bool // it doesn't want to hear from this server
 	vol      Volume
 	// How loud and fast it played. A player may go back to its defaults

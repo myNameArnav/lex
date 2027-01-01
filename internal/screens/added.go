@@ -60,7 +60,7 @@ func Identify(addr string) (Device, error) {
 // introLocked reads the player's introduction.
 func (k *fcast4Conn) introLocked(m flat.Reader) {
 	can := m.Table(1).Table(0)
-	k.name = m.Table(0).String(0)
+	k.name, k.app, k.version = m.Table(0).String(0), m.Table(0).String(1), m.Table(0).String(2)
 	k.subs = can.Bool(7)
 	k.formats = Formats{Video: can.Strings(2), Audio: can.Strings(3), Subtitles: can.Strings(4)}
 	if !k.greeted {

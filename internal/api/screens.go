@@ -30,7 +30,7 @@ const (
 	// A TV has managed what it plays after this many seconds of it.
 	screenProof = 5
 	// unattendedMax is how many episodes start by themselves in a row
-	// before someone has to pick up the remote.
+	// before someone has to pick up the remote (screens_asking.go).
 	unattendedMax = 4
 	// screenErrorKeep is how long a failed play stays to be read.
 	screenErrorKeep = 2 * time.Minute
@@ -123,7 +123,8 @@ type screenPlayView struct {
 	Title    string         `json:"title"`
 	Subtitle string         `json:"subtitle"`
 	// State is starting, waiting (the TV may be asking whether to allow
-	// this), playing, paused, buffering or failed (see Error).
+	// this), playing, paused, buffering, asking (the title is over, and only
+	// "next" goes on) or failed (see Error).
 	State    string  `json:"state"`
 	Error    string  `json:"error,omitempty"`
 	Position float64 `json:"position"`
@@ -214,8 +215,8 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 	s.screens.mu.Lock()
 	old := s.screens.plays[id]
 	s.screens.mu.Unlock()
-	busy := ""
-	if old != nil && old.user != u.ID && !old.over() {
+	busy, idle := "", old == nil || old.over() || old.asking()
+	if !idle && old.user != u.ID {
 		busy = "something from Lex"
 	}
 	conn, err := screens.DialAwake(p.dev, p.push)
@@ -236,7 +237,7 @@ func (s *Server) playOnScreen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 502, "couldn't connect to "+p.dev.Name)
 		return
 	}
-	if old == nil || old.over() {
+	if idle {
 		busy = conn.Busy()
 	}
 	if busy != "" && !req.Replace {
@@ -462,10 +463,13 @@ func (p *screenPlay) control(action string, value float64) error {
 	conn := p.connection()
 	p.mu.Lock()
 	p.alone = 0
-	cur, pos := p.cur, p.positionLocked()
+	cur, pos, asking := p.cur, p.positionLocked(), p.state == stateAsking
 	p.mu.Unlock()
 	if cur == nil || p.over() {
 		return errStarting
+	}
+	if asking && action != "next" {
+		return errAsking
 	}
 	var err error
 	switch action {
@@ -551,8 +555,14 @@ func (p *screenPlay) run() {
 	defer close(p.done)
 	for {
 		st := p.playTitle()
-		if st.State == screens.Ended && !st.Stay && !p.quitting() && p.next() {
-			continue
+		if st.State == screens.Ended && !st.Stay && !p.quitting() {
+			ok, failed := p.stillThere()
+			if ok && p.next() {
+				continue
+			}
+			if failed != nil {
+				st = *failed
+			}
 		}
 		p.mu.Lock()
 		conn := p.conn

@@ -143,7 +143,7 @@ func (tv *TV) fcast4(raw net.Conn, conf *tls.Config) {
 	tv.mu.Lock()
 	tv.pick = set
 	tv.mu.Unlock()
-	send(7, flat.Table{flat.Table{"Test TV"}, flat.Table{flat.Table{nil, nil, tv.CanVideo, tv.CanAudio, tv.CanSubs, nil, nil, true}}})
+	send(7, flat.Table{flat.Table{"Test TV", tv.Player, tv.Version}, flat.Table{flat.Table{nil, nil, tv.CanVideo, tv.CanAudio, tv.CanSubs, nil, nil, true}}})
 	if tv.Blocks {
 		readPacket(c)
 		send(23, flat.Table{uint8(7), uint32(1)})
