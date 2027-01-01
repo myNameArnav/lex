@@ -4,10 +4,6 @@ name: Security
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - '**.md'
-      - internal/version/VERSION
-      - LICENSE
   workflow_dispatch:
 permissions:
   contents: read

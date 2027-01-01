@@ -25,8 +25,14 @@ last release, its file is copied over instead of built again. See
 
 ## CI
 
-CI runs on pull requests only (merging doesn't run it again; PRs that only
-change docs or the version number skip it). It checks formatting, module
+`main` has a ruleset: a pull request can only be merged, by anyone, once
+`check`, `app` and `security` have passed. All three report on every pull
+request, or it could never be merged: `check` passes by itself when only docs,
+the Android app or the version number changed, and `app` is skipped, which
+counts, when the app didn't. To get around it in an emergency, turn the ruleset
+off in the repository's settings.
+
+CI runs on pull requests only (merging doesn't run it again). It checks formatting, module
 consistency, race tests, `go vet`, JavaScript/shell syntax, Compose
 configuration, publication privacy, secrets and vulnerabilities, as parallel
 jobs. `scripts/test-go.py` spreads each package's Go tests over several

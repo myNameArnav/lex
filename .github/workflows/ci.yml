@@ -1,26 +1,22 @@
 name: CI
 # Checks run on pull requests only: a PR's run tests it merged into main, so
 # the merge itself needn't run again. A push to main only fills the build
-# caches that pull requests read (they can't read each other's). PRs that only change docs or the version
-# number (releases) skip it, and so do draft PRs: CI runs once the PR is
-# marked ready for review. The Android app's own checks are in android.yml,
-# and the scans for secrets and personal data, which every PR gets, in
-# security.yml.
+# caches that pull requests read (they can't read each other's). On PRs that
+# only change docs, the Android app or the version number (releases) "check"
+# passes without running the rest. It has to report something: main's ruleset
+# requires it, and a PR can't be merged while a required check is missing.
+# Draft PRs skip everything: CI runs once the PR is marked ready for review.
+# The Android app's own checks are in android.yml, and the scans for secrets
+# and personal data, which every PR gets, in security.yml.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - '**.md'
-      - internal/version/VERSION
-      - LICENSE
-      - 'android/**'
-      - .github/workflows/android.yml
-      - .github/workflows/security.yml
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -41,8 +37,25 @@ env:
   FFMPEG_RELEASE_SHA256: 3e2b1b759fa9daa8f2440b5c23777d253a54bc58c0ac9579340f1cb5bcb4c420
 # The checks run as parallel jobs; "check" passes only when all of them do.
 jobs:
+  # Whether anything changed that the checks look at. If this can't tell, they run.
+  changes:
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.files.outputs.server }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
+          grep -qvE '\.md$|^LICENSE$|^internal/version/VERSION$|^android/|^\.github/workflows/(android|security)\.yml$' <<< "$files" && server=true || server=false
+          echo "server=$server" | tee -a "$GITHUB_OUTPUT"
   test:
-    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -79,7 +92,8 @@ jobs:
           LEX_REQUIRE_FFMPEG: 1 # fail, don't skip
         run: python3 scripts/test-go.py $RACE
   lint:
-    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -117,7 +131,8 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.rpi.yml config --quiet
           for pid in "${pids[@]}"; do wait "$pid"; done
   types:
-    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -135,16 +150,20 @@ jobs:
         run: bun scripts/build-ui.mjs "$RUNNER_TEMP/web/static"
   check:
     if: ${{ always() && github.event_name != 'push' && !github.event.pull_request.draft }}
-    needs: [test, lint, types]
+    needs: [changes, test, lint, types]
     runs-on: ubuntu-latest
     steps:
       - name: All checks passed
         run: |
+          echo "Server changed: ${SERVER:-unknown}. Job results: $RESULTS"
+          want=success
+          if [ "$SERVER" = false ]; then want=skipped; fi
           for result in $RESULTS; do
-            test "$result" = success || { echo "Job results: $RESULTS"; exit 1; }
+            test "$result" = "$want"
           done
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          SERVER: ${{ needs.changes.outputs.server }}
+          RESULTS: ${{ needs.test.result }} ${{ needs.lint.result }} ${{ needs.types.result }}
   # Compiles everything the checks need and saves it on main. The key only
   # changes with the dependencies, Go or this file, so most pushes find the
   # cache in place and stop there.
