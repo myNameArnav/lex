@@ -6,6 +6,7 @@ import { h, icons, lazyImg, popupMenu, run, fmtEpisode, motionOK, timeLeft, plur
 import { api, img } from '../api.js';
 import { focusAfterRoute, play, refreshSoft } from '../app.js';
 import { addToPlaylist } from './playlists.js';
+import { setWatched } from '../watched.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
 /** @typedef {import('../../../types/api.gen').UserData} UserData */
@@ -85,8 +86,8 @@ function posterMenuButton(it) {
   });
   if (it.kind === 'movie') {
     items.push(ud.played
-      ? { label: 'Mark unwatched', icon: 'check', onClick: async () => { if (await run(null, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: false } }), 'Marked unwatched')) refreshSoft(); } }
-      : { label: 'Mark watched', icon: 'check', onClick: async () => { if (await run(null, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: true } }), 'Marked watched')) refreshSoft(); } });
+      ? { label: 'Mark unwatched', icon: 'check', onClick: async () => { if (await run(null, () => setWatched(it, false), 'Marked unwatched')) refreshSoft(); } }
+      : { label: 'Mark watched', icon: 'check', onClick: async () => { if (await run(null, () => setWatched(it, true), 'Marked watched')) refreshSoft(); } });
   }
   items.push({ label: 'Add to playlist…', icon: 'listPlus', onClick: () => addToPlaylist(it) });
   return h('button', { class: 'btn icon ghost sm card-more', type: 'button', title: 'More', 'aria-label': `More for ${it.title}`, dataset: { focusKey: `card-more-${it.id}` }, html: icons.more, onclick: (e) => popupMenu(e.currentTarget, items) });
@@ -133,7 +134,7 @@ function landMenuButton(it, title, card) {
     if (key && c.contains(document.activeElement)) focusAfterRoute(key);
     refreshSoft();
   };
-  const items = [{ label: 'Details', icon: 'info', onClick: () => { location.hash = `#/item/${it.id}`; } }, { label: 'Mark watched', icon: 'check', onClick: () => act(() => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: true } }), 'Marked watched') }];
+  const items = [{ label: 'Details', icon: 'info', onClick: () => { location.hash = `#/item/${it.id}`; } }, { label: 'Mark watched', icon: 'check', onClick: () => act(() => setWatched(it, true), 'Marked watched') }];
   if (ud.position > 0) items.push({ label: 'Remove from Continue watching', icon: 'close', onClick: () => act(() => api(`/api/items/${it.id}/progress`, { method: 'DELETE' }), 'Removed from Continue watching') });
   return h('button', { class: 'btn icon ghost sm card-more', type: 'button', title: 'More', 'aria-label': `More for ${title}`, dataset: { focusKey: `land-more-${it.id}` }, html: icons.more, onclick: (e) => {
     e.stopPropagation();

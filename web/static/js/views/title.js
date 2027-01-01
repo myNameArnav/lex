@@ -13,6 +13,7 @@ import { state, titleRequests, play, refreshSoft, refreshLater } from '../app.js
 import { scroller, rove, FLAGS, putFlag } from './cards.js';
 import { showView, seasonEpisodes } from './show.js';
 import { linesButton } from './lines.js';
+import { setWatched } from '../watched.js';
 import { addToPlaylist } from './playlists.js';
 import { editDetails } from './edit-details.js';
 import { markAllConfirm } from '../season.js';
@@ -131,7 +132,7 @@ export function watchedButton(it, onChange = null) {
   return h('button', { class: 'btn lg icon', title: label, 'aria-label': label, 'aria-pressed': String(played), dataset: { focusKey: `watched-${it.id}` }, style: played ? { color: 'var(--good)' } : null, html: icons.check, onclick: async (e) => {
     const b = e.currentTarget;
     if (show && !(await confirmDialog(markAllConfirm(it.childCount, `“${it.title}”`, !played, 'show')))) return;
-    if (await run(b, () => api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } }), played ? 'Marked unwatched' : 'Marked watched')) {
+    if (await run(b, () => setWatched(it, !played), played ? 'Marked unwatched' : 'Marked watched')) {
       if (onChange) onChange(!played);
       else refreshSoft();
     }

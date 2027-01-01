@@ -14,6 +14,7 @@ import { versionLabel, orderFiles } from '../versions.js';
 import { transition } from '../motion.js';
 import { api, img, castImg } from '../api.js';
 import { downloadFile } from '../download.js';
+import { setWatched } from '../watched.js';
 import { detectPlatform, playIntent, linkNote } from '../play-links.js';
 
 /** @typedef {import('../../../types/api.gen').Item} Item */
@@ -622,9 +623,9 @@ function playView(d, queue = null) {
   setWatchedLabel();
   watchedBtn.onclick = async () => {
     try {
-      await api(`/api/items/${it.id}/played`, { method: 'POST', body: { played: !played } });
+      const position = await setWatched(it, !played);
       played = !played;
-      it.userData = { ...it.userData, played };
+      it.userData = { ...it.userData, played, position };
       setWatchedLabel();
       if (it.kind === 'episode') metadata();
       toast(played ? 'Marked watched' : 'Marked unwatched');

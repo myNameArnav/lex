@@ -63,8 +63,9 @@ func (s *Store) UndoPlayed(uid, itemID int64, wasPlayed bool, position float64) 
 // (all its episodes) or a single item. Unlike MarkPlayed, which records a
 // finished playback, marking something that is already watched doesn't add
 // a play or move it in Next Up. It's one statement, so a show is never left
-// half-marked.
-func (s *Store) MarkTreePlayed(uid, itemID int64, played bool) error {
+// half-marked. Unmarking a single title can put back the resume point that
+// marking it had cleared: resume, in seconds, or 0 for none.
+func (s *Store) MarkTreePlayed(uid, itemID int64, played bool, resume float64) error {
 	it, err := s.Item(itemID)
 	if err != nil {
 		return err
@@ -78,9 +79,13 @@ func (s *Store) MarkTreePlayed(uid, itemID int64, played bool) error {
 	default:
 		cond = `e.id=:id`
 	}
+	if it.Kind == "show" || it.Kind == "season" {
+		resume = 0 // it belongs to one episode
+	}
 	args := []any{sql.Named("uid", uid), sql.Named("id", itemID), sql.Named("now", now())}
 	if !played {
-		_, err = s.db.Exec(`UPDATE user_data SET played=0,position=0 WHERE user_id=:uid AND item_id IN (SELECT e.id FROM items e WHERE `+cond+`)`, args...)
+		args = append(args, sql.Named("resume", resume))
+		_, err = s.db.Exec(`UPDATE user_data SET played=0,position=:resume WHERE user_id=:uid AND item_id IN (SELECT e.id FROM items e WHERE `+cond+`)`, args...)
 		return err
 	}
 	// "WHERE true": an upsert's SELECT needs a WHERE clause to parse.
