@@ -26,6 +26,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Phones are 64-bit, and many TVs are 32-bit only. The x86 libraries were 44% of the
+            // download, for emulators; debug builds still have them.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             // Signed with this computer's own key, so that it installs. Releases are built
             // with -Punsigned, and container.yml signs them with Lex's key afterwards.
             if (!providers.gradleProperty("unsigned").isPresent) signingConfig = signingConfigs.getByName("debug")
