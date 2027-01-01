@@ -571,7 +571,9 @@ func (d *Detector) chromaprint(ctx context.Context, ep *episode, from, secs floa
 		if from > 0 {
 			args = append(args, "-ss", strconv.FormatFloat(from, 'f', 3, 64))
 		}
-		args = append(args, "-t", strconv.FormatFloat(secs, 'f', 1, 64), "-i", path, "-map", "0:"+strconv.Itoa(audio), "-vn", "-sn", "-dn",
+		args = append(args, "-t", strconv.FormatFloat(secs, 'f', 1, 64))
+		args = append(args, proc.LocalInput(path)...)
+		args = append(args, "-map", "0:"+strconv.Itoa(audio), "-vn", "-sn", "-dn",
 			"-ac", "1", "-f", "chromaprint", "-fp_format", "raw", "-")
 		out.Reset()
 		errb.Reset()

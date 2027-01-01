@@ -424,7 +424,8 @@ func (g *Generator) generateAttempt(run context.Context, f *store.File, hw bool)
 	if skip > 0 {
 		args = append(args, "-ss", strconv.Itoa(skip))
 	}
-	args = append(args, "-i", src, "-an", "-sn", "-dn",
+	args = append(args, proc.LocalInput(src)...)
+	args = append(args, "-an", "-sn", "-dn",
 		"-vf", fmt.Sprintf("fps=1/%d,scale=%d:%d:flags=fast_bilinear,tile=%dx%d", interval, width, height, cols, rows),
 		"-q:v", "7", "-start_number", strconv.Itoa(done+1), "-f", "image2", filepath.Join(tmp, "%d.jpg"))
 	// One whole-file background read at a time (see proc.AcquireDisk).
