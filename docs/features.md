@@ -266,6 +266,13 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   and metadata jobs. Tasks & logs shows when Lex is waiting for recovery.
   Manual scans remain available. Cache cleanup and periodic scans wait for
   playback to finish.
+- The Android app on a phone or tablet keeps movies, episodes and whole seasons:
+  the download button is on a title's page and beside its episodes, and
+  **Downloads** on the home screen lists them with the space they take. Downloads
+  go on by themselves after a lost connection or a restart, use Wi-Fi only
+  unless you allow mobile data, and leave 300 MB of the phone free. Signing out
+  deletes them. If you take a library away from someone, what their phone
+  already has stays there.
 - Smaller copies that an app asks for, to keep on a phone, are converted in the
   background: one at a time, in quiet hours, and only while nothing plays. A
   conversion gives up its transcode slot as soon as a viewer needs it and goes

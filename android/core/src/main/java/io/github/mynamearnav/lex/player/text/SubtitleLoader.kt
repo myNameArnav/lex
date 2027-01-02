@@ -13,11 +13,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
 
 /** Whether Lex can hand out a track by itself. The rest are pictures it has to draw into the film. */
 val Stream.fetchable get() = textSub || (codec == "hdmv_pgs_subtitle" && !external)
+
+/** Shown with their own fonts and colours. */
+val Stream.styled get() = codec in setOf("ass", "ssa") && !downloaded
+
+/** What Lex is asked to send it as: vtt, ass or sup. */
+val Stream.fileKind get() = if (!textSub) "sup" else if (styled) "ass" else "vtt"
+
+/** @return the track as far as Lex has read it, and whether there is more to come */
+suspend fun Graph.fetchSubtitle(file: MediaFile, track: Stream): Pair<ByteArray, Boolean> = withContext(Dispatchers.IO) {
+    http.newCall(Request.Builder().url(api.url("/api/files/${file.id}/subs/${track.index}.${track.fileKind}", "v" to file.mtime)).build()).execute().use {
+        if (!it.isSuccessful) throw Refusal(it.code, "The server answered with error ${it.code}.")
+        it.body.bytes() to (it.header("X-Lex-Partial") == "1")
+    }
+}
 
 /** Fetches subtitles from Lex. */
 class SubtitleLoader(context: Context, private val graph: Graph) {
@@ -28,8 +43,8 @@ class SubtitleLoader(context: Context, private val graph: Graph) {
      * again until it has all of them.
      */
     fun load(file: MediaFile, track: Stream): Flow<SubtitleFile> = flow {
-        val styled = track.codec in setOf("ass", "ssa") && !track.downloaded
-        val kind = if (!track.textSub) "sup" else if (styled) "ass" else "vtt"
+        val styled = track.styled
+        val kind = track.fileKind
         val fonts = if (styled) fonts(file) else emptyList()
         fun read(b: ByteArray) = if (kind == "sup") PictureFile(b) else TextFile(b, styled, fonts)
         // Those beside the film can be changed without the film changing.
@@ -37,10 +52,7 @@ class SubtitleLoader(context: Context, private val graph: Graph) {
         if (saved?.exists() == true) return@flow emit(read(saved.readBytes()))
         var wait = 3000L
         while (true) {
-            val (bytes, partial) = graph.http.newCall(Request.Builder().url(graph.api.url("/api/files/${file.id}/subs/${track.index}.$kind", "v" to file.mtime)).build()).execute().use {
-                if (!it.isSuccessful) throw Refusal(it.code, "The server answered with error ${it.code}.")
-                it.body.bytes() to (it.header("X-Lex-Partial") == "1")
-            }
+            val (bytes, partial) = graph.fetchSubtitle(file, track)
             emit(read(bytes))
             if (!partial) {
                 if (saved != null) keep(saved, bytes)

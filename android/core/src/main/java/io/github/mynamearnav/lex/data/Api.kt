@@ -126,4 +126,4 @@ suspend fun Call.read(): String {
     }
 }
 
-private fun errorIn(text: String) = runCatching { lexJson.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+internal fun errorIn(text: String) = runCatching { lexJson.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull }.getOrNull()

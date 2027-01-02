@@ -1,0 +1,67 @@
+package io.github.mynamearnav.lex.offline
+
+import androidx.compose.runtime.Immutable
+import io.github.mynamearnav.lex.data.Detail
+import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.MediaFile
+import io.github.mynamearnav.lex.player.isInParts
+import io.github.mynamearnav.lex.player.pick
+import kotlinx.serialization.Serializable
+
+/** What keeps a download from going on. */
+enum class Hitch {
+    None,
+    /** The phone is full. */
+    Space,
+    /** Over the server's limit for those who aren't at home. */
+    TooLarge,
+    /** The server no longer has it, or not for this account. */
+    Gone,
+    /** The server said no. Its words are in [Download.said]. */
+    Refused,
+}
+
+/** A file of a title. @param size in bytes, 0 until the server said. @param etag names the version that was begun */
+@Immutable @Serializable
+data class Piece(val file: Long, val size: Long = 0, val etag: String = "", val done: Boolean = false)
+
+/**
+ * A movie or an episode for this phone.
+ * @param detail only has the item until the download begins
+ * @param wanted the version someone chose, or 0 for the best one
+ * @param pieces one, or the parts of a movie that comes in several
+ * @param complete whether the subtitles are there too
+ * @param added when, in milliseconds. Downloads go in that order
+ */
+@Immutable @Serializable
+data class Download(
+    val detail: Detail, val wanted: Long = 0, val pieces: List<Piece> = emptyList(), val complete: Boolean = false,
+    val added: Long = 0, val hitch: Hitch = Hitch.None, val said: String = "",
+) {
+    val item: Item get() = detail.item
+    val id get() = item.id
+    /** It plays without the server. */
+    val ready get() = complete && pieces.isNotEmpty() && pieces.all { it.done }
+    /** There is something left that the server may still give. */
+    val pending get() = !ready && hitch != Hitch.Gone && hitch != Hitch.Refused
+    /** The whole of it, in bytes. 0 while that isn't known. */
+    val size get() = if (pieces.isNotEmpty() && pieces.all { it.size > 0 }) pieces.sumOf { it.size } else 0
+
+    /** What the server says now. Files that are here or begun are kept, unless it has others in their place. */
+    fun renewed(now: Detail): Download {
+        val files = now.wantedFiles(wanted)
+        return copy(detail = now, pieces = files.map { f -> pieces.firstOrNull { it.file == f.id } ?: Piece(f.id, f.size) })
+    }
+
+    fun with(piece: Piece) = copy(pieces = pieces.map { if (it.file == piece.file) piece else it })
+}
+
+/** All parts of a movie that comes in several, else the chosen version or the best one. */
+private fun Detail.wantedFiles(wanted: Long): List<MediaFile> = if (isInParts()) files.sortedBy { it.part } else listOfNotNull(pick(wanted))
+
+/** How much of a download is here. */
+@Immutable
+data class Moving(val id: Long, val bytes: Long, val size: Long) {
+    /** 0 to 1, or null while the size isn't known. */
+    val share: Float? get() = if (size > 0) (bytes.toDouble() / size).toFloat().coerceIn(0f, 1f) else null
+}

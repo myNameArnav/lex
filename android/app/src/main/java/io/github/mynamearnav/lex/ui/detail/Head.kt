@@ -1,7 +1,5 @@
 package io.github.mynamearnav.lex.ui.detail
 
-import io.github.mynamearnav.lex.ui.theme.LexCorner
-import io.github.mynamearnav.lex.ui.theme.LexCornerShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.left
+import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.ui.common.Artwork
 import io.github.mynamearnav.lex.ui.common.Badge
 import io.github.mynamearnav.lex.ui.common.LocalActions
@@ -67,12 +67,17 @@ import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Placeholder
 import io.github.mynamearnav.lex.ui.common.ProgressLine
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.data.left
-import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.ui.common.pageHere
 import io.github.mynamearnav.lex.ui.common.rememberSlow
 import io.github.mynamearnav.lex.ui.common.sharedArt
+import io.github.mynamearnav.lex.ui.downloads.DownloadMark
+import io.github.mynamearnav.lex.ui.downloads.LocalDownloads
+import io.github.mynamearnav.lex.ui.downloads.canDownload
+import io.github.mynamearnav.lex.ui.downloads.downloadWord
+import io.github.mynamearnav.lex.ui.downloads.rememberDownloadTap
 import io.github.mynamearnav.lex.ui.theme.Lex
+import io.github.mynamearnav.lex.ui.theme.LexCorner
+import io.github.mynamearnav.lex.ui.theme.LexCornerShape
 
 /**
  * The wide picture. [framed] beside other things; else it fills the top of the screen, with a fade
@@ -236,7 +241,7 @@ private fun Trouble(text: String) = Row(verticalAlignment = Alignment.CenterVert
     Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
 }
 
-/** Each has its own quarter of the row, so that none moves when the last one comes or goes. */
+/** Each has its own part of the row, so that none moves when the last one comes or goes. */
 @Composable
 private fun MoreActions(page: TitlePage) {
     val actions = LocalActions.current
@@ -252,11 +257,16 @@ private fun MoreActions(page: TitlePage) {
             Toggle(R.drawable.ic_heart, R.drawable.ic_heart_fill, "Favorite", item.userData?.favorite == true, cell, inRow) { actions.setFavorite(item, it) }
         }
         Toggle(R.drawable.ic_circle_check, R.drawable.ic_circle_check, "Watched", item.watched, cell, inRow) { page.mark(item, it) }
+        val saved = LocalDownloads.current[item.id]
+        if (item.isPlayable && (saved != null || canDownload() && page.file != null)) {
+            val color = if (saved?.ready == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Action({ DownloadMark(saved) }, downloadWord(saved), color, inRow, cell.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = rememberDownloadTap(item, page.playFile)))
+        }
         if (canRestart) Action(R.drawable.ic_rotate_ccw, "Start over", MaterialTheme.colorScheme.onSurfaceVariant, inRow, cell.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = restart))
         else if (!inRow) Spacer(cell)
     }
     if (inRow) FlowRow(Modifier.offset(x = (-8).dp)) { all(Modifier) }
-    else Row(Modifier.fillMaxWidth().widthIn(max = 440.dp)) { all(Modifier.weight(1f)) }
+    else Row(Modifier.fillMaxWidth().widthIn(max = 520.dp)) { all(Modifier.weight(1f)) }
 }
 
 @Composable
@@ -266,13 +276,17 @@ private fun Toggle(icon: Int, filled: Int, label: String, on: Boolean, modifier:
     Action(if (on) filled else icon, label, color, inRow, modifier.clip(MaterialTheme.shapes.small).toggleable(on, role = Role.Checkbox) { feel.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff); set(it) })
 }
 
-/** An icon with its name beside it, or below. */
 @Composable
 private fun Action(icon: Int, label: String, color: Color, inRow: Boolean, modifier: Modifier) =
+    Action({ Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color) }, label, color, inRow, modifier)
+
+/** An icon with its name beside it, or below. */
+@Composable
+private fun Action(icon: @Composable () -> Unit, label: String, color: Color, inRow: Boolean, modifier: Modifier) =
     if (inRow) Row(modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color)
+        icon()
         Text(label, Modifier.padding(start = 8.dp, end = 4.dp), style = MaterialTheme.typography.titleSmall, color = color)
     } else Column(modifier.heightIn(min = 60.dp).padding(vertical = 8.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color)
+        icon()
         Text(label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center, maxLines = 2)
     }

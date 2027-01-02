@@ -1,6 +1,7 @@
 package io.github.mynamearnav.lex
 
 import android.app.Application
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -12,11 +13,16 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import io.github.mynamearnav.lex.data.LexImage
+import io.github.mynamearnav.lex.downloads.DownloadWorker
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.File
 
-class App : Application(), GraphOwner, SingletonImageLoader.Factory {
-    override val graph by lazy { Graph(this, BuildConfig.VERSION_NAME) }
+class App : Application(), GraphOwner, SingletonImageLoader.Factory, Configuration.Provider {
+    override val graph by lazy { Graph(this, BuildConfig.VERSION_NAME).apply { downloads.wake = { DownloadWorker.start(this@App, this) } } }
+
+    /** WorkManager starts with the first download, and not with the app. */
+    override val workManagerConfiguration get() = Configuration.Builder().build()
 
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
         .components {
@@ -24,6 +30,7 @@ class App : Application(), GraphOwner, SingletonImageLoader.Factory {
             add(OkHttpNetworkFetcherFactory(callFactory = {
                 Call.Factory { graph.http.newCall(it.newBuilder().header("Accept", "image/webp,image/*").build()) }
             }))
+            add(Mapper<LexImage, File> { image, _ -> image.saved?.takeIf { it.exists() } })
             // Pictures are kept by this address, whichever one is in use.
             add(Mapper<LexImage, String> { image, _ -> graph.account.current.value?.first?.toHttpUrlOrNull()?.resolve(image.path)?.toString() })
             add(Keyer<LexImage> { image, _ -> image.path })

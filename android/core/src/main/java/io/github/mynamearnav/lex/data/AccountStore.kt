@@ -23,11 +23,12 @@ data class Address(val url: String, val offered: Boolean = false)
  * @param addresses all the ways to the server, [url] among them
  * @param dropped what the server offers, but someone took off the list
  * @param userId 0 until the server has said who it is, for a sign-in that an older TV app left behind
+ * @param serverId which server it is, whatever its address. Empty until it has said so
  * @param signedInAt tells this sign-in from any other. The token and the address can change during one
  */
 @Serializable
 data class Account(val url: String, val token: String, val userId: Long, val userName: String, val serverName: String = "", val signedInAt: Long = System.currentTimeMillis(),
-    val key: String = "", val first: String = url, val addresses: List<Address> = listOf(Address(url)), val dropped: List<String> = emptyList(),
+    val serverId: String = "", val key: String = "", val first: String = url, val addresses: List<Address> = listOf(Address(url)), val dropped: List<String> = emptyList(),
 ) {
     val address: Address get() = at(url)
     fun at(url: String): Address = addresses.firstOrNull { it.url == url } ?: Address(url)
@@ -81,7 +82,7 @@ class AccountStore(private val saved: SharedPreferences, old: SharedPreferences)
     /** The server said who is signed in. Only [asker]'s own sign-in is filled in, as someone else may be by now. */
     fun know(asker: Account, me: Me) {
         change(asker) { now ->
-            val then = now.copy(userId = me.user.id, userName = me.user.name, serverName = me.serverName.ifBlank { now.serverName })
+            val then = now.copy(userId = me.user.id, userName = me.user.name, serverName = me.serverName.ifBlank { now.serverName }, serverId = me.serverId.ifEmpty { now.serverId })
             // Without a key there is no telling whether the others are the same server.
             if (now.key.isEmpty()) then else then.offered(me.addresses)
         }

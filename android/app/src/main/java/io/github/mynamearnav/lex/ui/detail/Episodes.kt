@@ -1,7 +1,5 @@
 package io.github.mynamearnav.lex.ui.detail
 
-import io.github.mynamearnav.lex.ui.common.ChoiceSheet
-import io.github.mynamearnav.lex.ui.common.Choice
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -13,6 +11,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,9 +57,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.facts
+import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.left
+import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.data.plainly
+import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.ui.common.Artwork
 import io.github.mynamearnav.lex.ui.common.Badge
+import io.github.mynamearnav.lex.ui.common.Choice
+import io.github.mynamearnav.lex.ui.common.ChoiceSheet
 import io.github.mynamearnav.lex.ui.common.IconAction
 import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalMarks
@@ -72,13 +78,10 @@ import io.github.mynamearnav.lex.ui.common.ProgressLine
 import io.github.mynamearnav.lex.ui.common.SecondButton
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.common.card
-import io.github.mynamearnav.lex.ui.common.sharedArt
-import io.github.mynamearnav.lex.data.facts
-import io.github.mynamearnav.lex.data.isSpoiler
-import io.github.mynamearnav.lex.data.left
-import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.ui.common.rememberSlow
-import io.github.mynamearnav.lex.data.shownTitle
+import io.github.mynamearnav.lex.ui.common.sharedArt
+import io.github.mynamearnav.lex.ui.downloads.DownloadButton
+import io.github.mynamearnav.lex.ui.downloads.SeasonDownload
 import io.github.mynamearnav.lex.ui.theme.Lex
 import java.time.LocalDate
 
@@ -178,6 +181,7 @@ private fun SeasonHead(e: Episodes, modifier: Modifier) = Column(modifier) {
         // Further down than the first screenful it needs a way there.
         val next = e.lines?.indexOfFirst { it is EpisodeLine.Here && it.item.id == e.next?.id } ?: -1
         if (next > 4) TextButton({ e.goTo(next) }) { Text("Go to episode ${e.next?.episode}") }
+        SeasonDownload(e.open.seasonName(), e.lines.orEmpty().filterIsInstance<EpisodeLine.Here>().map { it.item })
         if (e.open.childCount > 0) SeasonMenu(e)
     }
     if (choosing) ChoiceSheet(
@@ -236,6 +240,7 @@ private fun EpisodeRow(item: Item, next: Boolean, modifier: Modifier) {
                     append(rest)
                 }, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
             }
+            DownloadButton(item, Modifier.offset(x = 12.dp))
         }
         if (!hidden && item.overview.isNotEmpty()) LongText(item.overview, 2, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 8.dp).widthIn(max = 640.dp), quiet, says = false)
     }

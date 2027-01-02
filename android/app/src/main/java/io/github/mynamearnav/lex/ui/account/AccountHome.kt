@@ -1,8 +1,5 @@
 package io.github.mynamearnav.lex.ui.account
 
-import io.github.mynamearnav.lex.ui.common.Confirm
-import io.github.mynamearnav.lex.ui.common.ChoiceSheet
-import io.github.mynamearnav.lex.ui.common.Choice
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Column
@@ -16,9 +13,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -36,14 +33,19 @@ import io.github.mynamearnav.lex.BuildConfig
 import io.github.mynamearnav.lex.Graph
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.ServerAddress
+import io.github.mynamearnav.lex.data.facts
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.graph
+import io.github.mynamearnav.lex.ui.common.Choice
+import io.github.mynamearnav.lex.ui.common.ChoiceSheet
+import io.github.mynamearnav.lex.ui.common.Confirm
 import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Side
-import io.github.mynamearnav.lex.data.facts
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.common.open
+import io.github.mynamearnav.lex.ui.downloads.LocalDownloads
+import io.github.mynamearnav.lex.ui.downloads.canDownload
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +84,7 @@ class AccountModel(private val graph: Graph, private val context: Context) : Vie
 
     fun signOut() {
         graph.account.current.value?.let(graph::revoke)
+        graph.downloads.deleteAll()
         graph.signOut()
     }
 }
@@ -104,6 +107,7 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
     val scroll = rememberScrollState()
     var header by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val set = rememberSetter()
+    val downloads = LocalDownloads.current
     // Stays while the page fades out after signing out.
     val who = remember { account } ?: return
     val server = account?.serverName ?: who.serverName
@@ -142,6 +146,10 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
             SwitchRow("Hide spoilers", prefs.hideSpoilers, "Hides names, pictures and descriptions of episodes you haven’t watched") { set("hideSpoilers", JsonPrimitive(it)) }
         }
         Section("This phone") {
+            if (canDownload() || downloads.isNotEmpty()) {
+                ValueRow("Downloads", if (downloads.isEmpty()) "None yet" else if (downloads.size == 1) "1 title" else "${downloads.size} titles", opens = true) { actions.openDownloads() }
+                RowLine()
+            }
             ValueRow("Theme", Themes.first { it.value == theme }.label) { ask = Ask.Theme }
             RowLine()
             ValueRow("Clear saved pictures", pictures?.let { if (it > 0) Formatter.formatShortFileSize(context, it) else "None saved" } ?: " ", enabled = (pictures ?: 0) > 0) { ask = Ask.Pictures }
@@ -179,7 +187,7 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
         Ask.SubtitleLanguage -> ChoiceSheet("Subtitle language", remember { listOf(Choice<String?>(null, samePhone())) + languageChoices(prefs.subLang) }, prefs.subLang, close) { set("subLang", it?.let(::JsonPrimitive)) }
         Ask.Theme -> ChoiceSheet("Theme", Themes, theme, close) { graph.settings.setTheme(it) }
         Ask.Pictures -> Confirm("Clear saved pictures?", "Lex downloads them again as you browse.", "Clear", close) { model.clearPictures { actions.say("Pictures cleared") } }
-        Ask.SignOut -> Confirm("Sign out?", "You’ll need the password for ${who.userName} to sign in again.", "Sign out", close) { model.signOut() }
+        Ask.SignOut -> Confirm("Sign out?", (if (downloads.isEmpty()) "" else "${if (downloads.size == 1) "Your download is" else "Your ${downloads.size} downloads are"} deleted from this phone. ") + "You’ll need the password for ${who.userName} to sign in again.", "Sign out", close) { model.signOut() }
     }
 }
 

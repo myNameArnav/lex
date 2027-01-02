@@ -2,8 +2,6 @@
 
 package io.github.mynamearnav.lex.ui.detail
 
-import io.github.mynamearnav.lex.ui.common.Confirm
-import io.github.mynamearnav.lex.ui.common.Sheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,12 +33,16 @@ import androidx.compose.ui.unit.dp
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Images
 import io.github.mynamearnav.lex.data.Item
-import io.github.mynamearnav.lex.ui.common.Artwork
-import io.github.mynamearnav.lex.ui.common.LocalActions
-import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.data.cardDetail
 import io.github.mynamearnav.lex.data.cardTitle
 import io.github.mynamearnav.lex.data.episodes
+import io.github.mynamearnav.lex.ui.common.Artwork
+import io.github.mynamearnav.lex.ui.common.Confirm
+import io.github.mynamearnav.lex.ui.common.LocalActions
+import io.github.mynamearnav.lex.ui.common.LocalPreferences
+import io.github.mynamearnav.lex.ui.common.Sheet
+import io.github.mynamearnav.lex.ui.downloads.LocalDownloads
+import io.github.mynamearnav.lex.ui.downloads.canDownload
 
 /**
  * Everything that can be done with a title.
@@ -78,6 +80,9 @@ fun OptionsSheet(item: Item, here: Boolean = false, file: Long = 0, onDismiss: (
             option(if (listed) R.drawable.ic_bookmark_fill else R.drawable.ic_bookmark, if (listed) "Remove from watchlist" else "Add to watchlist") { actions.setWatchlist(item, !listed) }
             option(if (liked) R.drawable.ic_heart_fill else R.drawable.ic_heart, if (liked) "Remove from favorites" else "Add to favorites") { actions.setFavorite(item, !liked) }
         }
+        val saved = LocalDownloads.current[item.id]
+        if (item.isPlayable && saved != null) SheetRow(R.drawable.ic_trash_2, if (saved.ready) "Delete download" else "Cancel download") { close { onDismiss(); actions.deleteDownloads(listOf(item.id)) } }
+        else if (item.isPlayable && canDownload()) option(R.drawable.ic_download, "Download") { actions.download(listOf(item), file) }
         val mark = if (item.watched) "Mark as not watched" else "Mark as watched"
         if (item.isPlayable) option(R.drawable.ic_circle_check, mark) { actions.setPlayed(item, !item.watched) }
         else if (item.childCount > 0) SheetRow(R.drawable.ic_circle_check, mark) { close { asking = !item.watched } }
