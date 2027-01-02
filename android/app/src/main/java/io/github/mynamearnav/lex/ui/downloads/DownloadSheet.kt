@@ -75,7 +75,7 @@ fun DownloadSheet(items: List<Item>, file: Long, onDismiss: () -> Unit, onPick: 
             option(Names.quality(kbps), when {
                 offer == null -> " "
                 !smaller -> "The original is no larger than this"
-                else -> facts(if (files == null) "Up to ${height}p" else "${height}p", if (seconds > 0) "about ${Names.size(copySize(kbps, seconds))}" else null)
+                else -> facts(if (files == null) "Up to ${height}p" else "${height}p", if (seconds > 0) "${if (files == null) "at most" else "about"} ${Names.size(copySize(kbps, seconds))}" else null)
             }, smaller, kbps)
         }
         Text("Your server makes the smaller copies while nobody is watching. That can take hours.", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
