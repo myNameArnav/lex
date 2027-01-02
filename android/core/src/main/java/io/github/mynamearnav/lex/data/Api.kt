@@ -18,7 +18,6 @@ import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -32,7 +31,7 @@ class Refusal(val code: Int, message: String) : IOException(message)
 val lexJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = true }
 
 /** Every call to the server. The address and sign-in come from [account]; all of it may be called from the main thread. */
-class LexApi(private val client: OkHttpClient, private val account: AccountStore) {
+class LexApi(private val client: Call.Factory, private val account: AccountStore, private val reach: Reach) {
     val base: HttpUrl get() = account.current.value?.url?.toHttpUrlOrNull() ?: throw IOException("Not signed in")
 
     /** A full address for a path that may have a query of its own, such as a plan's. */
@@ -50,8 +49,25 @@ class LexApi(private val client: OkHttpClient, private val account: AccountStore
 
     suspend fun text(method: String, url: HttpUrl, body: JsonElement? = null): String {
         val content = body?.toString()?.toRequestBody(JSON) ?: if (method == "GET" || method == "DELETE") null else "{}".toRequestBody(JSON)
-        return client.newCall(Request.Builder().url(url).method(method, content).build()).read()
+        val request = Request.Builder().url(url).method(method, content).build()
+        reach.settled()
+        val call = client.newCall(request)
+        try {
+            return call.read()
+        } catch (e: Refusal) {
+            throw e
+        } catch (e: IOException) {
+            val errand = call.request().tag(Errand::class.java) ?: throw e
+            val elsewhere = reach.lost(errand.by)
+            if (account.current.value?.let(reach::isStranger) == true) throw Stranger()
+            // What changes something may have arrived, even though its answer didn't.
+            if (!elsewhere || errand.left && method != "GET") throw e
+            return client.newCall(request).read()
+        }
     }
+
+    /** The server takes too long to answer, which it may not do at another address. */
+    fun doubt() { account.current.value?.let(reach::failed) }
 
     // Reading
 

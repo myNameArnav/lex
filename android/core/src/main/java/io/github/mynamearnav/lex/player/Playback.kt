@@ -29,6 +29,7 @@ import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.Segment
+import io.github.mynamearnav.lex.data.Stranger
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.data.plainly
@@ -517,9 +518,15 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         val since = SystemClock.elapsedRealtime()
         reconnecting = scope.launch {
             var gone = away
-            graph.api.awaitServer {
-                gone = true
-                if (SystemClock.elapsedRealtime() - since > 1000) offline = true
+            try {
+                graph.api.awaitServer {
+                    gone = true
+                    if (SystemClock.elapsedRealtime() - since > 1000) offline = true
+                }
+            } catch (e: Stranger) {
+                lost = here
+                exo.stop()
+                return@launch fail("Can’t reach your server", e.plainly())
             }
             offline = false
             stumbled = if (gone) null else here
@@ -536,7 +543,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
     /** The film is late. The player tries a few times before it says so, and this finds out sooner whether Lex is there. */
     private fun doubt(clock: Long) {
         waiting = clock
-        scope.launch { if (!graph.api.answers() && buffering) reconnect(away = true) }
+        scope.launch { if (runCatching { graph.api.answers() }.getOrDefault(false).not() && buffering) reconnect(away = true) }
     }
 
     override fun onPlayerError(error: PlaybackException) {

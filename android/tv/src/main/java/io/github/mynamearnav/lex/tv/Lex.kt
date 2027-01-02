@@ -12,6 +12,7 @@ import io.github.mynamearnav.lex.data.Account
 import io.github.mynamearnav.lex.data.LexApi
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.ServerFinder
+import io.github.mynamearnav.lex.data.Stranger
 import io.github.mynamearnav.lex.data.plainly
 import io.github.mynamearnav.lex.data.whyNoSignIn
 import io.github.mynamearnav.lex.graph
@@ -78,5 +79,5 @@ object Lex {
         }
     }
 
-    fun say(t: Throwable): String = if (t is IOException && t !is Refusal) "${t.plainly()} Check that it’s on and that this TV is connected." else t.plainly()
+    fun say(t: Throwable): String = if (t is IOException && t !is Refusal && t !is Stranger) "${t.plainly()} Check that it’s on and that this TV is connected." else t.plainly()
 }

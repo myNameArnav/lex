@@ -54,7 +54,7 @@ class AccountStoreTest {
 }
 
 /** Saved settings that live in memory. */
-private class Notes(vararg first: Pair<String, Any>) : SharedPreferences {
+internal class Notes(vararg first: Pair<String, Any>) : SharedPreferences {
     private val all = mutableMapOf(*first)
     override fun getAll() = all.toMutableMap()
     override fun getString(key: String, or: String?) = all[key] as String? ?: or

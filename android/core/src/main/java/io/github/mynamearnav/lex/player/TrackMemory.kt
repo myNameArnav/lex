@@ -16,7 +16,7 @@ class TrackMemory(context: Context, private val account: AccountStore, private v
 
     private val saved = context.getSharedPreferences("tracks", Context.MODE_PRIVATE)
 
-    private fun key(item: Item) = account.current.value?.let { "${it.url} ${it.userId} ${if (item.showId > 0) item.showId else item.id}" }.orEmpty()
+    private fun key(item: Item) = account.current.value?.let { "${it.first} ${it.userId} ${if (item.showId > 0) item.showId else item.id}" }.orEmpty()
     private fun read(key: String) = saved.getString(key, null)?.let { runCatching { lexJson.decodeFromString<Saved>(it) }.getOrNull() } ?: Saved()
 
     override fun wishes(item: Item): Wishes {

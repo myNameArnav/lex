@@ -4,15 +4,22 @@ import android.content.Context
 import android.os.Build
 import io.github.mynamearnav.lex.data.Account
 import io.github.mynamearnav.lex.data.AccountStore
+import io.github.mynamearnav.lex.data.Address
 import io.github.mynamearnav.lex.data.AppSettings
+import io.github.mynamearnav.lex.data.Errand
+import io.github.mynamearnav.lex.data.Found
 import io.github.mynamearnav.lex.data.LexApi
 import io.github.mynamearnav.lex.data.LexRepository
 import io.github.mynamearnav.lex.data.Me
 import io.github.mynamearnav.lex.data.PreferenceStore
+import io.github.mynamearnav.lex.data.Reach
+import io.github.mynamearnav.lex.data.Seal
+import io.github.mynamearnav.lex.data.ServerCalls
 import io.github.mynamearnav.lex.data.SignedIn
 import io.github.mynamearnav.lex.data.Signing
 import io.github.mynamearnav.lex.data.lexJson
 import io.github.mynamearnav.lex.data.read
+import io.github.mynamearnav.lex.player.NetworkWatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,16 +50,24 @@ class Graph(app: Context, version: String) {
         .build()
     /** Held while the server replaces the token. What it says to the old one in the meantime doesn't count. */
     val renewing = Mutex()
-    /** For the server. Signs its requests. */
-    val http: OkHttpClient = plain.newBuilder().addInterceptor(Signing(
-        { account.current.value },
-        moved = { from, url -> scope.launch { account.current.value?.let { if (it.token == from.token) account.set(it.copy(url = url)) } } },
-        // An answer to an old sign-in says nothing about a newer one.
-        refused = { by -> scope.launch { renewing.withLock { if (account.current.value?.token == by.token) signOut() } } },
-    )).build()
-    val api = LexApi(http, account)
+    private val seal = Seal(plain)
+    /** For the server, at whichever of its addresses works. Signs its requests. */
+    val http = ServerCalls(
+        plain, { account.current.value },
+        Signing(
+            { it.tag(Errand::class.java)?.by },
+            moved = { from, url -> scope.launch { account.change(from) { if (it.url != from.url) it else it.copy(url = url, addresses = it.addresses.filter { a -> a.url != from.url && a.url != url } + Address(url)) } } },
+            // An answer to an old sign-in says nothing about a newer one.
+            refused = { by -> scope.launch { renewing.withLock { if (account.current.value?.token == by.token) signOut() } } },
+        ),
+        isStranger = { reach.isStranger(it) }, used = { reach.used(it) }, failed = { reach.failed(it) },
+    )
+    /** Which of the server's addresses is in use. */
+    val reach: Reach = Reach(scope, account, seal) { http.leave(it) }
+    val api = LexApi(http, account, reach)
     val repository = LexRepository(app, api, account)
     val preferences: PreferenceStore = PreferenceStore(app, scope, { api }, account)
+    private val network = NetworkWatch(app) { reach.networkChanged() }
 
     /** Asks the server about whoever is signed in, and takes over their preferences. Null when it didn't say, or they left in the meantime. */
     suspend fun me(): Me? {
@@ -60,7 +75,10 @@ class Graph(app: Context, version: String) {
         val asked = preferences.version
         val me = runCatching { api.me() }.getOrNull() ?: return null
         if (account.current.value?.signedInAt != asker.signedInAt) return null
+        val before = account.current.value
         account.know(asker, me)
+        // It may be new how to know the server, or where else it is.
+        account.current.value?.let { now -> if (now.key.isEmpty()) scope.launch { reach.learn(now, me) } else if (now.addresses != before?.addresses) reach.look(again = true) }
         preferences.received(me.prefs, me.caps, asked)
         return me
     }
@@ -73,7 +91,9 @@ class Graph(app: Context, version: String) {
 
     fun signIn(url: String, server: String, answer: SignedIn) {
         preferences.received(answer.prefs, answer.caps)
+        reach.forget()
         account.set(Account(url, answer.token, answer.user.id, answer.user.name, server))
+        scope.launch { me() }
     }
 
     /** Set by the player while it is there: ends what plays, and returns once the server knows. */
@@ -81,18 +101,19 @@ class Graph(app: Context, version: String) {
 
     /** Tells the server that a sign-in is over. Nobody waits for it: it may be away. */
     fun revoke(old: Account) {
-        val request = Request.Builder().url("${old.url}/api/auth/logout").header("Authorization", "Bearer ${old.token}").post("{}".toRequestBody()).build()
+        val request = Request.Builder().url("${old.url}/api/auth/logout").post("{}".toRequestBody()).build()
         val current = account.current.value?.signedInAt == old.signedInAt
         scope.launch {
             // What plays can only be ended with the token that is about to go.
             if (current) withTimeoutOrNull(5000) { ending() }
-            runCatching { plain.newCall(request).read() }
+            if (old.key.isEmpty() || seal.look(old.key, old.url) == Found.Yours) runCatching { http.newCall(request, old).read() }
         }
     }
 
     /** Forgets the account on this device. Telling the server is up to whoever calls it. */
     fun signOut() {
         account.set(null)
+        reach.forget()
         repository.clear()
         preferences.clear()
         settings.forgetSearches()
