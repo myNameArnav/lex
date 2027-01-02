@@ -80,6 +80,10 @@ class LexApi(private val client: Call.Factory, private val account: AccountStore
     suspend fun letters(library: Long? = null, genre: String? = null, filter: String? = null): Map<String, Int> = get("/api/letters", "library" to library, "genre" to genre, "filter" to filter)
     suspend fun genres(library: Long? = null): List<String> = get("/api/genres", "library" to library)
     suspend fun detail(id: Long): Detail = get("/api/items/$id")
+    /** How far someone got in a download. @param ago how long it is since, in seconds */
+    suspend fun offlineProgress(id: Long, file: Long, position: Double, watched: Double, ago: Double) {
+        text("POST", url("/api/items/$id/offline"), buildJsonObject { put("fileId", file); put("position", position); put("watched", watched); put("ago", ago) })
+    }
     suspend fun collection(id: Long): CollectionItems = get("/api/collections/$id")
     suspend fun watchlist(): ItemList = get("/api/watchlist")
     suspend fun favorites(): ItemList = get("/api/favorites")

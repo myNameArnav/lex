@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -79,11 +80,11 @@ interface Pilot {
     fun pass(t: Double, passed: Double, moments: Moments, next: Item?, stay: Boolean): Move? = null
 }
 
-/** Reads films from Lex. A new one for each film, as it keeps the styles and fonts of its subtitles. */
+/** Reads films from Lex, or from this phone if they are [local]. A new one for each film, as it keeps the styles and fonts of its subtitles. */
 @OptIn(UnstableApi::class)
-internal fun Graph.source(): MediaSource.Factory {
+internal fun Graph.source(local: Boolean): MediaSource.Factory {
     val styled = StyledText()
-    return DefaultMediaSourceFactory(OkHttpDataSource.Factory(http), styled).setSubtitleParserFactory(styled).setLoadErrorHandlingPolicy(Refused)
+    return DefaultMediaSourceFactory(if (local) FileDataSource.Factory() else OkHttpDataSource.Factory(http), styled).setSubtitleParserFactory(styled).setLoadErrorHandlingPolicy(Refused)
 }
 
 /** Asking again doesn't help when Lex refuses. A new plan may, so the player should say so at once. */

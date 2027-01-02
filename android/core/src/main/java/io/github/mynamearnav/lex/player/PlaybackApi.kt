@@ -44,6 +44,8 @@ data class Plan(
     val audio: Int = -1,
     val burnSubs: Boolean = false,
     val remote: Boolean = false,
+    /** It is a file on this phone, and no session at Lex. */
+    val local: Boolean = false,
 ) {
     /** Whether [s] can be seen when the film is sent like this. The player draws all that is in an original itself. */
     fun shows(s: Stream) = s.fetchable || burnSubs || !hls && !s.external

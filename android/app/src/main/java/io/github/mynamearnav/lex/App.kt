@@ -14,12 +14,16 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import io.github.mynamearnav.lex.data.LexImage
 import io.github.mynamearnav.lex.downloads.DownloadWorker
+import io.github.mynamearnav.lex.downloads.ProgressWorker
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 
 class App : Application(), GraphOwner, SingletonImageLoader.Factory, Configuration.Provider {
-    override val graph by lazy { Graph(this, BuildConfig.VERSION_NAME).apply { downloads.wake = { DownloadWorker.start(this@App, this) } } }
+    override val graph by lazy { Graph(this, BuildConfig.VERSION_NAME).apply { 
+        downloads.wake = { DownloadWorker.start(this@App, this) }
+        downloads.sendLater = { ProgressWorker.start(this@App) }
+    } }
 
     /** WorkManager starts with the first download, and not with the app. */
     override val workManagerConfiguration get() = Configuration.Builder().build()

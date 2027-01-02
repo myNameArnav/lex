@@ -14,8 +14,9 @@ class Shelf(val folder: File) {
     fun fonts(id: Long, file: Long) = File(of(id), "$file-fonts")
     fun poster(id: Long) = File(of(id), "poster")
     fun wide(id: Long) = File(of(id), "wide")
+    val unsent = Unsent(File(folder, "unsent.json"))
 
-    fun read(): List<Download> = folder.listFiles().orEmpty().mapNotNull { dir ->
+    fun read(): List<Download> = folder.listFiles { it -> it.isDirectory }.orEmpty().mapNotNull { dir ->
         runCatching { lexJson.decodeFromString<Download>(File(dir, ABOUT).readText()) }.getOrNull()?.takeIf { "${it.id}" == dir.name }
             // Nobody knows what it is, so nobody could delete it.
             ?: null.also { dir.deleteRecursively() }

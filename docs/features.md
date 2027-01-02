@@ -270,7 +270,10 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   the download button is on a title's page and beside its episodes, and
   **Downloads** on the home screen lists them with the space they take. Downloads
   go on by themselves after a lost connection or a restart, use Wi-Fi only
-  unless you allow mobile data, and leave 300 MB of the phone free. Signing out
+  unless you allow mobile data, and leave 300 MB of the phone free. They play
+  without a connection, with their subtitles, and the next episode follows if it
+  is there too. How far you got reaches the server once the phone is back
+  online, unless you watched further on another device since. Signing out
   deletes them. If you take a library away from someone, what their phone
   already has stays there.
 - Smaller copies that an app asks for, to keep on a phone, are converted in the

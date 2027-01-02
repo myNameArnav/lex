@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,9 +49,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.plainly
+import io.github.mynamearnav.lex.ui.downloads.LocalDownloads
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.delay
+import java.io.IOException
 
 /** The distance to the sides of the screen. */
 val Side = 16.dp
@@ -95,18 +99,22 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, more: @Composable 
 
 /** A whole page with nothing on it but a reason, and maybe something to do about it. */
 @Composable
-fun Message(@DrawableRes icon: Int, title: String, text: String?, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) =
+fun Message(@DrawableRes icon: Int, title: String, text: String?, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}, more: @Composable () -> Unit = {}) =
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Icon(painterResource(icon), null, Modifier.size(32.dp), tint = Lex.colors.faint)
         Text(title, Modifier.padding(top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         if (text != null) Text(text, Modifier.padding(top = 4.dp).widthIn(max = 360.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (action != null) SecondButton(action, onAction, Modifier.padding(top = 20.dp))
+        more()
     }
 
-/** A page that couldn't load. */
+/** A page that couldn't load. What is on this phone plays all the same. */
 @Composable
 fun Problem(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modifier) =
-    Message(R.drawable.ic_wifi_off, "Couldn’t load this", error.plainly(), modifier, "Try again", onRetry)
+    Message(R.drawable.ic_wifi_off, "Couldn’t load this", error.plainly(), modifier, "Try again", onRetry) {
+        val actions = LocalActions.current
+        if (error is IOException && error !is Refusal && LocalDownloads.current.values.any { it.ready }) TextButton(actions::openDownloads, Modifier.padding(top = 4.dp)) { Text("Go to downloads") }
+    }
 
 /** Keeps quick answers from flashing a placeholder: true once [millis] have passed. */
 @Composable

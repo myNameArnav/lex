@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -35,6 +36,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 
@@ -58,11 +60,15 @@ class Downloads(context: Context, private val graph: Graph) {
     val wifiOnly: StateFlow<Boolean> = _wifiOnly
     /** Set by the app: has [run] called, now if that is possible, and later if not. */
     var wake: () -> Unit = {}
+    /** Set by the app: has [send] called once there is a network. */
+    var sendLater: () -> Unit = {}
 
     @Volatile private var shelf: Shelf? = null
     /** Changes of the list and its files, one after the other. */
     private val turn = Mutex()
     private val running = Mutex()
+    private val sending = Mutex()
+    private var refreshed = 0L
     /** [run] is at work. */
     val busy get() = running.isLocked
     @Volatile private var current: Pair<Long, Job>? = null
@@ -77,6 +83,7 @@ class Downloads(context: Context, private val graph: Graph) {
     private suspend fun open(name: String?) = turn.withLock {
         stop()
         _all.value = null
+        refreshed = 0
         _reached.value = emptyMap()
         shelf = name?.let { Shelf(File(root, it)) }
         val here = shelf ?: return@withLock
@@ -108,6 +115,95 @@ class Downloads(context: Context, private val graph: Graph) {
     /** A picture that also shows without the server. */
     fun poster(d: Download) = LexImage(Images.poster(d.item).path, shelf?.poster(d.id))
     fun wide(d: Download) = LexImage(Images.wide(d.item).path, shelf?.wide(d.id))
+
+    // Watching them
+
+    /** A title that plays without the server, or null. */
+    fun ready(id: Long) = _all.value?.firstOrNull { it.id == id && it.ready }
+    /** The same, also when the app has only just started. */
+    suspend fun find(id: Long): Download? {
+        if (root.exists()) withTimeoutOrNull(1000) { _all.first { it != null } }
+        return ready(id)
+    }
+    fun video(id: Long, file: Long): File? = shelf?.video(id, file)?.takeIf { it.exists() }
+
+    /** A saved subtitle with its fonts, if the file is one of those here. */
+    fun subtitle(file: Long, track: Stream): Pair<File, List<File>>? {
+        val here = shelf ?: return null
+        val d = _all.value?.firstOrNull { d -> d.ready && d.pieces.any { it.file == file } } ?: return null
+        val saved = here.subtitle(d.id, file, track.index, track.fileKind).takeIf { it.exists() } ?: return null
+        return saved to here.fonts(d.id, file).listFiles().orEmpty().sortedBy { it.name }
+    }
+
+    /**
+     * What to play [d] with. The server knows best how far someone is and what comes next, but nobody waits long for it.
+     * @return also whether it answered
+     */
+    suspend fun detail(d: Download): Pair<Detail, Boolean> {
+        val now = withTimeoutOrNull(ASK) { try { graph.api.detail(d.id) } catch (_: IOException) { null } }
+        if (now != null) change(d.id) { it.seen(now, waits(d.id)) }
+        val known = ready(d.id)?.detail ?: d.detail
+        return (if (now != null) known else known.copy(next = known.next?.takeIf { ready(it.id) != null })) to (now != null)
+    }
+
+    private fun waits(id: Long) = shelf?.unsent?.get(id) != null
+
+    /**
+     * Someone is at [position] of a download, in seconds.
+     * @param watched for how long it played since it was opened
+     * @param finished as far as this phone can tell
+     */
+    suspend fun watched(id: Long, file: Long, position: Double, watched: Double, finished: Boolean) {
+        val at = System.currentTimeMillis()
+        turn.withLock { shelf?.let { here -> withContext(Dispatchers.IO) { here.unsent.add(Progress(id, file, position, watched, at)) } } }
+        change(id) { it.at(if (finished) 0.0 else position, finished, at / 1000) }
+    }
+
+    /**
+     * Tells the server how far someone got while it couldn't be reached. It keeps what it has if that is newer.
+     * @return whether something is left to send
+     */
+    suspend fun send(): Boolean = sending.withLock {
+        for (i in 1..50) if (_all.value == null && graph.account.current.value != null) delay(100)
+        val here = shelf ?: return@withLock false
+        var told = false
+        try {
+            for (p in turn.withLock { withContext(Dispatchers.IO) { here.unsent.all.toList() } }) {
+                // Someone else may have signed in.
+                if (shelf !== here) return@withLock false
+                try {
+                    graph.api.offlineProgress(p.item, p.file, p.position, p.watched, p.ago(System.currentTimeMillis()))
+                } catch (e: Refusal) {
+                    if (e.code == 401) return@withLock false
+                    if (e.code == 408 || e.code == 429 || e.code >= 500) return@withLock true
+                    // The title is gone, or not for this account any more.
+                }
+                turn.withLock { if (shelf === here) withContext(Dispatchers.IO) { here.unsent.sent(p) } }
+                told = true
+            }
+        } catch (_: IOException) {
+            return@withLock true
+        } finally {
+            if (told) graph.repository.changed()
+        }
+        false
+    }
+
+    /** Sends what waits, then asks how far someone got elsewhere and what the server still has. */
+    suspend fun refresh() {
+        if (send()) return sendLater()
+        val clock = System.nanoTime()
+        if (refreshed > 0 && clock - refreshed < 60_000_000_000) return
+        refreshed = clock
+        for (d in _all.value.orEmpty().filter { it.ready }) try {
+            val now = graph.api.detail(d.id)
+            change(d.id) { it.seen(now, waits(d.id)) }
+        } catch (e: Refusal) {
+            if (e.code == 404) change(d.id) { it.copy(hitch = Hitch.Gone) } else return
+        } catch (_: IOException) {
+            return
+        }
+    }
 
     // What someone asks for
 
@@ -295,6 +391,8 @@ class Downloads(context: Context, private val graph: Graph) {
 
     private companion object {
         const val WIFI = "downloadOnWifiOnly"
+        /** In milliseconds. */
+        const val ASK = 1500L
         /** How often a subtitle is asked for that the server hasn't read yet. */
         const val PATIENCE = 6
         /** Left free, as a full phone is no use to anyone. */

@@ -33,9 +33,10 @@ func (s *Store) SaveProgress(uid, itemID int64, position float64) error {
 	return err
 }
 
-// offlineSlack is how much newer something watched offline must be to count,
-// in seconds. A phone sends how long ago it was, so the same report sent
-// twice can differ by a second or so, and mustn't count as another play.
+// offlineSlack is how much newer a second time of watching a title to the end
+// must be to count, in seconds. A phone sends how long ago it was, so the same
+// report sent twice can differ by a second or so, and mustn't count as another
+// play.
 const offlineSlack = 5
 
 // SaveOffline records what someone watched at the time at (unix seconds)
@@ -49,7 +50,8 @@ func (s *Store) SaveOffline(uid, itemID int64, position float64, finished bool, 
 	}
 	res, err := s.db.Exec(`INSERT INTO user_data(user_id,item_id,position,played,play_count,last_played) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(user_id,item_id) DO UPDATE SET `+set+`,last_played=excluded.last_played
-		WHERE excluded.last_played > MAX(last_played,reset_at)+?`, uid, itemID, position, finished, plays, at, offlineSlack)
+		WHERE excluded.last_played > reset_at AND excluded.last_played >= last_played+
+			CASE WHEN excluded.played=1 AND played=1 AND position=0 THEN ? ELSE 0 END`, uid, itemID, position, finished, plays, at, offlineSlack)
 	if err != nil {
 		return false, err
 	}
