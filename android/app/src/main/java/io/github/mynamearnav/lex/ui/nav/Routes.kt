@@ -14,6 +14,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class PersonRoute(val name: String)
 @Serializable data class CollectionRoute(val id: Long, val name: String)
 @Serializable object AccountRoute
+@Serializable object DownloadsRoute
 
 enum class Tab(val label: String, @param:DrawableRes val icon: Int) {
     Home("Home", R.drawable.ic_house),

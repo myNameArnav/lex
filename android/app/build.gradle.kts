@@ -57,6 +57,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.navigation:navigation-compose:2.10.2")
+    implementation("androidx.work:work-runtime:2.12.0") // downloads go on without the app open
 
     val media3 = "1.11.2"
     implementation("androidx.media3:media3-session:$media3")

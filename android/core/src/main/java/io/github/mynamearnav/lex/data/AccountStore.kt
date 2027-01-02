@@ -9,10 +9,11 @@ import kotlinx.serialization.Serializable
 
 /**
  * @param userId 0 until the server has said who it is, for a sign-in that an older TV app left behind
+ * @param serverId which server it is, whatever its address. Empty until it has said so
  * @param signedInAt tells this sign-in from any other. The token and the address can change during one
  */
 @Serializable
-data class Account(val url: String, val token: String, val userId: Long, val userName: String, val serverName: String = "", val signedInAt: Long = System.currentTimeMillis())
+data class Account(val url: String, val token: String, val userId: Long, val userName: String, val serverName: String = "", val signedInAt: Long = System.currentTimeMillis(), val serverId: String = "")
 
 /** Who is signed in, and where. Null when nobody is. */
 class AccountStore(private val saved: SharedPreferences, old: SharedPreferences) {
@@ -38,7 +39,7 @@ class AccountStore(private val saved: SharedPreferences, old: SharedPreferences)
     /** The server said who is signed in. Only [asker]'s own sign-in is filled in, as someone else may be by now. */
     fun know(asker: Account, me: Me) {
         val now = current.value?.takeIf { it.signedInAt == asker.signedInAt } ?: return
-        val known = now.copy(userId = me.user.id, userName = me.user.name, serverName = me.serverName.ifBlank { now.serverName })
+        val known = now.copy(userId = me.user.id, userName = me.user.name, serverName = me.serverName.ifBlank { now.serverName }, serverId = me.serverId.ifEmpty { now.serverId })
         if (known != now) set(known)
     }
 

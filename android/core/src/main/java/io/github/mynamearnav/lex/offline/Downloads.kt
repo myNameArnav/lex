@@ -1,0 +1,303 @@
+package io.github.mynamearnav.lex.offline
+
+import android.content.Context
+import androidx.core.content.edit
+import io.github.mynamearnav.lex.Graph
+import io.github.mynamearnav.lex.data.Account
+import io.github.mynamearnav.lex.data.Detail
+import io.github.mynamearnav.lex.data.Images
+import io.github.mynamearnav.lex.data.Item
+import io.github.mynamearnav.lex.data.LexImage
+import io.github.mynamearnav.lex.data.MediaFile
+import io.github.mynamearnav.lex.data.Refusal
+import io.github.mynamearnav.lex.data.Stream
+import io.github.mynamearnav.lex.player.bytes
+import io.github.mynamearnav.lex.player.fonts
+import io.github.mynamearnav.lex.player.text.fetchable
+import io.github.mynamearnav.lex.player.text.fetchSubtitle
+import io.github.mynamearnav.lex.player.text.fileKind
+import io.github.mynamearnav.lex.player.text.styled
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+/**
+ * Movies and episodes that are kept on this phone for one person on one server, whatever address that has.
+ * [run] does the work, and whoever keeps the app alive meanwhile calls it.
+ */
+class Downloads(context: Context, private val graph: Graph) {
+    private val root = File(context.filesDir, "offline")
+    private val fetcher = Fetcher({ graph.http }) { (it.parentFile ?: root).usableSpace - SPARE }
+    private val _all = MutableStateFlow<List<Download>?>(null)
+    /** The oldest first. Null until they are known, and while nobody is signed in. */
+    val all: StateFlow<List<Download>?> = _all
+    private val _moving = MutableStateFlow<Moving?>(null)
+    /** What is being downloaded now. */
+    val moving: StateFlow<Moving?> = _moving
+    private val _reached = MutableStateFlow(emptyMap<Long, Moving>())
+    /** How far those are that were begun, also while they wait. */
+    val reached: StateFlow<Map<Long, Moving>> = _reached
+    private val _wifiOnly = MutableStateFlow(graph.settings.saved.getBoolean(WIFI, true))
+    val wifiOnly: StateFlow<Boolean> = _wifiOnly
+    /** Set by the app: has [run] called, now if that is possible, and later if not. */
+    var wake: () -> Unit = {}
+
+    @Volatile private var shelf: Shelf? = null
+    /** Changes of the list and its files, one after the other. */
+    private val turn = Mutex()
+    private val running = Mutex()
+    /** [run] is at work. */
+    val busy get() = running.isLocked
+    @Volatile private var current: Pair<Long, Job>? = null
+
+    init {
+        graph.scope.launch { graph.account.current.map { it?.shelf() }.distinctUntilChanged().collect(::open) }
+    }
+
+    /** Null before the server has said who it is, which older ones don't. */
+    private fun Account.shelf() = if (serverId.isEmpty() || userId == 0L) null else "$serverId-$userId"
+
+    private suspend fun open(name: String?) = turn.withLock {
+        stop()
+        _all.value = null
+        _reached.value = emptyMap()
+        shelf = name?.let { Shelf(File(root, it)) }
+        val here = shelf ?: return@withLock
+        _all.value = withContext(Dispatchers.IO) {
+            // Someone else is signed in now. Theirs stayed while they might have come back.
+            root.listFiles()?.filter { it.name != name }?.forEach { it.deleteRecursively() }
+            here.folder.mkdirs()
+            here.read().also { all -> _reached.value = all.filter { !it.ready }.associate { it.id to Moving(it.id, here.bytes(it), it.size) }.filterValues { it.bytes > 0 } }
+        }
+    }
+
+    private suspend fun stop(id: Long? = null) {
+        val (at, job) = current ?: return
+        if (id != null && id != at) return
+        job.cancel()
+        job.join()
+    }
+
+    private suspend fun change(id: Long, to: (Download) -> Download) = turn.withLock {
+        val here = shelf ?: return@withLock
+        val now = _all.value?.firstOrNull { it.id == id }?.let(to) ?: return@withLock
+        withContext(Dispatchers.IO) { here.write(now) }
+        _all.update { all -> all?.map { if (it.id == id) now else it } }
+    }
+
+    /** What all of it takes, and what is free, in bytes. */
+    suspend fun space(): Pair<Long, Long> = withContext(Dispatchers.IO) { root.walkBottomUp().filter { it.isFile }.sumOf { it.length() } to (root.takeIf { it.exists() } ?: root.parentFile!!).usableSpace }
+
+    /** A picture that also shows without the server. */
+    fun poster(d: Download) = LexImage(Images.poster(d.item).path, shelf?.poster(d.id))
+    fun wide(d: Download) = LexImage(Images.wide(d.item).path, shelf?.wide(d.id))
+
+    // What someone asks for
+
+    /** @param file the version someone chose, or 0 for the best one. Throws when the server can't be asked who it is */
+    suspend fun add(items: List<Item>, file: Long = 0) {
+        if (graph.account.current.value?.serverId.isNullOrEmpty()) graph.me()
+        // It is opened as soon as the account says who the server is.
+        for (i in 1..50) if (_all.value == null) delay(100)
+        turn.withLock {
+            val here = shelf ?: throw IOException("the server didn't say who it is")
+            val have = _all.value.orEmpty()
+            val at = System.currentTimeMillis()
+            val new = items.filter { i -> have.none { it.id == i.id } }.mapIndexed { n, i -> Download(Detail(i), file, added = at + n) }
+            withContext(Dispatchers.IO) { new.forEach(here::write) }
+            _all.value = have + new
+        }
+        wake()
+    }
+
+    suspend fun retry(id: Long) {
+        change(id) { it.copy(hitch = Hitch.None, said = "") }
+        wake()
+    }
+
+    suspend fun delete(ids: Collection<Long>) {
+        turn.withLock {
+            val here = shelf ?: return@withLock
+            // Gone from the list first, so that the work doesn't begin it again.
+            _all.update { all -> all?.filter { it.id !in ids } }
+            for (id in ids) stop(id)
+            _reached.update { it - ids.toSet() }
+            withContext(Dispatchers.IO) { ids.forEach(here::delete) }
+        }
+        // There may be room for the next one now.
+        if (_all.value.orEmpty().any { it.hitch == Hitch.Space }) wake()
+    }
+
+    /** For someone who signs out. */
+    fun deleteAll() {
+        graph.scope.launch {
+            turn.withLock {
+                stop()
+                _all.update { it?.let { emptyList() } }
+                withContext(Dispatchers.IO) { root.deleteRecursively() }
+            }
+        }
+    }
+
+    fun setWifiOnly(on: Boolean) {
+        _wifiOnly.value = on
+        graph.settings.saved.edit { putBoolean(WIFI, on) }
+        wake()
+    }
+
+    // The work
+
+    /**
+     * Downloads all there is to download, one after the other.
+     * @return whether something is left that may work later by itself
+     */
+    suspend fun run(): Boolean = running.withLock {
+        // The app may have been started just for this.
+        for (i in 1..50) if (_all.value == null && graph.account.current.value != null) delay(100)
+        val tried = HashSet<Long>()
+        var later = false
+        while (true) {
+            val d = _all.value.orEmpty().firstOrNull { it.pending && it.id !in tried } ?: break
+            tried += d.id
+            try {
+                supervisorScope {
+                    val job = async(start = CoroutineStart.LAZY) { download(d.id) }
+                    current = d.id to job
+                    job.await()
+                }
+            } catch (e: CancellationException) {
+                // Only this one was called off, by deleting it or signing out.
+                if (!currentCoroutineContext().isActive) throw e
+            } catch (_: NoRoom) {
+                change(d.id) { it.copy(hitch = Hitch.Space) }
+            } catch (e: Refusal) {
+                when (e.code) {
+                    401 -> return@withLock false
+                    403 -> { change(d.id) { it.copy(hitch = Hitch.TooLarge, said = e.message.orEmpty()) }; later = true }
+                    404 -> change(d.id) { it.copy(hitch = Hitch.Gone) }
+                    408, 429, in 500..599 -> later = true
+                    else -> change(d.id) { it.copy(hitch = Hitch.Refused, said = e.message.orEmpty()) }
+                }
+            } catch (_: IOException) {
+                // The server is away, and the others would find the same.
+                return@withLock true
+            } finally {
+                current = null
+                _moving.value = null
+            }
+        }
+        later
+    }
+
+    private suspend fun download(id: Long) {
+        val here = shelf ?: return
+        fun now() = _all.value?.firstOrNull { it.id == id } ?: throw CancellationException("deleted")
+        // The server may have replaced the file since, and the picture may be newer.
+        val detail = graph.api.detail(id)
+        change(id) { it.renewed(detail).copy(hitch = Hitch.None, said = "") }
+        withContext(Dispatchers.IO) { here.tidy(now()) }
+        if (now().pieces.isEmpty()) throw Refusal(422, "Lex has no readable video for this title.")
+        pictures(here, now())
+        for (piece in now().pieces) if (!piece.done) {
+            val before = now().pieces.filter { it.file != piece.file }.sumOf { here.video(id, it.file).length() }
+            var told = 0L
+            var latest = piece
+            steadily { going ->
+                fetcher.fetch(
+                    graph.api.url("/api/files/${piece.file}/download/video"), here.video(id, piece.file), latest.etag,
+                    begun = { size, etag ->
+                        going()
+                        latest = latest.copy(size = size, etag = etag)
+                        change(id) { it.with(latest) }
+                    },
+                    moved = { at ->
+                        val clock = System.nanoTime()
+                        if (clock - told > 400_000_000 || at == latest.size) {
+                            told = clock
+                            Moving(id, before + at, now().size).let { m -> _moving.value = m; _reached.update { it + (id to m) } }
+                        }
+                    },
+                )
+            }
+            change(id) { it.with(latest.copy(done = true)) }
+        }
+        for (piece in now().pieces) now().detail.files.firstOrNull { it.id == piece.file }?.let { subtitles(here, id, it) }
+        change(id) { it.copy(complete = true) }
+        _reached.update { it - id }
+    }
+
+    /** A connection that breaks is mostly back soon. [what] says when it gets going, and then may fail as often again. */
+    private suspend fun steadily(what: suspend (going: () -> Unit) -> Unit) {
+        var failed = 0
+        while (true) {
+            try {
+                return what { failed = 0 }
+            } catch (e: IOException) {
+                if (e is Refusal || e is NoRoom || ++failed > 3) throw e
+                delay(failed * 2000L)
+            }
+        }
+    }
+
+    /** They are nice to have, so a download doesn't fail for the lack of one. */
+    private suspend fun pictures(here: Shelf, d: Download) {
+        for ((image, to) in listOf(Images.poster(d.item, 480) to here.poster(d.id), Images.wide(d.item, 960) to here.wide(d.id))) optional {
+            val bytes = graph.http.bytes(graph.api.url(image.path))
+            withContext(Dispatchers.IO) { to.writeBytes(bytes) }
+        }
+    }
+
+    private suspend fun subtitles(here: Shelf, id: Long, file: MediaFile) {
+        val tracks = file.subtitles.orEmpty().filter(Stream::fetchable)
+        for (s in tracks) optional {
+            val to = here.subtitle(id, file.id, s.index, s.fileKind)
+            if (to.exists()) return@optional
+            // The server may still be reading them out of the film. The others don't wait long for that,
+            // as the player finds such a track in the film itself.
+            for (i in 1..PATIENCE) {
+                val (bytes, partial) = graph.fetchSubtitle(file, s)
+                if (!partial) { withContext(Dispatchers.IO) { to.writeBytes(bytes) }; break }
+                if (i < PATIENCE) delay(5000)
+            }
+        }
+        if (tracks.any { it.styled }) optional {
+            val folder = here.fonts(id, file.id).apply { mkdirs() }
+            for (path in graph.api.fonts(file.id)) {
+                val to = File(folder, path.substringBefore('?').substringAfterLast('/'))
+                if (to.parentFile != folder || to.exists()) continue
+                val bytes = graph.http.bytes(graph.api.url(path))
+                withContext(Dispatchers.IO) { to.writeBytes(bytes) }
+            }
+        }
+    }
+
+    /** The server may not have it. That it can't be reached is another matter. */
+    private suspend fun optional(what: suspend () -> Unit) {
+        try { what() } catch (e: Refusal) { if (e.code == 401 || e.code >= 500) throw e }
+    }
+
+    private companion object {
+        const val WIFI = "downloadOnWifiOnly"
+        /** How often a subtitle is asked for that the server hasn't read yet. */
+        const val PATIENCE = 6
+        /** Left free, as a full phone is no use to anyone. */
+        const val SPARE = 300L * 1024 * 1024
+    }
+}
