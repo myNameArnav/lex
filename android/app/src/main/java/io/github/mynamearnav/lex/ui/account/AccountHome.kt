@@ -119,12 +119,13 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
     // Stays while the page fades out after signing out.
     val who = remember { account } ?: return
     val server = account?.serverName ?: who.serverName
+    val at = ServerAddress.short(account?.url ?: who.url)
 
     SettingsPage(who.userName, onBack, { scroll.value > header }, scroll) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Side).padding(top = 4.dp).onSizeChanged { header = it.height }) {
             Text(who.userName, Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
             if (server.isNotEmpty()) Text(server, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium)
-            Text(facts(ServerAddress.short(who.url), version.ifEmpty { null }?.let { "Lex $it" }), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(facts(at, version.ifEmpty { null }?.let { "Lex $it" }), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         Section("Playback") {
@@ -160,6 +161,10 @@ fun AccountHome(onBack: () -> Unit, open: (Any) -> Unit) {
             ValueRow("Theme", Themes.first { it.value == theme }.label) { ask = Ask.Theme }
             RowLine()
             ValueRow("Clear saved pictures", pictures?.let { if (it > 0) Formatter.formatShortFileSize(context, it) else "None saved" } ?: " ", enabled = (pictures ?: 0) > 0) { ask = Ask.Pictures }
+        }
+        Section("Server") {
+            val addresses = account?.addresses.orEmpty().size
+            ValueRow("Addresses", if (addresses > 1) "$at and ${addresses - 1} more" else at, opens = true) { open(ServerRoute) }
         }
         Section("Account") {
             ValueRow("Change password", opens = true) { open(PasswordRoute) }

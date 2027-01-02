@@ -37,7 +37,12 @@ import javax.net.ssl.SSLPeerUnverifiedException
 data class Server(val url: String, val name: String, val isNew: Boolean)
 
 /** Why there is no Lex at an address. Of several reasons the last in this list says the most. */
-enum class Miss { NoSuchAddress, Offline, UnknownName, Refused, Silent, NotLex, Certificate }
+enum class Miss {
+    NoSuchAddress, Offline, UnknownName, Refused, Silent, NotLex, Certificate;
+
+    /** Whether the address may be right, and only work on another network. */
+    val mayBeElsewhere get() = this == Offline || this == UnknownName || this == Refused || this == Silent
+}
 
 class NoServer(val why: Miss) : IOException(why.name)
 

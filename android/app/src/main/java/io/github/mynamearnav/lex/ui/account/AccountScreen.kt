@@ -16,6 +16,7 @@ import kotlinx.serialization.Serializable
 @Serializable object PasswordRoute
 @Serializable object DevicesRoute
 @Serializable object LicensesRoute
+@Serializable object ServerRoute
 
 /** Who is signed in and how they like things. The pages it opens are its own, and back leads through them. */
 @Composable
@@ -28,6 +29,7 @@ fun AccountScreen() {
         composable<SubtitleRoute> { SubtitlePage(back) }
         composable<PasswordRoute> { PasswordPage(back) }
         composable<DevicesRoute> { DevicesPage(back) }
+        composable<ServerRoute> { ServerPage(back) }
         composable<LicensesRoute> { LicensesPage(back) }
     }
 }

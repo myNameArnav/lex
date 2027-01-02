@@ -15,8 +15,9 @@ import coil3.request.crossfade
 import io.github.mynamearnav.lex.data.LexImage
 import io.github.mynamearnav.lex.downloads.DownloadWorker
 import io.github.mynamearnav.lex.downloads.ProgressWorker
-import java.io.File
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.File
 
 class App : Application(), GraphOwner, SingletonImageLoader.Factory, Configuration.Provider {
     override val graph by lazy { Graph(this, BuildConfig.VERSION_NAME).apply { 
@@ -31,10 +32,11 @@ class App : Application(), GraphOwner, SingletonImageLoader.Factory, Configurati
         .components {
             // WebP is a quarter smaller, but Lex only sends it when asked.
             add(OkHttpNetworkFetcherFactory(callFactory = {
-                graph.http.newBuilder().addInterceptor { it.proceed(it.request().newBuilder().header("Accept", "image/webp,image/*").build()) }.build()
+                Call.Factory { graph.http.newCall(it.newBuilder().header("Accept", "image/webp,image/*").build()) }
             }))
             add(Mapper<LexImage, File> { image, _ -> image.saved?.takeIf { it.exists() } })
-            add(Mapper<LexImage, String> { image, _ -> graph.account.current.value?.url?.toHttpUrlOrNull()?.resolve(image.path)?.toString() })
+            // Pictures are kept by this address, whichever one is in use.
+            add(Mapper<LexImage, String> { image, _ -> graph.account.current.value?.first?.toHttpUrlOrNull()?.resolve(image.path)?.toString() })
             add(Keyer<LexImage> { image, _ -> image.path })
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.2).build() }

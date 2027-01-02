@@ -39,7 +39,7 @@ class Reports(private val scope: CoroutineScope, private val lex: Wire) {
         override suspend fun progress(body: JsonElement) = graph.api.progress(body)
         override fun stopper(): (suspend (String, Double) -> Unit)? {
             val by = graph.account.current.value ?: return null
-            return { session, position -> if (graph.account.current.value?.signedInAt == by.signedInAt) graph.api.stop(session, position) else graph.plain.stop(by, session, position) }
+            return { session, position -> if (graph.account.current.value?.signedInAt == by.signedInAt) graph.api.stop(session, position) else graph.http.stop(by, session, position) }
         }
     })
 

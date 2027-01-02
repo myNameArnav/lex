@@ -12,6 +12,11 @@ One app for phones, tablets and Android TV. Android opens the right screens by i
 `Playback` in `core` runs the player on both. The phone's `PlaybackService` and the TV's `TvPlayer` own the ExoPlayer and
 decide what only one of them needs: the notification and background playback there, the remote and night mode here.
 
+A sign-in can have several addresses for one server. `Reach` in `core` picks the one to use, and `Seal` makes sure that
+the same server answers there before anything is sent: once the app has the server's key, it speaks only TLS with that
+key at `http` addresses, and asks for a signed proof at `https` ones. Make calls through `Graph.http`, which sends them
+to the address in use; `Graph.plain` is for servers nobody is signed in to.
+
 ## Releases
 
 Every Lex release has the app as `lex-android.apk`. It is only built again when something in the app changed since the

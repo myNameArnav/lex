@@ -6,6 +6,8 @@ import io.github.mynamearnav.lex.data.Extra
 import io.github.mynamearnav.lex.data.LexApi
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Refusal
+import io.github.mynamearnav.lex.data.ServerCalls
+import io.github.mynamearnav.lex.data.Stranger
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.data.read
 import io.github.mynamearnav.lex.player.text.fetchable
@@ -18,10 +20,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Call
 import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 
 /** How Lex sends a file: as it is, repackaged, or converted. */
 @Serializable
@@ -70,8 +73,8 @@ suspend fun LexApi.progress(body: JsonElement) { text("POST", url("/api/playback
 suspend fun LexApi.stop(session: String, position: Double) { text("POST", url("/api/playback/stop"), stopped(session, position)) }
 
 /** For someone who has just signed out. */
-suspend fun OkHttpClient.stop(by: Account, session: String, position: Double) {
-    newCall(Request.Builder().url("${by.url}/api/playback/stop").header("Authorization", "Bearer ${by.token}").post(stopped(session, position).toString().toRequestBody()).build()).read()
+suspend fun ServerCalls.stop(by: Account, session: String, position: Double) {
+    newCall(Request.Builder().url("${by.url}/api/playback/stop").post(stopped(session, position).toString().toRequestBody()).build(), by).read()
 }
 
 private fun stopped(session: String, position: Double) = buildJsonObject { put("sessionId", session); put("position", position) }
@@ -94,10 +97,12 @@ suspend fun <T> patiently(ask: suspend () -> T): T {
     return ask()
 }
 
-/** Whether Lex is there at all. */
-suspend fun LexApi.answers(): Boolean = withTimeoutOrNull(4000) { runCatching { text("GET", url("/api/public/info")) }.isSuccess } == true
+/** Whether Lex is there at all. Throws [Stranger] when something else is in its place. */
+suspend fun LexApi.answers(): Boolean = withTimeoutOrNull(4000) {
+    try { text("GET", url("/api/public/info")); true } catch (e: Stranger) { throw e } catch (e: IOException) { false }
+} ?: false.also { doubt() }
 
-/** Returns once Lex answers again. */
+/** Returns once Lex answers again. Throws [Stranger], as waiting wouldn't help then. */
 suspend fun LexApi.awaitServer(failed: () -> Unit) {
     var wait = 500L
     while (true) {
@@ -108,7 +113,7 @@ suspend fun LexApi.awaitServer(failed: () -> Unit) {
     }
 }
 
-suspend fun OkHttpClient.bytes(url: HttpUrl): ByteArray = withContext(Dispatchers.IO) {
+suspend fun Call.Factory.bytes(url: HttpUrl): ByteArray = withContext(Dispatchers.IO) {
     newCall(Request.Builder().url(url).build()).execute().use {
         if (!it.isSuccessful) throw Refusal(it.code, "The server answered with error ${it.code}.")
         it.body.bytes()

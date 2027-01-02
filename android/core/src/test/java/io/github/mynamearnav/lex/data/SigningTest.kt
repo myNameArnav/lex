@@ -17,7 +17,7 @@ class SigningTest {
     /** @param server where a request ends up after redirects, and what is answered there */
     private fun ask(url: String, base: String = "http://lex.example.com", server: (Request) -> Pair<String, Int>): Int {
         val account = Account(base, "secret", 1, "sam")
-        val client = OkHttpClient.Builder().addInterceptor(Signing({ account }, { _, to -> moved = to }, { refused++ })).addInterceptor { chain ->
+        val client = OkHttpClient.Builder().addInterceptor(Signing({ _ -> account }, { _, to -> moved = to }, { refused++ })).addInterceptor { chain ->
             sent += chain.request()
             val (end, code) = server(chain.request())
             Response.Builder().request(chain.request().newBuilder().url(end).build()).protocol(Protocol.HTTP_1_1).code(code).message("").body("".toResponseBody()).build()
