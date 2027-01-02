@@ -192,6 +192,9 @@ const INDEX = {
     ]],
   ],
   network: [
+    ['Server addresses', 'public address url domain android app phone', [
+      ['Addresses for the Android app (comma separated)', 'public address url domain external home away remote phone tv tailscale vpn'],
+    ]],
     ['Remote access', 'remote internet bandwidth', [
       ['Remote bitrate limit (kbps)', 'bandwidth internet upload speed remote'],
       ['Local networks (CIDR, comma separated)', 'lan subnet ip range local'],
