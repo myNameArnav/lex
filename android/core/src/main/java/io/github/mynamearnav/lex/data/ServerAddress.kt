@@ -29,6 +29,11 @@ object ServerAddress {
         }.filterNotNull()
     }
 
+    /** The one address someone most likely means, when nothing answers that could tell. */
+    fun likely(typed: String): String? = guesses(typed).let { all ->
+        all.firstOrNull { !it.isHttps && (it.port == PORT || all.size == 1) && (isLocal(it.host) || isTailnet(it.host)) } ?: all.firstOrNull()
+    }?.toString()?.removeSuffix("/")
+
     /** Without what nobody needs to read: 192.168.1.10:8420, lex.example.com */
     fun short(url: String): String = url.toHttpUrlOrNull()?.let(::short) ?: url
     fun short(url: HttpUrl): String {

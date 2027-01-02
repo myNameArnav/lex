@@ -104,7 +104,7 @@ private fun rememberRequest(image: LexImage?, meanwhile: List<LexImage>): ImageR
     val context = LocalContext.current
     return remember(image, meanwhile) {
         val memory = SingletonImageLoader.get(context).memoryCache
-        val base = context.graph.account.current.value?.url?.toHttpUrlOrNull()
+        val base = context.graph.account.current.value?.first?.toHttpUrlOrNull()
         val key = meanwhile.firstNotNullOfOrNull { small -> base?.resolve(small.path)?.let { MemoryCache.Key(it.toString()) }?.takeIf { memory?.get(it) != null } }
         ImageRequest.Builder(context).data(image).placeholderMemoryCacheKey(key).build()
     }

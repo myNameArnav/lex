@@ -1,7 +1,6 @@
 package io.github.mynamearnav.lex.data
 
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -15,11 +14,11 @@ import okhttp3.Response
  * @param moved is told the new address once it works
  * @param refused is told that the server no longer knows the sign-in. Only the server itself can say so
  */
-class Signing(private val account: () -> Account?, private val moved: (Account, String) -> Unit, private val refused: (Account) -> Unit) : Interceptor {
+class Signing(private val account: (Request) -> Account?, private val moved: (Account, String) -> Unit, private val refused: (Account) -> Unit) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val here = account() ?: return chain.proceed(request)
-        val base = here.url.toHttpUrlOrNull()
+        val here = account(request) ?: return chain.proceed(request)
+        val base = here.base
         if (base == null || !base.sameServer(request.url)) return chain.proceed(request)
         fun Request.signed() = newBuilder().header("Authorization", "Bearer ${here.token}").build()
 

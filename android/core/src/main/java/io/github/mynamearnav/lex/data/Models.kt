@@ -187,7 +187,7 @@ data class ServerCaps(val transcode: Boolean = false, val maxTranscodeHeight: In
 
 @Serializable data class PublicInfo(val serverName: String = "", val version: String = "", val setupRequired: Boolean? = null)
 @Serializable data class SignedIn(val token: String = "", val user: User = User(), val caps: ServerCaps = ServerCaps(), val prefs: JsonObject? = null)
-@Immutable @Serializable data class Me(val user: User = User(), val prefs: JsonObject? = null, val serverName: String = "", /** Tells it from other servers at any address. Anyone can copy it, so it is no proof. */ val serverId: String = "", val version: String = "", val caps: ServerCaps = ServerCaps())
+@Immutable @Serializable data class Me(val user: User = User(), val prefs: JsonObject? = null, val serverName: String = "", /** Tells it from other servers at any address. Anyone can copy it, so it is no proof. */ val serverId: String = "", val version: String = "", val caps: ServerCaps = ServerCaps(), val key: String = "", val addresses: List<String> = emptyList())
 
 @Immutable @Serializable
 data class Device(val prefix: String = "", val client: String = "", val ip: String = "", val created: Long = 0, val lastSeen: Long = 0, val current: Boolean = false)

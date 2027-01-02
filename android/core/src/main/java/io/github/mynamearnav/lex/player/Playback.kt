@@ -30,6 +30,7 @@ import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.Segment
+import io.github.mynamearnav.lex.data.Stranger
 import io.github.mynamearnav.lex.data.Stream
 import io.github.mynamearnav.lex.data.isSpoiler
 import io.github.mynamearnav.lex.data.plainly
@@ -550,9 +551,15 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         val since = SystemClock.elapsedRealtime()
         reconnecting = scope.launch {
             var gone = away
-            graph.api.awaitServer {
-                gone = true
-                if (SystemClock.elapsedRealtime() - since > 1000) offline = true
+            try {
+                graph.api.awaitServer {
+                    gone = true
+                    if (SystemClock.elapsedRealtime() - since > 1000) offline = true
+                }
+            } catch (e: Stranger) {
+                lost = here
+                exo.stop()
+                return@launch fail("Can’t reach your server", e.plainly())
             }
             offline = false
             stumbled = if (gone) null else here
@@ -566,10 +573,13 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         }
     }
 
+    /** Whether Lex can be asked. Not when something else is in its place. */
+    private suspend fun reachable() = try { graph.api.answers() } catch (_: Stranger) { false }
+
     /** The film is late. The player tries a few times before it says so, and this finds out sooner whether Lex is there. */
     private fun doubt(clock: Long) {
         waiting = clock
-        scope.launch { if (!graph.api.answers() && buffering) reconnect(away = true) }
+        scope.launch { if (!reachable() && buffering) reconnect(away = true) }
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -597,7 +607,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
             // Lex may have another way to send it.
             stage = Stage.Starting
             opening = scope.launch {
-                if (graph.api.answers()) replan(fresh = true)
+                if (reachable()) replan(fresh = true)
                 else fail("Can’t play this download", "This ${host.device} can’t play the file by itself, and your Lex server can’t be reached to convert it.")
             }
             return

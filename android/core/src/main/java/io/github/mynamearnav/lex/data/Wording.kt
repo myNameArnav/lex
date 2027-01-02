@@ -6,6 +6,7 @@ import java.io.IOException
 /** Why something failed, for people. */
 fun Throwable.plainly(): String = when (this) {
     is Refusal -> message.orEmpty().replaceFirstChar { it.uppercase() }
+    is Stranger -> "Lex can’t verify your server, so it sent nothing. If the server went back to an older Lex, update it. If you set it up again, sign out and sign in."
     is SerializationException -> "The app couldn’t read the server’s answer. The app or the server may need an update."
     is IOException -> "Can’t reach your Lex server."
     else -> "Something went wrong."
