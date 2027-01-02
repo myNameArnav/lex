@@ -1,7 +1,12 @@
 package io.github.mynamearnav.lex.data
 
-/** Paths of pictures. Coil gets the address and the sign-in added in App. Widths: 160, 240, 320, 480, 640, 960, 1280. */
-data class LexImage(val path: String)
+import java.io.File
+
+/**
+ * Paths of pictures. Coil gets the address and the sign-in added in App. Widths: 160, 240, 320, 480, 640, 960, 1280.
+ * @param saved where a download keeps it, which then counts
+ */
+data class LexImage(val path: String, val saved: File? = null)
 
 object Images {
     private fun of(id: Long, kind: String, version: Long, width: Int) = LexImage("/api/items/$id/image/$kind?w=$width&v=$version")

@@ -20,6 +20,7 @@ interface AppActions {
     fun openMyList(favorites: Boolean)
     fun openSearch()
     fun openAccount()
+    fun openDownloads()
     fun back()
 
     /** Starts the player. @param from seconds, or null to go on where someone stopped */
@@ -32,6 +33,11 @@ interface AppActions {
     fun setWatchlist(item: Item, on: Boolean)
     fun setFavorite(item: Item, on: Boolean)
     fun forgetProgress(item: Item)
+
+    /** Keeps movies and episodes on this phone. @param file the version, or 0 for the best one */
+    fun download(items: List<Item>, file: Long = 0)
+    /** From this phone, by the titles' ids. */
+    fun deleteDownloads(ids: List<Long>)
 
     /** A short message at the bottom. */
     fun say(message: String, action: String? = null, onAction: () -> Unit = {})

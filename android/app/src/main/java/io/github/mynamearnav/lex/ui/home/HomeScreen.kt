@@ -36,6 +36,7 @@ import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.core.R as Icons
 import io.github.mynamearnav.lex.data.Home
 import io.github.mynamearnav.lex.graph
+import io.github.mynamearnav.lex.ui.common.IconAction
 import io.github.mynamearnav.lex.ui.common.Loader
 import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalMarks
@@ -43,10 +44,12 @@ import io.github.mynamearnav.lex.ui.common.Message
 import io.github.mynamearnav.lex.ui.common.OnReturn
 import io.github.mynamearnav.lex.ui.common.Page
 import io.github.mynamearnav.lex.ui.common.Problem
-import io.github.mynamearnav.lex.ui.common.Whole
 import io.github.mynamearnav.lex.ui.common.Repeating
+import io.github.mynamearnav.lex.ui.common.Whole
 import io.github.mynamearnav.lex.ui.common.lexViewModel
 import io.github.mynamearnav.lex.ui.common.toTop
+import io.github.mynamearnav.lex.ui.downloads.LocalDownloads
+import io.github.mynamearnav.lex.ui.downloads.canDownload
 import io.github.mynamearnav.lex.ui.nav.Tab
 import kotlinx.coroutines.launch
 
@@ -74,7 +77,7 @@ fun HomeScreen() {
     ReportDrawnWhen { home != null || state.error != null }
 
     Page(
-        list, title = { Wordmark() }, actions = { AccountButton() }, tab = Tab.Home, toTop = list::toTop,
+        list, title = { Wordmark() }, actions = { DownloadsButton(); AccountButton() }, tab = Tab.Home, toTop = list::toTop,
         trouble = state.error, hasContent = home != null, load = vm.loader::load, refreshing = state.refreshing, onRefresh = vm.loader::refresh,
     ) { free ->
         val error = state.error
@@ -104,6 +107,12 @@ private fun Wordmark() = Image(
     painterResource(R.drawable.wordmark), null, Modifier.height(24.dp).semantics { heading(); contentDescription = "Lex" },
     colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
 )
+
+/** Also there for what was downloaded before, whatever the server can do now. */
+@Composable
+private fun DownloadsButton() {
+    if (canDownload() || LocalDownloads.current.isNotEmpty()) IconAction(Icons.drawable.ic_download, "Downloads", LocalActions.current::openDownloads)
+}
 
 @Composable
 private fun AccountButton() {

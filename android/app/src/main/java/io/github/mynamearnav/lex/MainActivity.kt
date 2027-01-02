@@ -19,6 +19,8 @@ import io.github.mynamearnav.lex.ui.nav.LexApp
 import io.github.mynamearnav.lex.ui.theme.LexTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,6 +38,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // The sign-in may have ended, and preferences may have changed elsewhere.
         lifecycleScope.launch { graph.me() }
+        // What was left to download goes on, should Android have forgotten about it.
+        lifecycleScope.launch { if (graph.downloads.all.filterNotNull().first().any { !it.ready } && !graph.downloads.busy) graph.downloads.wake() }
         if (savedInstanceState == null) enter(intent)
         lifecycleScope.launch { graph.account.current.map { it != null }.distinctUntilChanged().collect { withContext(Dispatchers.Default) { Shortcuts.update(applicationContext, it) } } }
         setContent {

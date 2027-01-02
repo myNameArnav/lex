@@ -2,7 +2,11 @@
 
 package io.github.mynamearnav.lex.ui.nav
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -45,9 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -74,6 +78,8 @@ import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.LocalSharedScope
 import io.github.mynamearnav.lex.ui.detail.OptionsSheet
 import io.github.mynamearnav.lex.ui.detail.TitleScreen
+import io.github.mynamearnav.lex.ui.downloads.DownloadsScreen
+import io.github.mynamearnav.lex.ui.downloads.LocalDownloads
 import io.github.mynamearnav.lex.ui.home.HomeScreen
 import io.github.mynamearnav.lex.ui.library.CollectionScreen
 import io.github.mynamearnav.lex.ui.library.LibraryScreen
@@ -109,7 +115,7 @@ fun LexApp() {
     }
 }
 
-private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val toTab: (Tab) -> Unit, private val show: (Item) -> Unit) : AppActions {
+private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val toTab: (Tab) -> Unit, private val show: (Item) -> Unit, private val askToNotify: () -> Unit) : AppActions {
     override fun open(item: Item, art: String?, instead: Boolean) {
         val here = nav.currentBackStackEntry
         // A second tap while the page is opening, or a link to the page this one was opened from.
@@ -128,6 +134,7 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     override fun openMyList(favorites: Boolean) = nav.navigate(MyListRoute(favorites)) { popUpTo(nav.graph.findStartDestination().id) { saveState = true } }
     override fun openSearch() = toTab(Tab.Search)
     override fun openAccount() = nav.navigate(AccountRoute) { launchSingleTop = true }
+    override fun openDownloads() = nav.navigate(DownloadsRoute) { launchSingleTop = true }
     override fun back() = nav.back()
     override fun play(item: Item, from: Double?, file: Long) = context.startActivity(PlayerActivity.intent(context, item, from, file))
     override fun options(item: Item) = show(item)
@@ -139,6 +146,20 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     override fun setFavorite(item: Item, on: Boolean) = change(if (on) "Added to your favorites" else "Removed from your favorites", { setFavorite(item, on) }, { setFavorite(item, !on) })
     // The place in it is gone for good, so there is no Undo.
     override fun forgetProgress(item: Item) = change("Removed from Continue watching", { forgetProgress(item) }, null)
+
+    override fun download(items: List<Item>, file: Long) {
+        askToNotify()
+        graph.scope.launch {
+            runCatching { graph.downloads.add(items, file) }.onFailure { say("Not downloaded. ${it.plainly()}") }
+                .onSuccess { say(if (items.size == 1) "Added to your downloads" else "${items.size} episodes added to your downloads", "Show") { openDownloads() } }
+        }
+    }
+    override fun deleteDownloads(ids: List<Long>) {
+        graph.scope.launch {
+            graph.downloads.delete(ids)
+            say(if (ids.size == 1) "Download deleted" else "Downloads deleted")
+        }
+    }
 
     private fun change(done: String, act: suspend io.github.mynamearnav.lex.data.LexRepository.() -> Unit, undo: (suspend io.github.mynamearnav.lex.data.LexRepository.() -> Unit)?) {
         // Outlives the page, and even the app's window.
@@ -177,8 +198,11 @@ private fun SignedInApp(graph: Graph) {
     // The tab is that of the page at the bottom of the stack above Home. A tab can come back with a page
     // open on top of that, which doesn't say where it belongs, so it is noted on the way there too.
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Tab.Home) }
+    // Android asks once or twice, and then remembers the answer. Downloads work without it.
+    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val downloads by graph.downloads.all.collectAsStateWithLifecycle()
     val toTab = { t: Tab -> tab = t; nav.toTab(t) }
-    val actions = remember(nav) { Actions(context, graph, scope, nav, snack, toTab) { options = it } }
+    val actions = remember(nav) { Actions(context, graph, scope, nav, snack, toTab, { options = it }) { if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS) } }
     val taps = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     val at by nav.currentBackStackEntryAsState()
     val here = at?.destination
@@ -188,7 +212,7 @@ private fun SignedInApp(graph: Graph) {
     LaunchedEffect(actions) {
         nav.currentBackStackEntryFlow.first() // The pages are only there once the screen has a size.
         Shortcuts.asked.collect {
-            when (it) { Entry.Search -> actions.openSearch(); Entry.Account -> actions.openAccount(); else -> return@collect }
+            when (it) { Entry.Search -> actions.openSearch(); Entry.Account -> actions.openAccount(); Entry.Downloads -> actions.openDownloads(); else -> return@collect }
             Shortcuts.asked.value = null
         }
     }
@@ -199,7 +223,7 @@ private fun SignedInApp(graph: Graph) {
         else taps.tryEmit(t)
     }
 
-    CompositionLocalProvider(LocalActions provides actions, LocalTabTaps provides taps) {
+    CompositionLocalProvider(LocalActions provides actions, LocalTabTaps provides taps, LocalDownloads provides remember(downloads) { downloads.orEmpty().associateBy { it.id } }) {
         BoxWithConstraints {
             val rail = maxWidth >= 600.dp || maxHeight < 480.dp
             // The pages keep their place in this whether there is a rail or a bar. If it changed, turning the phone would lose what they saved.
@@ -246,6 +270,7 @@ private fun Pages(nav: NavHostController) = SharedTransitionLayout {
             composable<PersonRoute> { page(this) { PersonScreen(it.toRoute<PersonRoute>().name) } }
             composable<CollectionRoute> { page(this) { CollectionScreen(it.toRoute()) } }
             composable<AccountRoute> { page(this) { AccountScreen() } }
+            composable<DownloadsRoute> { page(this) { DownloadsScreen() } }
         }
     }
 }

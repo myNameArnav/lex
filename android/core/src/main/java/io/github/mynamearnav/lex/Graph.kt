@@ -13,6 +13,7 @@ import io.github.mynamearnav.lex.data.SignedIn
 import io.github.mynamearnav.lex.data.Signing
 import io.github.mynamearnav.lex.data.lexJson
 import io.github.mynamearnav.lex.data.read
+import io.github.mynamearnav.lex.offline.Downloads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +54,8 @@ class Graph(app: Context, version: String) {
     val api = LexApi(http, account)
     val repository = LexRepository(app, api, account)
     val preferences: PreferenceStore = PreferenceStore(app, scope, { api }, account)
+
+    val downloads = Downloads(app, this)
 
     /** Asks the server about whoever is signed in, and takes over their preferences. Null when it didn't say, or they left in the meantime. */
     suspend fun me(): Me? {
