@@ -30,6 +30,20 @@ class ShelfTest {
         assertFalse(shelf.of(4).exists())
     }
 
+    @Test fun `a file the server replaced with another goes, with all that came with it`() {
+        val shelf = Shelf(folder.root)
+        val old = Download(Detail(film)).renewed(detail(MediaFile(9), MediaFile(19)))
+        shelf.write(old)
+        val kept = listOf(shelf.video(4, 19), shelf.subtitle(4, 19, 2, "vtt"), shelf.poster(4))
+        val gone = listOf(shelf.video(4, 9), shelf.subtitle(4, 9, 2, "vtt"), File(shelf.fonts(4, 9).apply { mkdirs() }, "a.ttf"))
+        (kept + gone).forEach { it.writeBytes(ByteArray(10)) }
+        val now = old.renewed(detail(MediaFile(19)))
+        shelf.tidy(now)
+        assertEquals(kept, kept.filter { it.exists() })
+        assertEquals(emptyList<File>(), gone.filter { it.exists() })
+        assertEquals(1, shelf.read().size)
+    }
+
     @Test fun `what nobody knows goes`() {
         val shelf = Shelf(folder.root)
         shelf.of(8).mkdirs()

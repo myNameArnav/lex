@@ -33,6 +33,10 @@ class FetcherTest {
     private var until = Int.MAX_VALUE
     private var stalls = false
     private var free = Long.MAX_VALUE
+    /** Ends right after the version was noted. */
+    private var dies = false
+    /** What all of it may take, in place of [free]. */
+    private var disk: Long? = null
     private val asked = mutableListOf<String?>()
     private val told = mutableListOf<Pair<Long, String>>()
     private lateinit var server: HttpServer
@@ -76,7 +80,7 @@ class FetcherTest {
     @After fun end() { server.stop(0); threads.shutdownNow() }
 
     private suspend fun fetch(etag: String = told.lastOrNull()?.second.orEmpty()) =
-        Fetcher({ OkHttpClient() }, { free }).fetch("http://127.0.0.1:${server.address.port}/f".toHttpUrl(), to, etag, { size, e -> told += size to e }, {})
+        Fetcher({ OkHttpClient() }, { disk?.minus(to.length()) ?: free }).fetch("http://127.0.0.1:${server.address.port}/f".toHttpUrl(), to, etag, { size, e -> told += size to e; check(!dies) }, {})
 
     private fun whole() = assertArrayEquals(film, to.readBytes())
 
@@ -106,6 +110,42 @@ class FetcherTest {
         fetch()
         whole()
         assertEquals("\"two\"", told.last().second)
+    }
+
+    /** The new version's name must never stand for bytes of the old one. */
+    private fun half() = runBlocking {
+        until = 100_000
+        runCatching { fetch() }
+        assertTrue(to.length() > 0)
+        until = Int.MAX_VALUE
+        film = ByteArray(250_000) { (it * 5).toByte() }
+        etag = "\"two\""
+    }
+
+    @Test fun `replaced while the phone is full, and there is room again`() = runBlocking {
+        half()
+        free = 100
+        assertTrue(runCatching { fetch() }.exceptionOrNull() is NoRoom)
+        free = Long.MAX_VALUE
+        fetch()
+        whole()
+    }
+
+    @Test fun `replaced, and the app ends as the new version is noted`() = runBlocking {
+        half()
+        dies = true
+        assertTrue(runCatching { fetch() }.exceptionOrNull() is IllegalStateException)
+        assertEquals("\"two\"", told.last().second)
+        dies = false
+        fetch()
+        whole()
+    }
+
+    @Test fun `the old version makes room for the new one`() = runBlocking {
+        half()
+        disk = to.length() + 200_000
+        fetch()
+        whole()
     }
 
     @Test fun `all of it was here already`() = runBlocking {

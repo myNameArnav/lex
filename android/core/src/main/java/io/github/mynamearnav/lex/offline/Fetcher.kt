@@ -47,6 +47,8 @@ class Fetcher(private val client: () -> Call.Factory, private val free: (File) -
                 if (from > have) throw IOException("a gap between $have and $from")
                 val size = if (answer.code == 206) answer.total() else answer.body.contentLength()
                 if (size == null || size <= 0) throw IOException("the server doesn't say how large it is")
+                // Before anyone notes the new version, or its name would stand for bytes of the old one.
+                if (to.length() > from) cut(to, from)
                 begun(size, now)
                 if (free(to) < size - from) throw NoRoom()
                 save(answer, to, from, size, moved)
@@ -59,8 +61,13 @@ class Fetcher(private val client: () -> Call.Factory, private val free: (File) -
         }
     }
 
+    /** Also on the disk itself, should the phone lose power right after. */
+    private fun cut(file: File, to: Long) = RandomAccessFile(file, "rw").use {
+        it.setLength(to)
+        it.fd.sync()
+    }
+
     private suspend fun save(answer: Response, to: File, from: Long, size: Long, moved: (Long) -> Unit) = RandomAccessFile(to, "rw").use { out ->
-        out.setLength(from)
         out.seek(from)
         var at = from
         var checked = from

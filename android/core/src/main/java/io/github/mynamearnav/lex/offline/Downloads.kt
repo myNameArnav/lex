@@ -174,7 +174,7 @@ class Downloads(context: Context, private val graph: Graph) {
         val tried = HashSet<Long>()
         var later = false
         while (true) {
-            val d = _all.value.orEmpty().firstOrNull { !it.ready && it.id !in tried && it.hitch != Hitch.Gone && it.hitch != Hitch.Refused } ?: break
+            val d = _all.value.orEmpty().firstOrNull { it.pending && it.id !in tried } ?: break
             tried += d.id
             try {
                 supervisorScope {
@@ -212,6 +212,7 @@ class Downloads(context: Context, private val graph: Graph) {
         // The server may have replaced the file since, and the picture may be newer.
         val detail = graph.api.detail(id)
         change(id) { it.renewed(detail).copy(hitch = Hitch.None, said = "") }
+        withContext(Dispatchers.IO) { here.tidy(now()) }
         if (now().pieces.isEmpty()) throw Refusal(422, "Lex has no readable video for this title.")
         pictures(here, now())
         for (piece in now().pieces) if (!piece.done) {
@@ -268,11 +269,12 @@ class Downloads(context: Context, private val graph: Graph) {
         for (s in tracks) optional {
             val to = here.subtitle(id, file.id, s.index, s.fileKind)
             if (to.exists()) return@optional
-            // The server may still be reading them out of the film.
-            while (true) {
+            // The server may still be reading them out of the film. The others don't wait long for that,
+            // as the player finds such a track in the film itself.
+            for (i in 1..PATIENCE) {
                 val (bytes, partial) = graph.fetchSubtitle(file, s)
                 if (!partial) { withContext(Dispatchers.IO) { to.writeBytes(bytes) }; break }
-                delay(5000)
+                if (i < PATIENCE) delay(5000)
             }
         }
         if (tracks.any { it.styled }) optional {
@@ -293,6 +295,8 @@ class Downloads(context: Context, private val graph: Graph) {
 
     private companion object {
         const val WIFI = "downloadOnWifiOnly"
+        /** How often a subtitle is asked for that the server hasn't read yet. */
+        const val PATIENCE = 6
         /** Left free, as a full phone is no use to anyone. */
         const val SPARE = 300L * 1024 * 1024
     }
