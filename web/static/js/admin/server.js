@@ -214,6 +214,8 @@ export async function generalSection() {
 
 export function networkSection() {
   return configForm(({ draft, num, list, tg }) => [
+    h('div', { class: 'form-section' }, h('h2', null, 'Server addresses'),
+      field('Addresses for the Android app (comma separated)', list('addresses', { placeholder: 'http://192.168.1.10:8420, https://lex.example.com' }), 'Where phones and TVs can reach this server, at home and away. Signed-in apps get this list and use whichever works, the home address first, so nobody has to type them.')),
     h('div', { class: 'form-section' }, h('h2', null, 'Remote access'),
       field('Remote bitrate limit (kbps)', num('remoteMaxBitrate', { min: 0, step: 500 }), '0 means no limit. Applies to devices outside the local networks below. Files above the limit are transcoded.'),
       field('Local networks (CIDR, comma separated)', list('localNetworks'))),

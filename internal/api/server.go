@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"lex/internal/cache"
+	"lex/internal/identity"
 	"lex/internal/intro"
 	"lex/internal/library"
 	"lex/internal/logx"
@@ -49,6 +50,7 @@ type Server struct {
 	Version    string
 	DataDir    string
 	St         *store.Store
+	Identity   *identity.Identity // read from St if nil
 	Log        *logx.Logger
 	Scanner    *library.Scanner
 	Agent      *meta.Agent
@@ -73,6 +75,7 @@ type Server struct {
 	buildID   string // content hash of the UI files; assets are also served under /b/<buildID>/
 	loginMu   sync.Mutex
 	loginFail map[string]*failWindow
+	proofs    proofLimit
 	thumbSem  chan struct{}
 	resizeSem chan struct{}
 	wakes     chan struct{}           // reads waking a hard drive (wakeDrive)
@@ -125,6 +128,12 @@ func (s *Server) Handler() (http.Handler, error) {
 	if s.wakeRead == nil {
 		s.wakeRead = readAnywhere
 	}
+	if s.Identity == nil {
+		var err error
+		if s.Identity, err = identity.Load(s.St); err != nil {
+			return nil, err
+		}
+	}
 	if s.TV == nil {
 		s.TV = tv.New(s.St)
 	}
@@ -139,6 +148,7 @@ func (s *Server) Handler() (http.Handler, error) {
 
 	// Public
 	mux.HandleFunc("GET /api/public/info", s.publicInfo)
+	mux.HandleFunc("GET /api/public/proof", s.proof)
 	mux.HandleFunc("POST /api/setup", s.setup)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)

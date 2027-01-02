@@ -20,6 +20,7 @@ import (
 
 	"lex/internal/api"
 	"lex/internal/cache"
+	"lex/internal/identity"
 	"lex/internal/intro"
 	"lex/internal/library"
 	"lex/internal/logx"
@@ -235,9 +236,14 @@ Server and maintenance flags:`)
 		return sessions.TotalRate(), len(sessions.Snapshot())
 	})
 
+	self, err := identity.Load(st)
+	if err != nil {
+		log.Errorf("init: %v", err)
+		os.Exit(1)
+	}
 	srv := &api.Server{
 		Updates: api.Updates{Latest: func() (string, error) { return latestRelease(fetchRelease) }, Mode: updateMode, Install: requestUpdate},
-		Version: version, DataDir: abs, St: st, Log: log, Scanner: scanner, Agent: agent, Images: images,
+		Version: version, DataDir: abs, St: st, Identity: self, Log: log, Scanner: scanner, Agent: agent, Images: images,
 		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, Quiet: gate, HLS: hls,
 		ListenAddr: *addr, Watch: watcher,
 	}
@@ -407,7 +413,7 @@ Server and maintenance flags:`)
 	}
 	go func() {
 		log.Infof("listening on %s", *addr)
-		if err := httpSrv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(self.Listen(listener)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Errorf("http: %v", err)
 			stop()
 		}

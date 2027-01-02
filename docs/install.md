@@ -357,6 +357,15 @@ installation, copy the lines below `NoNewPrivileges=true` from `deploy/`.
 For remote access, put Lex behind an HTTPS reverse proxy or a VPN. If you
 enable **Trust reverse-proxy headers**, list every proxy in **Trusted proxy
 peers**. Clients outside **Local networks** get the **Remote bitrate limit**.
+
+To use the Android app at home and away with one sign-in, list both addresses in
+**Settings > Network > Addresses for the Android app**, for example
+`http://192.168.1.10:8420, https://lex.example.com`. Signed-in apps get the list
+and switch by themselves, the home address first. Before an app uses another
+address it checks that your own server is behind it. At an `http` address it
+also encrypts the connection, with a key it got when it signed in. That takes a
+port that leads straight to Lex: behind a proxy, list the `https` address.
+
 Settings › **Sonarr & Radarr** connects Lex's rescan webhook with one
 click (Lex adds it through their API, trying its addresses until the app's own
 Test passes). The webhook URL carries its own token; keep it private.
