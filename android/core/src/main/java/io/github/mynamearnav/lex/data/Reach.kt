@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 
 /**
  * Which of the server's addresses is best, best first: at home, over Tailscale, then over the internet. Where
@@ -93,12 +94,31 @@ class Reach(private val scope: CoroutineScope, private val account: AccountStore
         if (!sure.value) withTimeoutOrNull(5000) { sure.first { it } }
     }
 
+    /** Starting over, as the phone may change networks meanwhile, doesn't end the wait. */
+    private suspend fun done() { while (true) { val now = looking ?: break; now.join(); if (now === looking) break } }
+
+    /**
+     * Returns once the server has proved that it is at [by]'s address, and throws when it hasn't. At an http
+     * address TLS does that for each connection. At an https one the certificate only says whose the name is.
+     */
+    suspend fun prove(by: Account) {
+        if (by.key.isEmpty() || by.base?.isHttps == true && !by.url.startsWith("https:", true) || found.value[by.url] == Found.Yours) return
+        val what = scope.async {
+            if (account.current.value?.let { it.signedInAt == by.signedInAt && it.url == by.url } == true) {
+                look()
+                done()
+                found.value[by.url]
+            } else seal.look(by.key, by.url)
+        }.await()
+        if (what == Found.Stranger || what == Found.Unproven) throw Stranger()
+        if (what != Found.Yours) throw IOException("The server didn't prove itself")
+    }
+
     /** Looks for the server after a request by [by] failed. @return whether it is worth asking again, somewhere else */
     suspend fun lost(by: Account): Boolean = scope.async {
         if (account.current.value?.url == by.url) {
             look()
-            // Starting over, as the phone may change networks meanwhile, doesn't end the wait.
-            while (true) { val now = looking ?: break; now.join(); if (now === looking) break }
+            done()
         }
         val now = account.current.value
         now != null && now.signedInAt == by.signedInAt && now.base != by.base
@@ -135,6 +155,7 @@ class Reach(private val scope: CoroutineScope, private val account: AccountStore
     suspend fun learn(by: Account, me: Me) {
         if (by.key.isNotEmpty() || me.key.isEmpty() || seal.look(me.key, by.url) != Found.Yours) return
         account.trust(by, me)
+        _found.value += by.url to Found.Yours
         look(again = true, doubt = false)
     }
 

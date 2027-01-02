@@ -52,7 +52,7 @@ internal class TestKey {
  * Something at an address that talks like Lex. With a [key] it speaks TLS and plain http on one port, as
  * Lex does, and without one only plain http. A [proxy] in front has a certificate of its own. With [relay] it passes on all it gets to that port instead.
  */
-internal class FakeLex(private val key: TestKey? = null, private val relay: Int = 0, private val proxy: TestKey? = null, private val answer: (path: String) -> Pair<Int, String>? = { null }) : AutoCloseable {
+internal class FakeLex(private val key: TestKey? = null, private val relay: Int = 0, private val proxy: TestKey? = null, private val redirect: (path: String) -> String? = { null }, private val answer: (path: String) -> Pair<Int, String>? = { null }) : AutoCloseable {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val port = socket.localPort
     /** The requests it could read: the first line, and the token. */
@@ -96,6 +96,7 @@ internal class FakeLex(private val key: TestKey? = null, private val relay: Int 
             requests += line to headers["authorization"]
             if (line.count { it == ' ' } != 2) { s.getOutputStream().write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray()); return }
             val path = line.split(' ')[1]
+            redirect(path)?.let { to -> s.getOutputStream().write("HTTP/1.1 302 Found\r\nLocation: $to\r\nContent-Length: 0\r\n\r\n".toByteArray()) } ?: run {
             val (code, body) = answer(path) ?: when {
                 path == "/api/public/info" -> 200 to """{"serverName":"Attic","version":"1","setupRequired":false}"""
                 path.startsWith("/api/public/proof") && key != null -> 200 to lexJson.encodeToString(Proof.serializer(), key.proof(Base64.getUrlDecoder().decode(path.substringAfter("nonce="))))
@@ -103,6 +104,7 @@ internal class FakeLex(private val key: TestKey? = null, private val relay: Int 
                 else -> 200 to """{"from":$port}"""
             }
             s.getOutputStream().write("HTTP/1.1 $code X\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray())
+            }
         }
     }
 

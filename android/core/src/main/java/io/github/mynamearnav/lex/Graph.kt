@@ -7,7 +7,6 @@ import io.github.mynamearnav.lex.data.AccountStore
 import io.github.mynamearnav.lex.data.Address
 import io.github.mynamearnav.lex.data.AppSettings
 import io.github.mynamearnav.lex.data.Errand
-import io.github.mynamearnav.lex.data.Found
 import io.github.mynamearnav.lex.data.LexApi
 import io.github.mynamearnav.lex.data.LexRepository
 import io.github.mynamearnav.lex.data.Me
@@ -60,7 +59,7 @@ class Graph(app: Context, version: String) {
             // An answer to an old sign-in says nothing about a newer one.
             refused = { by -> scope.launch { renewing.withLock { if (account.current.value?.token == by.token) signOut() } } },
         ),
-        isStranger = { reach.isStranger(it) }, used = { reach.used(it) }, failed = { reach.failed(it) },
+        isStranger = { reach.isStranger(it) }, prove = { reach.prove(it) }, used = { reach.used(it) }, failed = { reach.failed(it) },
     )
     /** Which of the server's addresses is in use. */
     val reach: Reach = Reach(scope, account, seal) { http.leave(it) }
@@ -106,7 +105,7 @@ class Graph(app: Context, version: String) {
         scope.launch {
             // What plays can only be ended with the token that is about to go.
             if (current) withTimeoutOrNull(5000) { ending() }
-            if (old.key.isEmpty() || seal.look(old.key, old.url) == Found.Yours) runCatching { http.newCall(request, old).read() }
+            runCatching { http.newCall(request, old).read() }
         }
     }
 

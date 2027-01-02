@@ -23,32 +23,37 @@ import java.util.concurrent.TimeUnit
 class ReachTest {
     private val things = mutableListOf<AutoCloseable>()
     @After fun close() = things.forEach { it.close() }
-    private fun lex(key: TestKey? = ours, relay: Int = 0, proxy: TestKey? = null, answer: (String) -> Pair<Int, String>? = { null }) = FakeLex(key, relay, proxy, answer).also { things += it }
+    private fun lex(key: TestKey? = ours, relay: Int = 0, proxy: TestKey? = null, redirect: (String) -> String? = { null }, answer: (String) -> Pair<Int, String>? = { null }) = FakeLex(key, relay, proxy, redirect, answer).also { things += it }
 
     /** As Graph puts them together. */
-    private inner class App(scope: CoroutineScope, account: Account) {
+    private inner class App(scope: CoroutineScope, account: Account, site: TestKey? = null) {
         val store = AccountStore(Notes(), Notes()).apply { set(account) }
         val now get() = store.current.value!!
         var signedOut = 0
         var clock = 0L
         private val client = OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS).dns(object : Dns {
             override fun lookup(hostname: String) = listOf(InetAddress.getByName("127.0.0.1"))
-        }).build()
-        val calls: ServerCalls = ServerCalls(client, { store.current.value }, Signing({ it.tag(Errand::class.java)?.by }, { _, _ -> }, { signedOut++ }), { reach.isStranger(it) }, { reach.used(it) }, { reach.failed(it) })
+        }).apply { if (site != null) trusting(site) }.build()
+        val calls: ServerCalls = ServerCalls(client, { store.current.value }, Signing({ it.tag(Errand::class.java)?.by }, { _, _ -> }, { signedOut++ }), { reach.isStranger(it) }, { reach.prove(it) }, { reach.used(it) }, { reach.failed(it) })
         val reach: Reach = Reach(scope, store, Seal(client), { clock }) { calls.leave(it) }
         val api = LexApi(calls, store, reach)
         /** @return the port of whoever answered */
         suspend fun ask(path: String = "/api/home", method: String = "GET") = api.send<JsonObject>(method, path)["from"].toString().toInt()
+        suspend fun run(url: String) = calls.newCall(Request.Builder().url(url).build()).await()
         suspend fun look() { reach.look(again = true); reach.lost(now) }
     }
 
-    private fun test(account: Account, what: suspend App.() -> Unit) = runBlocking {
+    private fun test(account: Account, site: TestKey? = null, what: suspend App.() -> Unit) = runBlocking {
         val job = Job(coroutineContext[Job])
-        withTimeout(20_000) { App(CoroutineScope(coroutineContext + job), account).what() }
+        withTimeout(20_000) { App(CoroutineScope(coroutineContext + job), account, site).what() }
         job.cancelAndJoin()
     }
 
     private fun me(at: FakeLex) = Me(User(1, "sam"), key = ours.fingerprint, addresses = listOf(home(at.port), "https://lex.example.com"))
+    /** As if [site]'s certificate came from someone the phone trusts. */
+    private fun OkHttpClient.Builder.trusting(site: TestKey) = hostnameVerifier { _, _ -> true }
+        .sslSocketFactory(javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, arrayOf(site.trust), null) }.socketFactory, site.trust)
+    private fun site(port: Int) = "https://lex.example.com:$port"
     private fun home(port: Int) = "http://lex.local:$port"
     private fun away(port: Int) = "http://lex.example.com:$port"
     private fun account(vararg urls: String, key: String = ours.fingerprint) = Account(urls[0], "secret", 1, "sam", key = key, addresses = urls.map { Address(it) })
@@ -120,7 +125,7 @@ class ReachTest {
         val home = lex(); val away = lex(); val other = lex(key = null)
         test(account(away(away.port), home(home.port))) {
             look()
-            fun get(url: String) = calls.newCall(Request.Builder().url(url).build()).execute().use { it.request.url.toString() }
+            suspend fun get(url: String) = run(url).use { it.request.url.toString() }
             val there = "https://lex.local:${home.port}/a"
             assertEquals(listOf(there, there, there), listOf(get(away(away.port) + "/a"), get(home(home.port) + "/a"), get(there)))
             get("http://elsewhere.com:${other.port}/b")
@@ -166,7 +171,7 @@ class ReachTest {
             val why = runCatching { ask() }.exceptionOrNull()
             assertEquals(Found.Unproven, reach.found.value[now.url])
             assertTrue("older Lex" in why!!.plainly() && "sign in" in why.plainly())
-            assertTrue(runCatching { calls.newCall(Request.Builder().url(now.url + "/film").build()).execute() }.exceptionOrNull() is Stranger)
+            assertTrue(runCatching { run(now.url + "/film") }.exceptionOrNull() is Stranger)
             assertFalse("secret" in old.seen || "/api/" in old.seen || "film" in old.seen)
             assertEquals(0, signedOut)
         }
@@ -174,8 +179,7 @@ class ReachTest {
 
     @Test fun `at an https address both the certificate and the server have to be right`() = runBlocking {
         val site = TestKey()
-        fun trusting(key: TestKey) = Seal(OkHttpClient.Builder().hostnameVerifier { _, _ -> true }
-            .sslSocketFactory(javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, arrayOf(key.trust), null) }.socketFactory, key.trust).build())
+        fun trusting(key: TestKey) = Seal(OkHttpClient.Builder().trusting(key).build())
         suspend fun Seal.at(server: FakeLex) = look(ours.fingerprint, "https://localhost:${server.port}")
         assertEquals(Found.Yours, trusting(site).at(lex(proxy = site)))
         assertEquals("another Lex", Found.Stranger, trusting(site).at(lex(key = TestKey(), proxy = site)))
@@ -183,6 +187,73 @@ class ReachTest {
         val untrusted = lex(proxy = TestKey())
         assertEquals("the right server behind a wrong certificate", Found.Silent, trusting(site).at(untrusted))
         assertTrue(untrusted.requests.isEmpty())
+    }
+
+    @Test fun `behind an https proxy it learns the key and goes on with the proxy's certificate`() {
+        val site = TestKey()
+        val server = lex(proxy = site)
+        test(account(site(server.port), key = ""), site) {
+            assertEquals(server.port, ask())
+            reach.learn(now, me(server))
+            assertEquals(ours.fingerprint, now.key)
+            assertEquals(server.port, ask())
+            assertEquals(server.port, ask("/api/items/1/played", "POST"))
+            run(now.url + "/film").use { assertEquals(200, it.code) }
+            assertEquals(listOf("Bearer secret"), server.requests.filter { "/api/public/" !in it.first }.map { it.second }.distinct())
+        }
+        // Updated and started again: the key is there before any look.
+        test(account(site(server.port)), site) { assertEquals(server.port, ask()) }
+    }
+
+    @Test fun `from http at home to https elsewhere and back`() {
+        val site = TestKey()
+        val home = lex(); val away = lex(proxy = site); val direct = lex()
+        val homePort = home.port
+        test(account(home(home.port), site(away.port), home(direct.port)).without(home(direct.port)), site) {
+            look()
+            assertEquals(home.port, ask())
+            home.close()
+            clock += 5000
+            assertEquals(away.port, ask())
+            assertEquals(site(away.port), now.url)
+            run(home(homePort) + "/film").use { assertEquals(site(away.port) + "/film", it.request.url.toString()) }
+            store.change(now) { it.with(Address(home(direct.port))) }
+            reach.networkChanged()
+            reach.lost(now)
+            assertEquals(home(direct.port), now.url)
+            assertEquals(direct.port, ask())
+            assertFalse("secret" in home.seen || "secret" in direct.seen)
+        }
+    }
+
+    @Test fun `at https the token goes to nobody else either`() {
+        val site = TestKey()
+        // The certificate is wrong: even the right server gets nothing.
+        for (key in listOf("", ours.fingerprint)) {
+            val wrong = lex(proxy = TestKey())
+            test(account(site(wrong.port), key = key), site) { assertTrue(runCatching { ask() }.exceptionOrNull() is IOException) }
+            assertTrue(wrong.requests.isEmpty())
+        }
+        // The certificate is right, but behind it is another Lex, or one that can't prove anything.
+        for (other in listOf(lex(key = TestKey(), proxy = site), lex(key = null, proxy = site))) for (first in listOf(true, false)) test(account(site(other.port)), site) {
+            if (first) look()
+            assertTrue(runCatching { ask() }.exceptionOrNull() is Stranger)
+            assertTrue(runCatching { run(now.url + "/film") }.exceptionOrNull() is Stranger)
+            assertTrue(runCatching { calls.newCall(Request.Builder().url(now.url + "/bye").build(), now.copy(signedInAt = 1)).await() }.exceptionOrNull() is Stranger)
+            assertTrue(other.requests.all { it.second == null && "/api/public/" in it.first })
+            assertEquals(0, signedOut)
+        }
+        // It points to plain http, on the same host and on another one.
+        for (to in listOf("lex.example.com", "elsewhere.com")) {
+            val open = lex(key = null)
+            val server = lex(proxy = site, redirect = { if ("/public/" in it) null else "http://$to:${open.port}$it" })
+            test(account(site(server.port)), site) {
+                look()
+                assertTrue(runCatching { ask() }.isFailure)
+                assertEquals("", open.seen)
+                assertEquals(site(server.port), now.url)
+            }
+        }
     }
 
     @Test fun `a server that is stuck is only out of reach`() {
