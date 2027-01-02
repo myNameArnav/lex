@@ -2,7 +2,10 @@ package io.github.mynamearnav.lex.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
@@ -253,6 +256,16 @@ class ReachTest {
                 assertEquals("", open.seen)
                 assertEquals(site(server.port), now.url)
             }
+        }
+    }
+
+    @Test fun `many requests at once after a start at https don't keep the proof waiting`() {
+        val site = TestKey()
+        val server = lex(proxy = site)
+        test(account(site(server.port)), site) {
+            val all = coroutineScope { List(20) { i -> async { run(now.url + "/$i").use { it.code } } }.awaitAll() }
+            assertEquals(List(20) { 200 }, all)
+            assertEquals(1, server.requests.count { "/api/public/proof" in it.first })
         }
     }
 

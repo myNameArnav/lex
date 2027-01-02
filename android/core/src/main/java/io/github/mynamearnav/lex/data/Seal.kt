@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.Call
 import okhttp3.ConnectionSpec
+import okhttp3.Dispatcher
 import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -54,6 +55,8 @@ class Stranger : IOException("another server answers")
  */
 class Seal(private val client: OkHttpClient) {
     private var last: Pair<String, OkHttpClient>? = null
+    /** Of its own: the requests that wait for an answer take up all the places there are for one server. */
+    private val asking = Dispatcher()
 
     /** Connects to nobody but the server with this [key], and never in the clear. Who the address or the date says it is doesn't count. */
     @Synchronized
@@ -136,7 +139,7 @@ class Seal(private val client: OkHttpClient) {
     }
 
     private suspend fun ask(client: OkHttpClient, base: HttpUrl, path: String) =
-        client.newBuilder().followRedirects(false).connectTimeout(4, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
+        client.newBuilder().dispatcher(asking).followRedirects(false).connectTimeout(4, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
             .newCall(Request.Builder().url(base.resolve(path)!!).header("Accept", "application/json").build()).await()
 }
 
