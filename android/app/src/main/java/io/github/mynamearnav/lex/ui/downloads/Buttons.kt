@@ -107,7 +107,7 @@ fun SeasonDownload(name: String, episodes: List<Item>) {
             if (missing.isEmpty()) asking = true
             else if (here.isEmpty() && left.size in listOf(0, missing.size)) actions.download(missing)
             else choosing = true
-        }, Modifier.semantics { contentDescription = if (missing.isEmpty()) "$name is downloaded" else "Download $name" }) {
+        }, Modifier.semantics { contentDescription = when { missing.isNotEmpty() -> "Download $name"; here.all { downloads[it.id]?.ready == true } -> "$name is downloaded"; else -> "$name is in your downloads" } }) {
             Icon(painterResource(R.drawable.ic_download), null, Modifier.size(24.dp), tint = if (missing.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(choosing, { choosing = false }, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {

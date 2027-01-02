@@ -108,7 +108,7 @@ fun DownloadsScreen() {
                 Message(R.drawable.ic_download, "Nothing downloaded yet", "Open a movie or an episode and tap Download to keep it on this phone.", row)
             }
             if (onTheWay.isNotEmpty()) {
-                item("way") { Head("On the way", row) }
+                item("way") { Head("Not finished", row) }
                 items(onTheWay, { it.id }) { d ->
                     DownloadRow(d, d.words(moving?.id == d.id, reached[d.id], net, wifiOnly), Modifier.animateItem().then(row), named = true, share = reached[d.id]?.share) { deleting = listOf(d.item) }
                 }

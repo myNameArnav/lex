@@ -49,7 +49,7 @@ fun Download.words(moving: Boolean, reached: Moving?, net: Net, wifiOnly: Boolea
     ready -> Names.size(size)
     hitch == Hitch.Space -> "Not enough space on this phone" + if (size > 0) " for ${Names.size(size)}" else ""
     hitch == Hitch.TooLarge -> "Over your server’s limit away from home. Lex tries again when you’re back."
-    hitch == Hitch.Gone -> "No longer on your server"
+    hitch == Hitch.Gone -> "No longer available on your server"
     hitch == Hitch.Refused -> said.replaceFirstChar { it.uppercase() }.ifEmpty { "Your server refused it" }
     moving && reached != null && reached.size in 1..reached.bytes -> "Getting the subtitles"
     else -> facts(
