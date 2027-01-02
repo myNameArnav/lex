@@ -517,7 +517,7 @@ func (m *Manager) savePosition(s *Session, pos float64) bool {
 		s.playedSet = false
 		m.mu.Unlock()
 		m.st.UndoPlayed(uid, itemID, wasPlayed, pos)
-	case pos >= 30:
+	case pos >= MinResume:
 		return m.st.SaveProgress(uid, itemID, pos) == nil
 	}
 	return false
@@ -578,6 +578,15 @@ const externalSaveEvery = 10 * time.Second
 // minWatchedToMark is how much real playback a session needs before reaching
 // the end marks the title watched.
 const minWatchedToMark = 30
+
+// Finished reports whether someone who got to pos after watching for
+// watched seconds has seen the title, as it does for a session here.
+func Finished(pos, dur, credits, watched float64) bool {
+	return watched >= minWatchedToMark && nearEnd(pos, dur, credits)
+}
+
+// MinResume is how far someone must be for a resume point to be saved.
+const MinResume = 30
 
 // nearEnd reports whether a position counts as finished. When the end
 // credits' start is known, that is reaching the credits. Otherwise it is the

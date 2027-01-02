@@ -342,6 +342,10 @@ var lateColumns = []struct{ table, column, def string }{
 	// When the item was last made a favorite (0 for favorites from before
 	// this column), so the Favorites row lists the newest first.
 	{"user_data", "favorited_at", "INTEGER NOT NULL DEFAULT 0"},
+	// When someone last set a title back by hand (not watched, or removed
+	// from Continue Watching), which last_played doesn't say. What a phone
+	// watched offline before that no longer counts (SaveOffline).
+	{"user_data", "reset_at", "INTEGER NOT NULL DEFAULT 0"},
 	// Bit depth of the first video stream, for Library stats (filefacts.go).
 	{"files", "vdepth", "INTEGER NOT NULL DEFAULT 0"},
 	// A local extra's type ("" for a title's own files); see File.Extra.
@@ -382,6 +386,21 @@ func (s *Store) getKV(key string) (string, error) {
 		return "", ErrNotFound
 	}
 	return v, err
+}
+
+// ServerID tells this server from any other, whatever its address or name.
+// It is made once and stays with the database. Apps file what they downloaded
+// under it. It proves nothing, as anyone can copy it: don't decide by it
+// whether an address may be sent a sign-in.
+func (s *Store) ServerID() string {
+	id, err := s.getKV("server_id")
+	if !errors.Is(err, ErrNotFound) {
+		return id
+	}
+	// The first one saved counts, should two ask at once.
+	s.db.Exec(`INSERT INTO kv(key,value) VALUES('server_id',?) ON CONFLICT(key) DO NOTHING`, RandomToken(8))
+	id, _ = s.getKV("server_id")
+	return id
 }
 
 func (s *Store) setKV(key, value string) error {

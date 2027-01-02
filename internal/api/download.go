@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"mime"
 	"net/http"
 	"os"
@@ -13,7 +14,9 @@ import (
 // download sends the original file for keeping, under the name in the URL.
 // Unlike direct it opens no playback session: saving a film isn't watching
 // it. The browser sends its sign-in cookie, so an interrupted download can
-// go on for as long as the viewer stays signed in.
+// go on for as long as the viewer stays signed in. The ETag names this
+// version of the file wherever it is read from: a download that goes on
+// after the file was replaced starts over (If-Range) instead of joining two.
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	f, ok := s.pathFile(w, r)
 	if !ok {
@@ -41,5 +44,6 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": r.PathValue("name")}))
 	w.Header().Set("Cache-Control", "private, no-transform")
+	w.Header().Set("ETag", fmt.Sprintf(`"%d-%d-%d"`, f.ID, st.Size(), f.Mtime))
 	http.ServeContent(w, r, "", st.ModTime(), fh)
 }

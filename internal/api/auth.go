@@ -58,6 +58,9 @@ type serverCaps struct {
 	// CastProfiles are the Cast device types a viewer can pick from.
 	CastProfiles []castProfileView `json:"castProfiles"`
 	PlayOnTV     bool              `json:"playOnTv"`
+	// Offline: the server takes what an app watched without a connection
+	// (offline.go), so the app can offer downloads.
+	Offline bool `json:"offline"`
 }
 
 type castProfileView struct {
@@ -76,6 +79,7 @@ func (s *Server) caps(u *store.User) serverCaps {
 		Transcode:          c.EnableTranscode,
 		CastProfiles:       castProfileViews(),
 		PlayOnTV:           s.mayPlayOnTV(u),
+		Offline:            true,
 	}
 }
 
@@ -273,7 +277,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	prefs := userPrefs(u)
 	cfg := s.St.Config()
 	addresses, _ := store.ServerAddresses(cfg.Addresses) // checked when saved
-	writeJSON(w, map[string]any{"user": u, "prefs": prefs, "serverName": cfg.ServerName, "version": s.Version, "caps": s.caps(u),
+	writeJSON(w, map[string]any{"user": u, "prefs": prefs, "serverName": cfg.ServerName, "version": s.Version, "serverId": s.St.ServerID(), "caps": s.caps(u),
 		// What an app needs to reach this same server elsewhere too (package identity).
 		"key": s.Identity.Fingerprint(), "addresses": nonNil(addresses)})
 }
