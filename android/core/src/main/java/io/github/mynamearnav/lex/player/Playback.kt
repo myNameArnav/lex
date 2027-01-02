@@ -162,6 +162,7 @@ class Playback(context: Context, private val graph: Graph, private val host: Hos
         val start = (from ?: if (extra == null) detail.item.position else 0.0).let { if (length > 0 && it > length - 3) 0.0 else it }
         wishes = host.choices.wishes(detail.item)
         var sound = TrackChoice.audio(file.audio, wishes.audioLang)
+        if (kept != null) sound = TrackChoice.playable(file.audio, sound, planner::hears)
         // Lex can convert what this phone can't decode. Without it, another track may do.
         val here = kept?.let { graph.downloads.video(it.id, file.id) }?.takeIf { !answers || sound == null || planner.hears(sound!!) }
         if (here != null && sound != null && !planner.hears(sound)) sound = file.audio.firstOrNull(planner::hears) ?: sound

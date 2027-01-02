@@ -50,6 +50,13 @@ private fun shareOf(id: Long): Float? {
     return reached[id]?.share
 }
 
+/** Whether the server has yet to make the copy. */
+@Composable
+private fun converts(id: Long): Boolean {
+    val copies by LocalContext.current.graph.downloads.copies.collectAsStateWithLifecycle()
+    return id in copies
+}
+
 /** Nothing yet, on its way, stuck, or here. */
 @Composable
 fun DownloadMark(d: Download?, quiet: Color = MaterialTheme.colorScheme.onSurfaceVariant) = when {
@@ -68,6 +75,7 @@ fun downloadWord(d: Download?): String = when {
     d == null -> "Download"
     d.ready -> "Downloaded"
     d.hitch != Hitch.None -> "Stopped"
+    converts(d.id) -> "Converting"
     else -> shareOf(d.id)?.let { "${(it * 100).toInt()}%" } ?: "Waiting"
 }
 

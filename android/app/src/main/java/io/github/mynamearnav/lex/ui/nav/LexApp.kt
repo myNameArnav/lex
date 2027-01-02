@@ -78,6 +78,7 @@ import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.LocalSharedScope
 import io.github.mynamearnav.lex.ui.detail.OptionsSheet
 import io.github.mynamearnav.lex.ui.detail.TitleScreen
+import io.github.mynamearnav.lex.ui.downloads.DownloadSheet
 import io.github.mynamearnav.lex.ui.downloads.DownloadsScreen
 import io.github.mynamearnav.lex.ui.downloads.LocalDownloads
 import io.github.mynamearnav.lex.ui.home.HomeScreen
@@ -115,7 +116,7 @@ fun LexApp() {
     }
 }
 
-private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val toTab: (Tab) -> Unit, private val show: (Item) -> Unit, private val askToNotify: () -> Unit) : AppActions {
+private class Actions(private val context: Context, private val graph: Graph, private val scope: CoroutineScope, private val nav: NavHostController, private val snack: SnackbarHostState, private val toTab: (Tab) -> Unit, private val show: (Item) -> Unit, private val ask: (List<Item>, Long) -> Unit, private val askToNotify: () -> Unit) : AppActions {
     override fun open(item: Item, art: String?, instead: Boolean) {
         val here = nav.currentBackStackEntry
         // A second tap while the page is opening, or a link to the page this one was opened from.
@@ -147,10 +148,12 @@ private class Actions(private val context: Context, private val graph: Graph, pr
     // The place in it is gone for good, so there is no Undo.
     override fun forgetProgress(item: Item) = change("Removed from Continue watching", { forgetProgress(item) }, null)
 
-    override fun download(items: List<Item>, file: Long) {
+    /** A server that can make smaller copies leaves a choice. */
+    override fun download(items: List<Item>, file: Long) = if (graph.preferences.caps.value.transcode) ask(items, file) else download(items, file, 0)
+    fun download(items: List<Item>, file: Long, kbps: Int) {
         askToNotify()
         graph.scope.launch {
-            runCatching { graph.downloads.add(items, file) }.onFailure { say("Not downloaded. ${it.plainly()}") }
+            runCatching { graph.downloads.add(items, file, kbps) }.onFailure { say("Not downloaded. ${it.plainly()}") }
                 .onSuccess { say(if (items.size == 1) "Added to your downloads" else "${items.size} episodes added to your downloads", "Show") { openDownloads() } }
         }
     }
@@ -195,6 +198,7 @@ private fun SignedInApp(graph: Graph) {
     val context = LocalContext.current
     val snack = remember { SnackbarHostState() }
     var options by remember { mutableStateOf<Item?>(null) }
+    var download by remember { mutableStateOf<Pair<List<Item>, Long>?>(null) }
     // The tab is that of the page at the bottom of the stack above Home. A tab can come back with a page
     // open on top of that, which doesn't say where it belongs, so it is noted on the way there too.
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Tab.Home) }
@@ -202,7 +206,7 @@ private fun SignedInApp(graph: Graph) {
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val downloads by graph.downloads.all.collectAsStateWithLifecycle()
     val toTab = { t: Tab -> tab = t; nav.toTab(t) }
-    val actions = remember(nav) { Actions(context, graph, scope, nav, snack, toTab, { options = it }) { if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+    val actions = remember(nav) { Actions(context, graph, scope, nav, snack, toTab, { options = it }, { items, file -> download = items to file }) { if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS) } }
     val taps = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     val at by nav.currentBackStackEntryAsState()
     val here = at?.destination
@@ -249,6 +253,7 @@ private fun SignedInApp(graph: Graph) {
             }
         }
         options?.let { OptionsSheet(it) { options = null } }
+        download?.let { (items, file) -> DownloadSheet(items, file, { download = null }) { actions.download(items, file, it) } }
     }
 }
 

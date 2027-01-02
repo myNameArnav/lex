@@ -276,7 +276,11 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   online, unless you watched further on another device since. Signing out
   deletes them. If you take a library away from someone, what their phone
   already has stays there.
-- Smaller copies that an app asks for, to keep on a phone, are converted in the
+- If transcoding is on, the app asks whether to download the original or a
+  smaller copy. A copy has one audio track and the text and PGS subtitles. Lex
+  also converts what the phone can't play, such as DTS audio, when you choose
+  the original, and keeps the picture as it is where it can.
+- Copies for phones are converted in the
   background: one at a time, in quiet hours, and only while nothing plays. A
   conversion gives up its transcode slot as soon as a viewer needs it and goes
   on later where it stopped. Copies wait in `offline` in the data folder until the
