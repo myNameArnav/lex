@@ -205,6 +205,15 @@ export interface Config {
   backupKeep: number;
 }
 
+// stream.CopyStatus
+export interface CopyStatus {
+  state: string;
+  reason?: string;
+  from?: number;
+  percent: number;
+  size: number;
+}
+
 // store.DayStat
 export interface DayStat {
   day: string;
@@ -1311,6 +1320,9 @@ export type ApiRoutes = [
   ["DELETE", `/api/admin/sessions/${string}`, { ok: boolean; }, any],
   ["DELETE", `/api/admin/users/${string}`, { ok: boolean; }, any],
   ["PUT", `/api/admin/users/${string}`, { ok: boolean; }, { password: string; isAdmin: boolean | null; allLibraries: boolean | null; libraries: number[]; }],
+  ["POST", `/api/files/${string}/convert`, CopyStatus, { kbps: number; audio: number; }],
+  ["DELETE", `/api/files/${string}/converted`, { ok: boolean; }, any],
+  ["GET", `/api/files/${string}/converted`, any, any],
   ["GET", `/api/files/${string}/direct`, any, any],
   ["HEAD", `/api/files/${string}/direct`, any, any],
   ["OPTIONS", `/api/files/${string}/direct`, any, any],

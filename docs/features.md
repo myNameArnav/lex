@@ -266,6 +266,11 @@ only listens on `127.0.0.1` can't be reached by a TV, so the button is hidden.
   and metadata jobs. Tasks & logs shows when Lex is waiting for recovery.
   Manual scans remain available. Cache cleanup and periodic scans wait for
   playback to finish.
+- Smaller copies that an app asks for, to keep on a phone, are converted in the
+  background: one at a time, in quiet hours, and only while nothing plays. A
+  conversion gives up its transcode slot as soon as a viewer needs it and goes
+  on later where it stopped. Copies wait in `offline` in the data folder until the
+  phone has fetched them, for three days at most.
 - Background work (subtitle extraction, trickplay, intro fingerprints) runs at
   idle priority and waits while something plays from the hard drive. Optional
   **quiet hours** (Settings › Analysis) hold it for a time window. Idle I/O

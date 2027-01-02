@@ -15,7 +15,7 @@ var sweepMu sync.Mutex
 
 // FileChanged drops everything derived from a file that was removed from the
 // library or replaced: its SSD cache copy, cached subtitles and fonts, seek
-// previews and its item's generated thumbnail (regenerated on demand).
+// previews, copies for phones and its item's generated thumbnail (regenerated on demand).
 // Downloaded subtitles stay with the file's row; Sweep removes them once
 // the row is gone.
 func (s *Server) FileChanged(f *store.File) {
@@ -27,6 +27,9 @@ func (s *Server) FileChanged(f *store.File) {
 	}
 	if s.Trick != nil {
 		s.Trick.Forget(f.ID)
+	}
+	if s.Copies != nil {
+		s.Copies.Forget(f.ID)
 	}
 	if s.Images != nil && f.ItemID > 0 {
 		s.Images.ForgetThumb(f.ItemID)

@@ -279,6 +279,9 @@ func (s *Server) openPlan(ctx context.Context, u *store.User, req planReq, v vie
 		credits = intro.CreditsFromSegments(segments, f)
 	}
 	cached := s.Cache.IsCached(f.ID)
+	if s.Copies != nil {
+		s.Copies.Yield()
+	}
 	session, err := s.Sess.Open(&stream.Session{
 		Cached: cached, HLS: plan.HLS, File: f,
 		ID: plan.SessionID, UserID: u.ID, UserName: u.Name, ItemID: it.ID, FileID: f.ID, Title: title, Subtitle: sub,

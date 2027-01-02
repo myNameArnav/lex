@@ -226,6 +226,12 @@ Server and maintenance flags:`)
 	var pressure sysstats.Pressure
 	gate := &quiet.Gate{Overloaded: pressure.Held, Settings: func() quiet.Settings { return st.Config().Quiet() }, Busy: tricks.Busy}
 	tricks.Gate, intros.Gate = gate, gate
+	copies := &stream.Converter{St: st, Log: log, FF: ff, Dir: filepath.Join(abs, "offline"), Slots: sessions.Slots, Gate: gate,
+		Source: store.Source{Resolve: mediaCache.Peek, Busy: tricks.Busy},
+		Free: func() (int64, bool) {
+			_, free, _, _, ok := sysstats.DiskUsage(abs)
+			return int64(free), ok
+		}}
 	sampler := sysstats.New(3*time.Second, time.Hour, func() []string {
 		paths := []string{abs, mediaCache.Dir()}
 		if lib, err := st.LibraryPaths(); err == nil {
@@ -244,7 +250,7 @@ Server and maintenance flags:`)
 	srv := &api.Server{
 		Updates: api.Updates{Latest: func() (string, error) { return latestRelease(fetchRelease) }, Mode: updateMode, Install: requestUpdate},
 		Version: version, DataDir: abs, St: st, Identity: self, Log: log, Scanner: scanner, Agent: agent, Images: images,
-		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, Quiet: gate, HLS: hls,
+		Subs: subs, Sess: sessions, Stats: sampler, FF: ff, Web: web.FS(), Cache: mediaCache, Intro: intros, Trick: tricks, Copies: copies, Quiet: gate, HLS: hls,
 		ListenAddr: *addr, Watch: watcher,
 	}
 	// Derived files (subtitles, previews, thumbnails) of removed or replaced
@@ -303,6 +309,7 @@ Server and maintenance flags:`)
 		return ctx.Err() == nil && work.Err() == nil
 	}
 	go tricks.Run()
+	copies.Start()
 
 	// Zero-config metadata: use a local Radarr as a TMDB source if present.
 	if c := st.Config(); c.RadarrURL == "" && !c.RadarrDetectDone {
@@ -431,6 +438,7 @@ Server and maintenance flags:`)
 	srv.StopScreens()
 	sessions.Shutdown()
 	hls.Close()
+	copies.Close()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(shutCtx)

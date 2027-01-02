@@ -64,6 +64,7 @@ type Server struct {
 	Cache      *cache.Cache
 	Intro      *intro.Detector
 	Trick      *trickplay.Generator
+	Copies     *stream.Converter // for phones to keep
 	Quiet      *quiet.Gate
 	HLS        *stream.HLS
 	TV         *tv.Guide // Live TV; New(St) if nil
@@ -219,6 +220,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	// name, so the player can show it and tell the format from it.
 	mux.Handle("POST /api/files/{id}/link", u(s.playLink))
 	mux.Handle("GET /api/files/{id}/download/{name}", u(s.download)) // and HEAD
+	mux.Handle("POST /api/files/{id}/convert", u(s.convert))
+	mux.Handle("GET /api/files/{id}/converted", u(s.converted)) // and HEAD
+	mux.Handle("DELETE /api/files/{id}/converted", u(s.dropConverted))
 	mux.Handle("GET /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("HEAD /api/files/{id}/direct/{name}", s.linkAuth(s.direct))
 	mux.Handle("GET /api/files/{id}/stream", u(s.streamFile))

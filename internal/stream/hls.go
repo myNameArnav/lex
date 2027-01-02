@@ -198,6 +198,12 @@ func (h *HLS) bounds(f *store.File, p Params) []float64 {
 			return append(b, dur)
 		}
 	}
+	return evenBounds(dur)
+}
+
+// evenBounds are the boundaries of a transcode, which can be cut anywhere.
+func evenBounds(dur float64) []float64 {
+	b := []float64{0}
 	for i := 1; float64(i)*HLSSegment < dur-0.5; i++ {
 		b = append(b, float64(i)*HLSSegment)
 	}
@@ -365,10 +371,7 @@ func (j *hlsJob) runState() (failed string, clean bool) {
 // raw is where ffmpeg writes segment n; for fMP4 it's a self-contained MP4
 // that's split into the shared init segment and the media segment on use.
 func (j *hlsJob) raw(n int) string {
-	if j.ext == "m4s" {
-		return filepath.Join(j.dir, fmt.Sprintf("%d.mp4", n))
-	}
-	return filepath.Join(j.dir, fmt.Sprintf("%d.ts", n))
+	return filepath.Join(j.dir, strconv.Itoa(n)+rawExt(j.ext))
 }
 
 func (j *hlsJob) served(n int) string {
@@ -381,19 +384,23 @@ func (j *hlsJob) served(n int) string {
 // listed returns the segments ffmpeg has finished (from its segment list).
 func (j *hlsJob) listed() map[int]bool {
 	out := map[int]bool{}
-	f, err := os.Open(filepath.Join(j.dir, "list.csv"))
+	readSegmentList(filepath.Join(j.dir, "list.csv"), out)
+	return out
+}
+
+func readSegmentList(path string, into map[int]bool) {
+	f, err := os.Open(path)
 	if err != nil {
-		return out
+		return
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		name, _, _ := strings.Cut(sc.Text(), ",")
 		if n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSuffix(name, ".ts"), ".mp4")); err == nil {
-			out[n] = true
+			into[n] = true
 		}
 	}
-	return out
 }
 
 // ready makes segment n (or the init segment, n < 0) servable if ffmpeg has
@@ -545,6 +552,86 @@ func (h *HLS) Segment(ctx context.Context, cfg store.Config, ff FFInfo, f *store
 	}
 }
 
+// segmentArgs makes ffmpeg write the segments of f between bounds from number
+// seg on into dir, and list each finished one in list.
+func segmentArgs(cfg store.Config, ff FFInfo, f *store.File, p Params, bounds []float64, seg int, dir, list, ext string) ([]string, error) {
+	pp := p
+	pp.Start = bounds[seg]
+	if p.VideoCopy {
+		pp.Start += copySeekPad
+	}
+	if p.SW {
+		cfg.VideoEncoder = "libx264"
+	}
+	args, err := buildArgs(cfg, ff, f, pp)
+	if err != nil {
+		return nil, err
+	}
+	// Keep the input side, replace the fMP4 pipe output with the segmenter.
+	cut := len(args)
+	for i, a := range args {
+		if a == "-map_metadata" {
+			cut = i
+			break
+		}
+	}
+	args = args[:cut]
+	if p.VideoCopy {
+		// Start at the boundary keyframe itself, and don't trim decoded
+		// streams (audio) to the padded seek point.
+		for i, a := range args {
+			if a == "-ss" {
+				args = append(args[:i], append([]string{"-noaccurate_seek"}, args[i:]...)...)
+				break
+			}
+		}
+	} else {
+		// A keyframe on every boundary (t counts from this run's start,
+		// which is itself a boundary).
+		args = append(args, "-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", HLSSegment))
+		// No B-frames, like the Pi's hardware encoder.
+		args = append(args, "-bf", "0")
+	}
+	// Cut times are relative to the first packet: this run's boundary.
+	var times []string
+	for _, b := range bounds[seg+1 : len(bounds)-1] {
+		times = append(times, strconv.FormatFloat(b-bounds[seg]-0.001, 'f', 3, 64))
+	}
+	args = append(args, "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
+		"-avoid_negative_ts", "disabled", "-output_ts_offset", strconv.Itoa(hlsClock), "-max_muxing_queue_size", "4096",
+		"-f", "segment", "-segment_start_number", strconv.Itoa(seg),
+		"-segment_list", filepath.Join(dir, list), "-segment_list_type", "csv", "-reset_timestamps", "0")
+	if len(times) > 0 {
+		args = append(args, "-segment_times", strings.Join(times, ","))
+	} else {
+		args = append(args, "-segment_time", "100000")
+	}
+	if ext == "m4s" {
+		// Each segment is an MP4 of its own, which ffmpeg starts at time 0
+		// unless told to keep the timestamps: frag_discont writes them, and
+		// the other two stop it shifting them.
+		// delay_moov: the (E-)AC-3 sample entry is built from the first packet.
+		args = append(args, "-segment_format", "mp4", "-segment_format_options",
+			"movflags=+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont:use_editlist=0:avoid_negative_ts=disabled")
+	} else {
+		// One muxer for the whole run keeps the packet counters going from
+		// segment to segment. When they restart, Apple's player takes it for
+		// packet loss and drops the last picture of the segment before.
+		// flush_packets: a segment is complete in its file before it's listed.
+		args = append(args, "-segment_format", "mpegts", "-muxdelay", "0", "-muxpreload", "0",
+			"-individual_header_trailer", "0", "-segment_format_options", "flush_packets=1")
+	}
+	return append(args, filepath.Join(dir, "%d"+rawExt(ext))), nil
+}
+
+// rawExt is what ffmpeg calls the segments it writes: see hlsJob.raw.
+func rawExt(ext string) string {
+	if ext == "m4s" {
+		return ".mp4"
+	}
+	return "." + ext
+}
+
 // startLocked runs ffmpeg from segment seg (j.mu held).
 func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File, p Params, seg, nice int) error {
 	if done := j.stopAsync(); done != nil {
@@ -569,80 +656,17 @@ func (h *HLS) startLocked(j *hlsJob, cfg store.Config, ff FFInfo, f *store.File,
 		release()
 		return err
 	}
-	pp := p
-	pp.Start = j.bounds[seg]
-	if j.copy {
-		pp.Start += copySeekPad
-	}
-	if p.SW {
-		cfg.VideoEncoder = "libx264"
-	}
-	args, err := buildArgs(cfg, ff, f, pp)
+	args, err := segmentArgs(cfg, ff, f, p, j.bounds, seg, j.dir, "list.csv", j.ext)
 	if err != nil {
 		release()
 		return err
 	}
-	// Keep the input side, replace the fMP4 pipe output with the segmenter.
-	cut := len(args)
-	for i, a := range args {
-		if a == "-map_metadata" {
-			cut = i
-			break
-		}
-	}
-	args = args[:cut]
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == "-progress" { // HLS jobs don't report progress
 			args = append(args[:i], args[i+2:]...)
 			break
 		}
 	}
-	if j.copy {
-		// Start at the boundary keyframe itself, and don't trim decoded
-		// streams (audio) to the padded seek point.
-		for i, a := range args {
-			if a == "-ss" {
-				args = append(args[:i], append([]string{"-noaccurate_seek"}, args[i:]...)...)
-				break
-			}
-		}
-	} else {
-		// A keyframe on every boundary (t counts from this run's start,
-		// which is itself a boundary).
-		args = append(args, "-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", HLSSegment))
-		// No B-frames, like the Pi's hardware encoder.
-		args = append(args, "-bf", "0")
-	}
-	// Cut times are relative to the first packet: this run's boundary.
-	var times []string
-	for _, b := range j.bounds[seg+1 : len(j.bounds)-1] {
-		times = append(times, strconv.FormatFloat(b-j.bounds[seg]-0.001, 'f', 3, 64))
-	}
-	args = append(args, "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-		"-avoid_negative_ts", "disabled", "-output_ts_offset", strconv.Itoa(hlsClock), "-max_muxing_queue_size", "4096",
-		"-f", "segment", "-segment_start_number", strconv.Itoa(seg),
-		"-segment_list", filepath.Join(j.dir, "list.csv"), "-segment_list_type", "csv", "-reset_timestamps", "0")
-	if len(times) > 0 {
-		args = append(args, "-segment_times", strings.Join(times, ","))
-	} else {
-		args = append(args, "-segment_time", "100000")
-	}
-	if j.ext == "m4s" {
-		// Each segment is an MP4 of its own, which ffmpeg starts at time 0
-		// unless told to keep the timestamps: frag_discont writes them, and
-		// the other two stop it shifting them.
-		// delay_moov: the (E-)AC-3 sample entry is built from the first packet.
-		args = append(args, "-segment_format", "mp4", "-segment_format_options",
-			"movflags=+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont:use_editlist=0:avoid_negative_ts=disabled")
-	} else {
-		// One muxer for the whole run keeps the packet counters going from
-		// segment to segment. When they restart, Apple's player takes it for
-		// packet loss and drops the last picture of the segment before.
-		// flush_packets: a segment is complete in its file before it's listed.
-		args = append(args, "-segment_format", "mpegts", "-muxdelay", "0", "-muxpreload", "0",
-			"-individual_header_trailer", "0", "-segment_format_options", "flush_packets=1")
-	}
-	args = append(args, strings.TrimSuffix(j.raw(seg), strconv.Itoa(seg)+filepath.Ext(j.raw(seg)))+"%d"+filepath.Ext(j.raw(seg)))
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, h.ffmpeg, args...)
 	cmd.WaitDelay = 3 * time.Second
