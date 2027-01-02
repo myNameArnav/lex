@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import io.github.mynamearnav.lex.data.Detail
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.MediaFile
+import io.github.mynamearnav.lex.data.UserData
 import io.github.mynamearnav.lex.player.isInParts
 import io.github.mynamearnav.lex.player.pick
 import kotlinx.serialization.Serializable
@@ -49,6 +50,17 @@ data class Download(
     fun renewed(now: Detail): Download {
         val files = now.wantedFiles(wanted)
         return copy(detail = now, pieces = files.map { f -> pieces.firstOrNull { it.file == f.id } ?: Piece(f.id, f.size) })
+    }
+
+    /** What the server says of a finished one. The files stay those that are here. @param waits whether it has yet to hear how far someone got */
+    fun seen(now: Detail, waits: Boolean) = copy(
+        detail = now.copy(files = detail.files, item = if (waits) now.item.copy(userData = item.userData) else now.item), hitch = Hitch.None, said = "",
+    )
+
+    /** Someone got to [position], in seconds. @param at when, in seconds */
+    fun at(position: Double, finished: Boolean, at: Long): Download {
+        val was = item.userData ?: UserData()
+        return copy(detail = detail.copy(item = item.copy(userData = was.copy(position = position, played = was.played || finished, lastPlayed = at))))
     }
 
     fun with(piece: Piece) = copy(pieces = pieces.map { if (it.file == piece.file) piece else it })

@@ -38,6 +38,8 @@ class TitleModel(private val graph: Graph, val id: Long) : ViewModel() {
     val collection: StateFlow<Loaded<List<Item>>> = _collection
 
     init {
+        // It also has a page without the server.
+        graph.downloads.ready(id)?.let { page.fill(it.detail) }
         viewModelScope.launch {
             val first = page.state.mapNotNull { it.data }.first()
             // Both are extras: a page without them is still whole.

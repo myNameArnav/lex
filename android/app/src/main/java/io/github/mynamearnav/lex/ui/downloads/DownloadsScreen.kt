@@ -1,9 +1,10 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package io.github.mynamearnav.lex.ui.downloads
 
 import android.text.format.Formatter
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -45,6 +47,7 @@ import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Item
 import io.github.mynamearnav.lex.data.facts
 import io.github.mynamearnav.lex.data.isSpoiler
+import io.github.mynamearnav.lex.data.left
 import io.github.mynamearnav.lex.data.length
 import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.data.shownTitle
@@ -59,6 +62,7 @@ import io.github.mynamearnav.lex.ui.common.LocalActions
 import io.github.mynamearnav.lex.ui.common.LocalPreferences
 import io.github.mynamearnav.lex.ui.common.Message
 import io.github.mynamearnav.lex.ui.common.PageInsets
+import io.github.mynamearnav.lex.ui.common.ProgressLine
 import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.delay
@@ -77,6 +81,7 @@ fun DownloadsScreen() {
     val space by produceState<Pair<Long, Long>?>(null, all, moving == null) { do { value = graph.downloads.space(); delay(3000) } while (moving != null) }
     val net by rememberNet()
     var deleting by remember { mutableStateOf<List<Item>>(emptyList()) }
+    LaunchedEffect(Unit) { graph.downloads.refresh() }
     val list = all.orEmpty()
     val onTheWay = list.filter { !it.ready }
     val here = remember(list) { list.filter { it.ready }.shelves() }
@@ -141,15 +146,15 @@ private fun DownloadRow(d: Download, words: String, modifier: Modifier, named: B
     val scope = rememberCoroutineScope()
     val item = d.item
     val name = item.shownTitle(prefs)
-    Row(modifier.clickable(onClickLabel = "Open") { actions.open(item) }.heightIn(min = 72.dp).padding(start = Side, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (item.isEpisode) Artwork(graph.downloads.wide(d).takeIf { !item.isSpoiler(prefs) }, "", Modifier.width(96.dp).aspectRatio(16f / 9), MaterialTheme.shapes.small)
-        else Artwork(graph.downloads.poster(d), "", Modifier.width(56.dp).aspectRatio(2f / 3), MaterialTheme.shapes.small)
+    Row(modifier.combinedClickable(onClickLabel = if (d.ready) "Play" else "Open", onLongClickLabel = "Options", onLongClick = { actions.options(item) }) { if (d.ready) actions.play(item) else actions.open(item) }.heightIn(min = 72.dp).padding(start = Side, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (item.isEpisode) Artwork(graph.downloads.wide(d).takeIf { !item.isSpoiler(prefs) }, "", Modifier.width(96.dp).aspectRatio(16f / 9), MaterialTheme.shapes.small) { item.progress?.let { ProgressLine(it) } }
+        else Artwork(graph.downloads.poster(d), "", Modifier.width(56.dp).aspectRatio(2f / 3), MaterialTheme.shapes.small) { item.progress?.let { ProgressLine(it) } }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             if (named && item.isEpisode) Text(item.showTitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (!item.isEpisode) name else if (item.isSpoiler(prefs)) item.number() else "${item.number()}  $name", style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val stuck = d.hitch != Hitch.None && !d.ready
             Text(
-                if (d.ready) facts(item.duration.takeIf { it > 0 }?.let(::length), words) else words, Modifier.padding(top = 2.dp),
+                if (d.ready) facts(if (item.watched) "Watched" else item.left() ?: item.duration.takeIf { it > 0 }?.let(::length), words, if (d.hitch == Hitch.Gone) "No longer on your server" else null) else words, Modifier.padding(top = 2.dp),
                 style = MaterialTheme.typography.bodyMedium, color = if (stuck) Lex.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!d.ready && !stuck) LinearProgressIndicator({ share ?: 0f }, Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp), color = Lex.colors.brand, trackColor = MaterialTheme.colorScheme.outlineVariant, drawStopIndicator = {})

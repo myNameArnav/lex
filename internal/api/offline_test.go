@@ -79,6 +79,17 @@ func TestOfflineProgress(t *testing.T) {
 		t.Error("counted twice")
 	}
 	is(0, true, 1)
+	// A phone that is online reports as it plays. A pause right after counts,
+	// and so does the end right after that.
+	at(1800, 0, false, 0)
+	if !send(1500, 900, 20) || !send(1503, 903, 17) {
+		t.Error("a report soon after another refused")
+	}
+	is(1503, false, 0)
+	if !send(1790, 1190, 15) {
+		t.Error("the end right after a pause refused")
+	}
+	is(0, true, 1)
 	// Scrubbed to the end: not watched, but where they are.
 	at(1800, 100, false, 0)
 	if !send(1790, 5, 60) {

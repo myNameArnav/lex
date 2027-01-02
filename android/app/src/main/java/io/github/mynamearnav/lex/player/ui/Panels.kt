@@ -84,7 +84,7 @@ fun MorePanel(playback: Playback, controls: Controls, prefs: Preferences, turned
     val caps by LocalContext.current.graph.preferences.caps.collectAsStateWithLifecycle()
     if (now.chapters.size > 1) Way(R.drawable.ic_list_video, Panel.Chapters.title, null) { controls.open(Panel.Chapters) }
     Way(R.drawable.ic_gauge, Panel.Speed.title, Names.speed(playback.speed)) { controls.open(Panel.Speed) }
-    if (caps.transcode) Way(R.drawable.ic_sliders_horizontal, Panel.Quality.title, Names.quality(playback.quality)) { controls.open(Panel.Quality) }
+    if (caps.transcode && !now.plan.local) Way(R.drawable.ic_sliders_horizontal, Panel.Quality.title, Names.quality(playback.quality)) { controls.open(Panel.Quality) }
     if (now.versions.size > 1) Way(R.drawable.ic_film, Panel.Version.title, Names.version(now.file)) { controls.open(Panel.Version) }
     Way(R.drawable.ic_timer, Panel.Sleep.title, sleepValue(playback)) { controls.open(Panel.Sleep) }
     Way(R.drawable.ic_a_large_small, Panel.Look.title, SubtitleLook.sizes.firstOrNull { it.first == prefs.subSize }?.second) { controls.open(Panel.Look) }

@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { graph.me() }
         // What was left to download goes on, should Android have forgotten about it.
         lifecycleScope.launch { if (graph.downloads.all.filterNotNull().first().any { !it.ready } && !graph.downloads.busy) graph.downloads.wake() }
+        lifecycleScope.launch { graph.downloads.refresh() }
         if (savedInstanceState == null) enter(intent)
         lifecycleScope.launch { graph.account.current.map { it != null }.distinctUntilChanged().collect { withContext(Dispatchers.Default) { Shortcuts.update(applicationContext, it) } } }
         setContent {

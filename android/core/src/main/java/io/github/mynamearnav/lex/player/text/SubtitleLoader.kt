@@ -45,8 +45,10 @@ class SubtitleLoader(context: Context, private val graph: Graph) {
     fun load(file: MediaFile, track: Stream): Flow<SubtitleFile> = flow {
         val styled = track.styled
         val kind = track.fileKind
-        val fonts = if (styled) fonts(file) else emptyList()
+        val here = graph.downloads.subtitle(file.id, track)
+        val fonts = if (!styled) emptyList() else if (here != null) fit(here.second.asSequence().map { it.name to it::readBytes }) else fonts(file)
         fun read(b: ByteArray) = if (kind == "sup") PictureFile(b) else TextFile(b, styled, fonts)
+        if (here != null) return@flow emit(read(here.first.readBytes()))
         // Those beside the film can be changed without the film changing.
         val saved = File(folder, "${file.id}-${track.index}-${file.mtime}.$kind").takeIf { !track.external }
         if (saved?.exists() == true) return@flow emit(read(saved.readBytes()))
@@ -73,6 +75,16 @@ class SubtitleLoader(context: Context, private val graph: Graph) {
                 found += font
             }
         }.onFailure { if (it is CancellationException) throw it }
+        return found
+    }
+
+    private fun fit(all: Sequence<Pair<String, () -> ByteArray>>): List<StyledText.Font> {
+        val found = ArrayList<StyledText.Font>()
+        for ((name, read) in all) {
+            val font = StyledText.Font(name, read())
+            if (found.sumOf { it.data.size } + font.data.size > StyledText.MAX_FONTS) break
+            found += font
+        }
         return found
     }
 

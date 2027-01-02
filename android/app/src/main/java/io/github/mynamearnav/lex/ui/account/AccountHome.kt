@@ -51,6 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 
 private const val PROJECT = "https://github.com/myNameArnav/lex"
@@ -83,9 +84,16 @@ class AccountModel(private val graph: Graph, private val context: Context) : Vie
     }
 
     fun signOut() {
-        graph.account.current.value?.let(graph::revoke)
-        graph.downloads.deleteAll()
-        graph.signOut()
+        graph.scope.launch {
+            // The last chance for what was watched without a connection.
+            withTimeoutOrNull(3000) {
+                graph.ending()
+                graph.downloads.send()
+            }
+            graph.account.current.value?.let(graph::revoke)
+            graph.downloads.deleteAll()
+            graph.signOut()
+        }
     }
 }
 

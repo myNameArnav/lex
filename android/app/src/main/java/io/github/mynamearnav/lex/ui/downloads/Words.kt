@@ -55,7 +55,7 @@ fun Download.words(moving: Boolean, reached: Moving?, net: Net, wifiOnly: Boolea
     else -> facts(
         when {
             moving -> null
-            net == Net.None -> "Waiting for a connection"
+            net == Net.None -> "No connection"
             net == Net.Paid && wifiOnly -> "Waiting for Wi-Fi"
             else -> "Waiting"
         },
