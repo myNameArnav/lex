@@ -33,6 +33,12 @@ class Shelf(val folder: File) {
         if (!next.renameTo(File(dir, ABOUT))) throw java.io.IOException("can't save ${d.id}")
     }
 
+    /** Deletes what belongs to files that [d] no longer has: the server may have others in their place. */
+    fun tidy(d: Download) {
+        val kept = d.pieces.map { "${it.file}" }
+        of(d.id).listFiles { f -> f.name.first().isDigit() && f.name.takeWhile(Char::isDigit) !in kept }?.forEach { it.deleteRecursively() }
+    }
+
     fun delete(id: Long) { of(id).deleteRecursively() }
 
     /** What is here of its videos, in bytes. */

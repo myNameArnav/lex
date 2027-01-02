@@ -43,6 +43,8 @@ data class Download(
     val id get() = item.id
     /** It plays without the server. */
     val ready get() = complete && pieces.isNotEmpty() && pieces.all { it.done }
+    /** There is something left that the server may still give. */
+    val pending get() = !ready && hitch != Hitch.Gone && hitch != Hitch.Refused
     /** The whole of it, in bytes. 0 while that isn't known. */
     val size get() = if (pieces.isNotEmpty() && pieces.all { it.size > 0 }) pieces.sumOf { it.size } else 0
 
