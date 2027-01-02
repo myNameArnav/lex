@@ -103,6 +103,13 @@ func (tv *TV) Loads() []Load {
 	return append([]Load(nil), tv.loads...)
 }
 
+// Open shows another app, as with the TV's own remote.
+func (tv *TV) Open(app string) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	tv.App = app
+}
+
 // Now returns the player's state ("" when nothing plays), position and
 // active subtitle tracks.
 func (tv *TV) Now() (state string, pos float64, tracks []int) {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"runtime"
 	"slices"
@@ -77,6 +78,9 @@ type Config struct {
 	MaxTranscodeHeight int    `json:"maxTranscodeHeight"`
 
 	// Network
+	// Addresses are where apps can reach this server, comma separated (see
+	// ServerAddresses). Signed-in apps get them, and use whichever works.
+	Addresses        string `json:"addresses"`
 	RemoteMaxBitrate int    `json:"remoteMaxBitrate"` // kbps, 0 = unlimited
 	LocalNetworks    string `json:"localNetworks"`
 	TrustProxy       bool   `json:"trustProxy"`
@@ -272,6 +276,37 @@ func UploadName(name string) bool {
 func WebURL(u string) bool {
 	p, err := url.Parse(u)
 	return err == nil && (p.Scheme == "http" || p.Scheme == "https") && p.Host != ""
+}
+
+// maxAddresses is how many addresses Lex gives its apps. They try them all.
+const maxAddresses = 8
+
+// ServerAddresses reads a comma-separated list of addresses of this server:
+// http or https, a host and maybe a port, and nothing after it. They come
+// back in one spelling each, without doubles.
+func ServerAddresses(list string) ([]string, error) {
+	out := []string{}
+	for _, a := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == '\n' }) {
+		if a = strings.TrimSpace(a); a == "" {
+			continue
+		}
+		u, err := url.Parse(a)
+		if err != nil || (!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) || u.Hostname() == "" {
+			return nil, fmt.Errorf("server addresses: %q must be like https://lex.example.com or http://192.168.1.10:8420", a)
+		}
+		if u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("server addresses: %q can only have a host and a port", a)
+		}
+		scheme, host := strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+		host = strings.TrimSuffix(host, map[string]string{"http": ":80", "https": ":443"}[scheme])
+		if a = scheme + "://" + strings.TrimSuffix(host, ":"); !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	if len(out) > maxAddresses {
+		return nil, fmt.Errorf("server addresses: list at most %d", maxAddresses)
+	}
+	return out, nil
 }
 
 // Clean trims a stream's fields; a header value can't hold a line break.

@@ -163,6 +163,7 @@ export interface Config {
   fragmentMs: number;
   keyframeSec: number;
   maxTranscodeHeight: number;
+  addresses: string;
   remoteMaxBitrate: number;
   localNetworks: string;
   trustProxy: boolean;
@@ -585,6 +586,12 @@ export interface Progress {
   suspended?: boolean;
   exited: boolean;
   error?: string;
+}
+
+// identity.Proof
+export interface Proof {
+  key: string;
+  signature: string;
 }
 
 // quiet.Status
@@ -1388,6 +1395,7 @@ export type ApiRoutes = [
   ["GET", `/api/playback/slots`, slotsView, any],
   ["POST", `/api/playback/stop`, { ok: boolean; }, { sessionId: string; position: number; }],
   ["GET", `/api/public/info`, { serverName: string; version: string; setupRequired: boolean; }, any],
+  ["GET", `/api/public/proof`, Proof, any],
   ["GET", `/api/screens/playing`, { playing: screenPlayView[]; }, any],
   ["GET", `/api/tv/logo`, any, any],
   ["POST", `/api/webhook/scan`, { ok: boolean; }, any],
@@ -1404,7 +1412,7 @@ export type ApiRoutes = [
   ["GET", `/api/items`, { items: (Item | null)[]; total: number; }, any],
   ["GET", `/api/letters`, Record<string, number>, any],
   ["GET", `/api/libraries`, Library[], any],
-  ["GET", `/api/me`, { user: User | null; prefs: any; serverName: string; version: string; serverId: string; caps: serverCaps; }, any],
+  ["GET", `/api/me`, { user: User | null; prefs: any; serverName: string; version: string; serverId: string; caps: serverCaps; key: string; addresses: string[]; }, any],
   ["GET", `/api/person`, { name: string; image: personImage | null; roles: Record<string, string>; items: (Item | null)[]; }, any],
   ["GET", `/api/playlists`, { playlists: (Playlist | null)[]; }, any],
   ["POST", `/api/playlists`, { playlist: Playlist | null; added: number; }, { name: string; itemId?: number; }],

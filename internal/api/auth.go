@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"lex/internal/store"
@@ -273,7 +275,54 @@ func userPrefs(u *store.User) json.RawMessage {
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
 	prefs := userPrefs(u)
-	writeJSON(w, map[string]any{"user": u, "prefs": prefs, "serverName": s.St.Config().ServerName, "version": s.Version, "serverId": s.St.ServerID(), "caps": s.caps(u)})
+	cfg := s.St.Config()
+	addresses, _ := store.ServerAddresses(cfg.Addresses) // checked when saved
+	writeJSON(w, map[string]any{"user": u, "prefs": prefs, "serverName": cfg.ServerName, "version": s.Version, "serverId": s.St.ServerID(), "caps": s.caps(u),
+		// What an app needs to reach this same server elsewhere too (package identity).
+		"key": s.Identity.Fingerprint(), "addresses": nonNil(addresses)})
+}
+
+// proof lets an app check that this is the server it signed in to, before
+// it sends its token here. Anyone may ask: the answer only says that the
+// server has its key, and a nonce that wasn't made up just now proves nothing.
+func (s *Server) proof(w http.ResponseWriter, r *http.Request) {
+	if !s.proofs.allow(s.clientIP(r)) {
+		writeErr(w, 429, "too many requests; try again in a minute")
+		return
+	}
+	nonce, err := base64.RawURLEncoding.DecodeString(r.URL.Query().Get("nonce"))
+	if err != nil || len(nonce) < 16 || len(nonce) > 64 {
+		writeErr(w, 400, "the nonce must be 16 to 64 bytes in base64url")
+		return
+	}
+	p, err := s.Identity.Prove(nonce)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, p)
+}
+
+// proofsPerMinute is far more than an app needs, which asks once for every
+// https address when it looks for the server.
+const proofsPerMinute = 60
+
+// proofLimit counts proofs by client address, so that nobody can keep the
+// server busy signing.
+type proofLimit struct {
+	mu    sync.Mutex
+	since time.Time
+	asked map[string]int
+}
+
+func (l *proofLimit) allow(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.asked == nil || time.Since(l.since) > time.Minute || len(l.asked) > 10000 {
+		l.since, l.asked = time.Now(), map[string]int{}
+	}
+	l.asked[ip]++
+	return l.asked[ip] <= proofsPerMinute
 }
 
 func (s *Server) savePrefs(w http.ResponseWriter, r *http.Request) {

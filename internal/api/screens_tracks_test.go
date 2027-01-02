@@ -259,7 +259,10 @@ func TestScreenImageSubsWithoutTranscoding(t *testing.T) {
 			}
 			r.until("playing without them", func(v screenPlayView) bool { return v.State == "playing" && v.Track == -1 })
 			transcoding(true)
+			n = len(r.tv.Loads())
 			r.control(`{"action":"subtitle","value":3}`, 200)
+			// The track is named at once, before the TV gets the new stream.
+			eventually(t, "the stream with them", func() bool { return len(r.tv.Loads()) > n })
 			r.until("burned in", func(v screenPlayView) bool { return v.State == "playing" && v.Track == 3 })
 			transcoding(false)
 			r.control(`{"action":"next"}`, 200)
