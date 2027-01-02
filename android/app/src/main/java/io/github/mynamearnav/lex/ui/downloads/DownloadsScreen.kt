@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mynamearnav.lex.core.R
 import io.github.mynamearnav.lex.data.Item
@@ -67,6 +68,7 @@ import io.github.mynamearnav.lex.ui.common.Side
 import io.github.mynamearnav.lex.ui.theme.Lex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** What is on this phone and on its way there, and the room it takes. */
 @Composable
@@ -80,8 +82,20 @@ fun DownloadsScreen() {
     val reached by graph.downloads.reached.collectAsStateWithLifecycle()
     val space by produceState<Pair<Long, Long>?>(null, all, moving == null) { do { value = graph.downloads.space(); delay(3000) } while (moving != null) }
     val net by rememberNet()
+    val scope = rememberCoroutineScope()
     var deleting by remember { mutableStateOf<List<Item>>(emptyList()) }
+    val copies by graph.downloads.copies.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { graph.downloads.refresh() }
+    // Otherwise the phone only asks now and then.
+    LifecycleStartEffect(Unit) {
+        val asking = scope.launch {
+            while (true) {
+                if (!graph.downloads.busy && graph.downloads.all.value.orEmpty().any { it.copies.isNotEmpty() }) try { if (graph.downloads.ask().isNotEmpty()) graph.downloads.wake() } catch (_: IOException) { }
+                delay(5000)
+            }
+        }
+        onStopOrDispose { asking.cancel() }
+    }
     val list = all.orEmpty()
     val onTheWay = list.filter { !it.ready }
     val here = remember(list) { list.filter { it.ready }.shelves() }
@@ -115,7 +129,7 @@ fun DownloadsScreen() {
             if (onTheWay.isNotEmpty()) {
                 item("way") { Head("Not finished", row) }
                 items(onTheWay, { it.id }) { d ->
-                    DownloadRow(d, d.words(moving?.id == d.id, reached[d.id], net, wifiOnly), Modifier.animateItem().then(row), named = true, share = reached[d.id]?.share) { deleting = listOf(d.item) }
+                    DownloadRow(d, d.words(moving?.id == d.id, reached[d.id], net, wifiOnly, copies[d.id]), Modifier.animateItem().then(row), named = true, share = copies[d.id]?.let { (it.percent / 100).toFloat() } ?: reached[d.id]?.share) { deleting = listOf(d.item) }
                 }
             }
             for ((name, downloads) in here) {

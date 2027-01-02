@@ -25,6 +25,7 @@ import io.github.mynamearnav.lex.R
 import io.github.mynamearnav.lex.Shortcuts
 import io.github.mynamearnav.lex.data.cardTitle
 import io.github.mynamearnav.lex.graph
+import io.github.mynamearnav.lex.offline.Downloads
 import io.github.mynamearnav.lex.offline.Moving
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -52,7 +53,8 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
             val shown = launch { show() }
             graph.downloads.run().also { shown.cancel() }
         }
-        return if (left) Result.retry() else Result.success()
+        if (left == Downloads.Left.Copies) Later.start(applicationContext, graph)
+        return if (left == Downloads.Left.Tries) Result.retry() else Result.success()
     }
 
     private suspend fun show() {
@@ -82,7 +84,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         val percent = moving?.percent
         return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(Icons.drawable.ic_download)
-            .setContentTitle(item?.cardTitle(graph.preferences.current.value)?.let { "Downloading $it" } ?: "Downloading")
+            .setContentTitle(item?.cardTitle(graph.preferences.current.value)?.let { "Downloading $it" } ?: if (graph.downloads.copies.value.isEmpty()) "Downloading" else "Your server is converting")
             .setContentText(if (left > 1) "${left - 1} more to go" else null)
             .setProgress(100, percent ?: 0, percent == null)
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
@@ -95,15 +97,31 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         private const val CHANNEL = "downloads"
         private const val WORK = "downloads"
 
+        fun allowed(graph: Graph) = Constraints.Builder().setRequiredNetworkType(if (graph.downloads.wifiOnly.value) NetworkType.UNMETERED else NetworkType.CONNECTED).build()
+
         /** Starts now when there is a network that may be used, and as soon as there is one if not. */
         fun start(context: Context, graph: Graph) {
-            val network = if (graph.downloads.wifiOnly.value) NetworkType.UNMETERED else NetworkType.CONNECTED
             val work = OneTimeWorkRequestBuilder<DownloadWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+                .setConstraints(allowed(graph))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                 .build()
             // One that runs already is ended and goes on in the new one, which may have to wait for another network.
             WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, work)
+        }
+    }
+}
+
+/** Looks again after a while whether the server is done with the copies. To wait for them all the time would empty the battery. */
+class Later(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        applicationContext.graph.downloads.wake()
+        return Result.success()
+    }
+
+    companion object {
+        fun start(context: Context, graph: Graph) {
+            val work = OneTimeWorkRequestBuilder<Later>().setConstraints(DownloadWorker.allowed(graph)).setInitialDelay(15, TimeUnit.MINUTES).build()
+            WorkManager.getInstance(context).enqueueUniqueWork("copies", ExistingWorkPolicy.REPLACE, work)
         }
     }
 }

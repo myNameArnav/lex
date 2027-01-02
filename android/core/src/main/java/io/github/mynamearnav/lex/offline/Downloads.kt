@@ -11,6 +11,9 @@ import io.github.mynamearnav.lex.data.LexImage
 import io.github.mynamearnav.lex.data.MediaFile
 import io.github.mynamearnav.lex.data.Refusal
 import io.github.mynamearnav.lex.data.Stream
+import io.github.mynamearnav.lex.player.DeviceCaps
+import io.github.mynamearnav.lex.player.TrackChoice
+import io.github.mynamearnav.lex.player.TrackMemory
 import io.github.mynamearnav.lex.player.bytes
 import io.github.mynamearnav.lex.player.fonts
 import io.github.mynamearnav.lex.player.text.fetchable
@@ -56,6 +59,11 @@ class Downloads(context: Context, private val graph: Graph) {
     private val _reached = MutableStateFlow(emptyMap<Long, Moving>())
     /** How far those are that were begun, also while they wait. */
     val reached: StateFlow<Map<Long, Moving>> = _reached
+    private val _copies = MutableStateFlow(emptyMap<Long, CopyStatus>())
+    /** Those that wait for the server to make a copy, and how far it is. */
+    val copies: StateFlow<Map<Long, CopyStatus>> = _copies
+    private val device = DeviceCaps(context)
+    private val memory = TrackMemory(context, graph.account) { graph.preferences.current.value }
     private val _wifiOnly = MutableStateFlow(graph.settings.saved.getBoolean(WIFI, true))
     val wifiOnly: StateFlow<Boolean> = _wifiOnly
     /** Set by the app: has [run] called, now if that is possible, and later if not. */
@@ -85,6 +93,7 @@ class Downloads(context: Context, private val graph: Graph) {
         _all.value = null
         refreshed = 0
         _reached.value = emptyMap()
+        _copies.value = emptyMap()
         shelf = name?.let { Shelf(File(root, it)) }
         val here = shelf ?: return@withLock
         _all.value = withContext(Dispatchers.IO) {
@@ -207,8 +216,8 @@ class Downloads(context: Context, private val graph: Graph) {
 
     // What someone asks for
 
-    /** @param file the version someone chose, or 0 for the best one. Throws when the server can't be asked who it is */
-    suspend fun add(items: List<Item>, file: Long = 0) {
+    /** @param file the version someone chose, or 0 for the best one. @param kbps how large the picture may be, or 0 for the best this phone can play. Throws when the server can't be asked who it is */
+    suspend fun add(items: List<Item>, file: Long = 0, kbps: Int = 0) {
         if (graph.account.current.value?.serverId.isNullOrEmpty()) graph.me()
         // It is opened as soon as the account says who the server is.
         for (i in 1..50) if (_all.value == null) delay(100)
@@ -216,7 +225,7 @@ class Downloads(context: Context, private val graph: Graph) {
             val here = shelf ?: throw IOException("the server didn't say who it is")
             val have = _all.value.orEmpty()
             val at = System.currentTimeMillis()
-            val new = items.filter { i -> have.none { it.id == i.id } }.mapIndexed { n, i -> Download(Detail(i), file, added = at + n) }
+            val new = items.filter { i -> have.none { it.id == i.id } }.mapIndexed { n, i -> Download(Detail(i), file, added = at + n, kbps = kbps) }
             withContext(Dispatchers.IO) { new.forEach(here::write) }
             _all.value = have + new
         }
@@ -224,19 +233,23 @@ class Downloads(context: Context, private val graph: Graph) {
     }
 
     suspend fun retry(id: Long) {
-        change(id) { it.copy(hitch = Hitch.None, said = "") }
+        change(id) { it.again() }
         wake()
     }
 
     suspend fun delete(ids: Collection<Long>) {
+        val unwanted = _all.value.orEmpty().filter { it.id in ids }.flatMap { it.copies }
         turn.withLock {
             val here = shelf ?: return@withLock
             // Gone from the list first, so that the work doesn't begin it again.
             _all.update { all -> all?.filter { it.id !in ids } }
             for (id in ids) stop(id)
             _reached.update { it - ids.toSet() }
+            _copies.update { it - ids.toSet() }
             withContext(Dispatchers.IO) { ids.forEach(here::delete) }
         }
+        // If the server can't be told, it finds out itself after a few days.
+        if (unwanted.isNotEmpty()) graph.scope.launch { for (p in unwanted) runCatching { graph.api.dropConverted(p) } }
         // There may be room for the next one now.
         if (_all.value.orEmpty().any { it.hitch == Hitch.Space }) wake()
     }
@@ -260,17 +273,24 @@ class Downloads(context: Context, private val graph: Graph) {
 
     // The work
 
-    /**
-     * Downloads all there is to download, one after the other.
-     * @return whether something is left that may work later by itself
-     */
-    suspend fun run(): Boolean = running.withLock {
+    /** What [run] leaves. */
+    enum class Left { Nothing, /** It may work later by itself. */ Tries, /** The server isn't done with the copies. */ Copies }
+
+    /** Downloads all there is to download, one after the other. It doesn't wait long for copies, which can take the server hours. */
+    suspend fun run(): Left = running.withLock {
         // The app may have been started just for this.
         for (i in 1..50) if (_all.value == null && graph.account.current.value != null) delay(100)
         val tried = HashSet<Long>()
         var later = false
+        var asked = 0
         while (true) {
-            val d = _all.value.orEmpty().firstOrNull { it.pending && it.id !in tried } ?: break
+            val d = _all.value.orEmpty().firstOrNull { it.pending && it.id !in tried }
+            if (d == null) {
+                if (_copies.value.isEmpty() || ++asked > PATIENCE_COPIES) break
+                delay(5000)
+                try { tried -= ask() } catch (_: IOException) { return@withLock Left.Tries }
+                continue
+            }
             tried += d.id
             try {
                 supervisorScope {
@@ -278,14 +298,19 @@ class Downloads(context: Context, private val graph: Graph) {
                     current = d.id to job
                     job.await()
                 }
+                asked = 0
+            } catch (_: NotYet) {
+                // The server makes its copy. The others needn't wait for that.
             } catch (e: CancellationException) {
                 // Only this one was called off, by deleting it or signing out.
                 if (!currentCoroutineContext().isActive) throw e
             } catch (_: NoRoom) {
+                _copies.update { it - d.id }
                 change(d.id) { it.copy(hitch = Hitch.Space) }
             } catch (e: Refusal) {
+                _copies.update { it - d.id }
                 when (e.code) {
-                    401 -> return@withLock false
+                    401 -> return@withLock Left.Nothing
                     403 -> { change(d.id) { it.copy(hitch = Hitch.TooLarge, said = e.message.orEmpty()) }; later = true }
                     404 -> change(d.id) { it.copy(hitch = Hitch.Gone) }
                     408, 429, in 500..599 -> later = true
@@ -293,13 +318,62 @@ class Downloads(context: Context, private val graph: Graph) {
                 }
             } catch (_: IOException) {
                 // The server is away, and the others would find the same.
-                return@withLock true
+                return@withLock Left.Tries
             } finally {
                 current = null
                 _moving.value = null
             }
         }
-        later
+        if (later) Left.Tries else if (_copies.value.isNotEmpty()) Left.Copies else Left.Nothing
+    }
+
+    /** Asks how far the server is with the copies. @return those that [run] can go on with */
+    suspend fun ask(): Set<Long> {
+        val some = HashSet<Long>()
+        for (d in _all.value.orEmpty()) for (p in d.copies) {
+            val status = try { graph.api.convert(p) } catch (e: Refusal) { if (e.code == 401 || e.code == 429 || e.code >= 500) throw e else null }
+            // What another refusal means is for run to say.
+            if (status == null || status.state == "ready" || status.state == "failed") some += d.id
+            else if (_all.value.orEmpty().any { it.id == d.id }) _copies.update { it + (d.id to status) }
+        }
+        return some
+    }
+
+    /** How the files of a title come to this phone. */
+    private suspend fun ways(detail: Detail, files: List<MediaFile>, kbps: Int): Map<Long, Way> {
+        val language = memory.wishes(detail.item).audioLang
+        val converts = graph.preferences.caps.value.transcode
+        return files.associate { f ->
+            // It takes a moment to list the decoders.
+            val (caps, heard) = withContext(Dispatchers.Default) { device.forLex(f.width, f.height) to device.audio() }
+            val verdict = graph.api.verdicts(detail.item.id, caps, language).firstOrNull { it.fileId == f.id } ?: Verdict()
+            val tracks = f.audio.filter { !it.external }
+            val sound = TrackChoice.playable(tracks, TrackChoice.audio(tracks, language)) { it.codec in heard }
+            f.id to f.way(kbps, verdict, sound, sound == null || sound.codec in heard, converts)
+        }
+    }
+
+    /** What a download of [id] would be, for someone who has to choose. @param file the version they chose, or 0 for the best one */
+    suspend fun offer(id: Long, file: Long): List<Pair<MediaFile, Way>> {
+        val detail = graph.api.detail(id)
+        val files = Download(detail, file).fresh(detail)
+        val ways = ways(detail, files, 0)
+        return files.map { it to ways.getValue(it.id) }
+    }
+
+    /** @return whether the server is done with the copy */
+    private suspend fun made(here: Shelf, id: Long, p: Piece): Boolean {
+        val status = graph.api.convert(p)
+        if (status.state == "failed") {
+            // Else it would say the same to the next try.
+            graph.api.dropConverted(p)
+            throw Refusal(422, "Your server couldn’t convert it.")
+        }
+        // Better to know before it has worked for hours.
+        if (here.folder.usableSpace - SPARE < status.size - here.video(id, p.file).length()) throw NoRoom()
+        if (status.state == "ready") return true
+        _copies.update { it + (id to status) }
+        return false
     }
 
     private suspend fun download(id: Long) {
@@ -307,35 +381,60 @@ class Downloads(context: Context, private val graph: Graph) {
         fun now() = _all.value?.firstOrNull { it.id == id } ?: throw CancellationException("deleted")
         // The server may have replaced the file since, and the picture may be newer.
         val detail = graph.api.detail(id)
-        change(id) { it.renewed(detail).copy(hitch = Hitch.None, said = "") }
+        val ways = ways(detail, now().fresh(detail), now().kbps)
+        change(id) { it.renewed(detail, ways).copy(hitch = Hitch.None, said = "") }
         withContext(Dispatchers.IO) { here.tidy(now()) }
         if (now().pieces.isEmpty()) throw Refusal(422, "Lex has no readable video for this title.")
         pictures(here, now())
+        var waits = false
         for (piece in now().pieces) if (!piece.done) {
+            if (piece.copied && !made(here, id, piece)) {
+                waits = true
+                // A copy has none in it, so the server should begin to read them out of the film.
+                now().detail.files.firstOrNull { it.id == piece.file }?.let { subtitles(here, id, it, 1) }
+                continue
+            }
+            _copies.update { it - id }
             val before = now().pieces.filter { it.file != piece.file }.sumOf { here.video(id, it.file).length() }
             var told = 0L
             var latest = piece
-            steadily { going ->
-                fetcher.fetch(
-                    graph.api.url("/api/files/${piece.file}/download/video"), here.video(id, piece.file), latest.etag,
-                    begun = { size, etag ->
-                        going()
-                        latest = latest.copy(size = size, etag = etag)
-                        change(id) { it.with(latest) }
-                    },
-                    moved = { at ->
-                        val clock = System.nanoTime()
-                        if (clock - told > 400_000_000 || at == latest.size) {
-                            told = clock
-                            Moving(id, before + at, now().size).let { m -> _moving.value = m; _reached.update { it + (id to m) } }
-                        }
-                    },
-                )
+            try {
+                steadily { going ->
+                    fetcher.fetch(
+                        if (piece.copied) graph.api.converted(piece) else graph.api.url("/api/files/${piece.file}/download/video"), here.video(id, piece.file), latest.etag,
+                        begun = { size, etag ->
+                            going()
+                            latest = latest.copy(size = size, etag = etag)
+                            change(id) { it.with(latest) }
+                        },
+                        moved = { at ->
+                            val clock = System.nanoTime()
+                            if (clock - told > 400_000_000 || at == latest.size) {
+                                told = clock
+                                Moving(id, before + at, now().size).let { m -> _moving.value = m; _reached.update { it + (id to m) } }
+                            }
+                        },
+                    )
+                }
+            } catch (e: Refusal) {
+                if (!piece.copied || e.code != 409) throw e
+                // The server deleted it in the meantime, and makes it anew.
+                _copies.update { it + (id to CopyStatus("waiting")) }
+                throw NotYet()
             }
             change(id) { it.with(latest.copy(done = true)) }
+            // If the server doesn't hear of it, it deletes its own after a few days.
+            if (piece.copied) try { graph.api.dropConverted(piece) } catch (_: IOException) { }
         }
-        for (piece in now().pieces) now().detail.files.firstOrNull { it.id == piece.file }?.let { subtitles(here, id, it) }
-        change(id) { it.copy(complete = true) }
+        if (waits) throw NotYet()
+        for (piece in now().pieces) now().detail.files.firstOrNull { it.id == piece.file }?.let { subtitles(here, id, it, if (piece.copied) PATIENCE_COPIED else PATIENCE) }
+        val copied = withContext(Dispatchers.IO) { now().pieces.filter { it.copied }.associateBy({ it.file }) { look(here.video(id, it.file)) } }
+        change(id) { d ->
+            d.copy(complete = true, detail = d.detail.copy(files = d.detail.files.map { f ->
+                val piece = d.pieces.firstOrNull { it.file == f.id && it.copied } ?: return@map f
+                f.copied(piece, copied[f.id], f.subtitles.orEmpty().filter { s -> s.fetchable && here.subtitle(id, f.id, s.index, s.fileKind).exists() })
+            }))
+        }
         _reached.update { it - id }
     }
 
@@ -355,22 +454,24 @@ class Downloads(context: Context, private val graph: Graph) {
     /** They are nice to have, so a download doesn't fail for the lack of one. */
     private suspend fun pictures(here: Shelf, d: Download) {
         for ((image, to) in listOf(Images.poster(d.item, 480) to here.poster(d.id), Images.wide(d.item, 960) to here.wide(d.id))) optional {
+            // It comes by here often while it waits for a copy.
+            if (to.exists() && d.copies.isNotEmpty()) return@optional
             val bytes = graph.http.bytes(graph.api.url(image.path))
             withContext(Dispatchers.IO) { to.writeBytes(bytes) }
         }
     }
 
-    private suspend fun subtitles(here: Shelf, id: Long, file: MediaFile) {
+    private suspend fun subtitles(here: Shelf, id: Long, file: MediaFile, patience: Int) {
         val tracks = file.subtitles.orEmpty().filter(Stream::fetchable)
         for (s in tracks) optional {
             val to = here.subtitle(id, file.id, s.index, s.fileKind)
             if (to.exists()) return@optional
             // The server may still be reading them out of the film. The others don't wait long for that,
             // as the player finds such a track in the film itself.
-            for (i in 1..PATIENCE) {
+            for (i in 1..patience) {
                 val (bytes, partial) = graph.fetchSubtitle(file, s)
                 if (!partial) { withContext(Dispatchers.IO) { to.writeBytes(bytes) }; break }
-                if (i < PATIENCE) delay(5000)
+                if (i < patience) delay(5000)
             }
         }
         if (tracks.any { it.styled }) optional {
@@ -389,12 +490,18 @@ class Downloads(context: Context, private val graph: Graph) {
         try { what() } catch (e: Refusal) { if (e.code == 401 || e.code >= 500) throw e }
     }
 
+    private class NotYet : Exception()
+
     private companion object {
         const val WIFI = "downloadOnWifiOnly"
         /** In milliseconds. */
         const val ASK = 1500L
         /** How often a subtitle is asked for that the server hasn't read yet. */
         const val PATIENCE = 6
+        /** The same for a copy, which has none in it. */
+        const val PATIENCE_COPIED = 60
+        /** How often [run] asks for copies before it leaves. */
+        const val PATIENCE_COPIES = 24
         /** Left free, as a full phone is no use to anyone. */
         const val SPARE = 300L * 1024 * 1024
     }

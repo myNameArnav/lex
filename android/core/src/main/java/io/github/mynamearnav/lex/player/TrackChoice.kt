@@ -21,6 +21,10 @@ object TrackChoice {
     fun audio(tracks: List<Stream>, language: String): Stream? =
         tracks.firstOrNull { language.isNotEmpty() && it.language == language } ?: tracks.firstOrNull { it.default } ?: tracks.firstOrNull()
 
+    /** [track], or one in the same language that the device can play, if it can't play that. */
+    fun playable(tracks: List<Stream>, track: Stream?, hears: (Stream) -> Boolean): Stream? =
+        if (track == null || hears(track)) track else tracks.firstOrNull { !it.external && !it.partial && it.language == track.language && hears(it) } ?: track
+
     fun subtitle(tracks: List<Stream>, audio: Stream?, wishes: Wishes): Stream? {
         val want = wishes.subLang
         fun full() = tracks.filter { it.language == want || it.language.isEmpty() }.let { all ->
