@@ -63,6 +63,7 @@ object Names {
     }
 
     fun method(p: Plan) = when {
+        p.local -> "The download on this phone"
         p.method == "direct" -> "The original file"
         p.method == "remux" && p.audioCopy -> "Repackaged by Lex, same quality"
         p.method == "remux" -> "Repackaged by Lex, sound converted"

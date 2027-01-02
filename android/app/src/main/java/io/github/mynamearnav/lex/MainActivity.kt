@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             graph.downloads.all.map { it != null }.distinctUntilChanged().filter { it }.collect {
                 if (graph.downloads.all.value.orEmpty().any { it.pending } && !graph.downloads.busy) graph.downloads.wake()
+                launch { graph.downloads.refresh() }
             }
         }
         if (savedInstanceState == null) enter(intent)

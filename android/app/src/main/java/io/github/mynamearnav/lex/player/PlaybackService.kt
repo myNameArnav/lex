@@ -23,9 +23,11 @@ import io.github.mynamearnav.lex.data.number
 import io.github.mynamearnav.lex.data.shownTitle
 import io.github.mynamearnav.lex.graph
 import io.github.mynamearnav.lex.player.text.ShiftedText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Keeps the player, so that playback doesn't depend on a screen, and tells Android about it: the
@@ -88,8 +90,12 @@ class PlaybackService : MediaSessionService(), Host {
 
     /** Android can't sign in to Lex, so it gets the picture itself. */
     private suspend fun artwork(n: Now) {
-        val image = if (n.item.isSpoiler(graph.preferences.current.value)) Images.safeWide(n.item) else Images.wide(n.item)
-        val bytes = runCatching { graph.http.bytes(graph.api.url(image.path)) }.getOrNull() ?: return
+        val spoiler = n.item.isSpoiler(graph.preferences.current.value)
+        val saved = if (spoiler) null else graph.downloads.ready(n.item.id)?.let { graph.downloads.wide(it).saved }?.takeIf { it.exists() }
+        val bytes = runCatching {
+            if (saved != null) withContext(Dispatchers.IO) { saved.readBytes() }
+            else graph.http.bytes(graph.api.url((if (spoiler) Images.safeWide(n.item) else Images.wide(n.item)).path))
+        }.getOrNull() ?: return
         val at = exo.currentMediaItem ?: return
         if (playback.now !== n) return
         exo.replaceMediaItem(0, at.buildUpon().setMediaMetadata(at.mediaMetadata.buildUpon().setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()).build())
